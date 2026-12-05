@@ -263,25 +263,37 @@ test('Domestic Vision Routing: Preserves client-specified vision model if alread
 });
 
 test('Domestic Vision Routing: Rejects gracefully with 500 when no API keys are configured (no unhandled crash)', async () => {
-  const { payload, contentType } = createMultipartFormData({
-    student_name: '曾练',
-    grade: '7_up',
-    subject: '数学'
-  }, dummyPng);
+  const config = require('../server/config');
+  const prevDsKey = process.env.DEEPSEEK_API_KEY;
+  const savedGeminiKeys = [...config.API_KEYS];
+  process.env.DEEPSEEK_API_KEY = '';
+  config.API_KEYS.splice(0, config.API_KEYS.length);
 
-  // Send request with NO keys at all
-  const res = await fetch(`${baseUrl}/api/homework/batch-grade`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': contentType
-    },
-    body: payload
-  });
+  try {
+    const { payload, contentType } = createMultipartFormData({
+      student_name: '曾练',
+      grade: '7_up',
+      subject: '数学'
+    }, dummyPng);
 
-  // Should return error JSON, NOT crash node or hang
-  assert.ok(res.status >= 400, `Expected error status, got ${res.status}`);
-  const data = await res.json();
-  assert.ok(data.error, 'Response should contain error field');
+    // Send request with NO keys at all
+    const res = await fetch(`${baseUrl}/api/homework/batch-grade`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': contentType
+      },
+      body: payload
+    });
+
+    // Should return error JSON, NOT crash node or hang
+    assert.ok(res.status >= 400, `Expected error status, got ${res.status}`);
+    const data = await res.json();
+    assert.ok(data.error, 'Response should contain error field');
+  } finally {
+    if (prevDsKey === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = prevDsKey;
+    config.API_KEYS.splice(0, config.API_KEYS.length, ...savedGeminiKeys);
+  }
 });
 
 test('Domestic Vision Routing: Recognizes title-cased headers (X-SiliconFlow-Api-Key) robustly', async () => {

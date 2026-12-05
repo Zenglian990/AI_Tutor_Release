@@ -13,6 +13,7 @@ const MAX_SSE_LINE_BUFFER_BYTES = 512 * 1024;
 const MAX_SSE_OUTPUT_CHARS = 200_000;
 
 const maskKey = (key) => process.env.NODE_ENV === 'test' ? 'mock_gemini_key_***' : key.slice(0, 6) + '...';
+const getServerDeepseekKey = () => (process.env.DEEPSEEK_API_KEY !== undefined ? process.env.DEEPSEEK_API_KEY : (DEEPSEEK_API_KEY || '')).trim();
 const keyLastUsed = new Map();
 
 function getNextKey() {
@@ -460,7 +461,7 @@ async function fetchDeepSeek(urlType, originalOptions, modelName = null, timeout
     targetUrl = (userSuppliedUrl || process.env.DEEPSEEK_API_URL || DEEPSEEK_API_URL || 'https://api.deepseek.com/v1').replace(/\/+$/, '');
     targetKey = hasClientDomesticKey
       ? (clientDeepseekKey || clientOpenaiKey)
-      : (process.env.DEEPSEEK_API_KEY || DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY || '').trim();
+      : (getServerDeepseekKey() || process.env.OPENAI_API_KEY || '').trim();
   }
 
   // 1. SSRF 强制防线：对任何用户自定义或非默认地址进行严格 IPv6/DNS 解析校验，并禁止非官方域名携带服务端密钥
@@ -706,7 +707,7 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
       const sfKey = isIsolatedClient ? clientSfKey : (clientSfKey || process.env.SILICONFLOW_API_KEY || '').trim();
       const dsKey = isIsolatedClient ? clientDsKey : (clientDsKey || process.env.DASHSCOPE_API_KEY || '').trim();
       const zpKey = isIsolatedClient ? clientZpKey : (clientZpKey || process.env.ZHIPU_API_KEY || '').trim();
-      const dpKey = isIsolatedClient ? clientDeepseekKey : (clientDeepseekKey || process.env.DEEPSEEK_API_KEY || DEEPSEEK_API_KEY || '').trim();
+      const dpKey = isIsolatedClient ? clientDeepseekKey : (clientDeepseekKey || getServerDeepseekKey()).trim();
 
       if (sfKey) {
         currentModel = 'Qwen/Qwen3-VL-30B-A3B-Instruct';
@@ -745,8 +746,7 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
     process.env.SILICONFLOW_API_KEY ||
     process.env.DASHSCOPE_API_KEY ||
     process.env.ZHIPU_API_KEY ||
-    process.env.DEEPSEEK_API_KEY ||
-    DEEPSEEK_API_KEY ||
+    getServerDeepseekKey() ||
     process.env.OPENAI_API_KEY
   );
 
