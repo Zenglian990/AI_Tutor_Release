@@ -69,8 +69,162 @@ const FALLBACK_SYSTEM_GUIDELINES = {
 3. 当学生回答正确或基本正确时，给予积极肯定，并顺畅推进第二步计算/下一步证明支架。
 4. 【🔄 费曼反向挑战】：当一道压轴难题完全攻破后，私教必须主动向学生发起挑战：“这道题你破得很漂亮！现在角色互换，你当曾老师，用一句话告诉我刚才那步辅助线的精妙之处在哪？”`,
   SOCRATIC_GUIDED: `【引导式教学模式】：分步破局。先给出【🎯题眼穿透】和关键【✏️动笔支架】，再给出清晰推导步骤，最后必须附上一道【🔥母题举一反三】微测巩固。`,
-  SOCRATIC_DIRECT: `【直接教学模式】：给出清晰完整的四模块名师解答，并在末尾提供变式思考题引导探索。`
+  SOCRATIC_DIRECT: `【直接教学模式（用户已明确开启直答）】：直接、清晰、一步到位地给出严密完整的解题推导过程与最终标准答案，严禁卖关子或强制反问卡住学生；如附带【🔥举一反三】巩固题须确保严谨合规且附参考思路。`
 };
+
+/**
+ * 人教版 1-12 年级严格分册教学进度与绝对禁区红线库
+ * 根治“初二上册乱用初二下册勾股定理/九年级一元二次方程”等跨册超纲问题
+ */
+function getCurriculumBoundaryRule(grade, subject) {
+  if (!grade) return '';
+  const gStr = String(grade).trim();
+  const parts = gStr.split('_');
+  const num = parseInt(parts[0], 10);
+  const vol = parts[1] === 'down' ? 'down' : (parts[1] === 'up' ? 'up' : '');
+  const subj = String(subject || '').trim();
+  if (!num || Number.isNaN(num)) return '';
+
+  const gradeLabel = formatGradeName(gStr);
+
+  // 数学严格分册红线（1-12 年级全覆盖）
+  if (!subj || subj === '数学') {
+    const mathMap = {
+      '1_up': {
+        allowed: '20以内数的认识与加减法、认识图形（立体）、位置与钟表',
+        forbidden: '乘除法、100以上运算、小数、分数、负数、方程未知数 x'
+      },
+      '1_down': {
+        allowed: '20以内退位减法、100以内数的认识与加减法、认识平面图形与人民币、找规律',
+        forbidden: '乘除法、小数、分数、负数、方程未知数 x'
+      },
+      '2_up': {
+        allowed: '长度单位、100以内加减法、角的初步认识、表内乘法（1-9）、观察物体与时间',
+        forbidden: '除法（若未学）、多位数乘除、小数、分数、负数、方程未知数 x'
+      },
+      '2_down': {
+        allowed: '表内除法、混合运算、有余数的除法、万以内数的认识、克和千克、图形运动',
+        forbidden: '小数乘除、分数运算、负数、方程未知数 x、几何证明'
+      },
+      '3_up': {
+        allowed: '时分秒、万以内加减法、测量、倍的认识、多位数乘一位数、长方形正方形周长、分数的初步认识',
+        forbidden: '小数乘除、负数、方程未知数 x、几何全等/相似'
+      },
+      '3_down': {
+        allowed: '位置与方向、除数是一位数的除法、两位数乘两位数、面积、年月日、小数的初步认识',
+        forbidden: '负数、方程未知数 x、分式、初中几何定理'
+      },
+      '4_up': {
+        allowed: '大数的认识、公顷与平方千米、角的度量、三位数乘两位数、平行四边形和梯形初步、除数是两位数的除法',
+        forbidden: '负数、方程未知数 x（优先用算术法）、初中代数与几何证明'
+      },
+      '4_down': {
+        allowed: '四则运算与运算定律、小数的意义性质与加减法、三角形特性与内角和、平均数、鸡兔同笼',
+        forbidden: '负数、方程未知数 x（用假设法/算术法）、初中全等证明与勾股定理'
+      },
+      '5_up': {
+        allowed: '小数乘除法、位置、简易方程、多边形面积（平行四边形/三角形/梯形）、植树问题',
+        forbidden: '负数运算、二元一次方程组、全等三角形证明、勾股定理、函数'
+      },
+      '5_down': {
+        allowed: '因数与倍数、长方体和正方体表面积体积、分数的意义性质与加减法、图形旋转、折线统计图',
+        forbidden: '负数、二元一次方程组、勾股定理、初中全等/相似证明'
+      },
+      '6_up': {
+        allowed: '分数乘除法、比和百分数、圆的周长与面积、位置与方向、扇形统计图',
+        forbidden: '负数代数运算、二元一次方程组、全等/相似三角形证明、勾股定理、函数'
+      },
+      '6_down': {
+        allowed: '负数初步认识、百分数（二）、圆柱与圆锥、比例与比例尺、鸽巢问题',
+        forbidden: '有理数乘除混合复杂代数、二元一次方程组、全等三角形证明、勾股定理、初中函数'
+      },
+      '7_up': {
+        allowed: '有理数、整式加减、一元一次方程、几何图形初步（线段/角/余角补角）',
+        forbidden: '二元一次方程组、一元一次不等式、平行线性质与判定、无理数/平方根、平面直角坐标系、全等三角形、勾股定理、函数、一元二次方程'
+      },
+      '7_down': {
+        allowed: '相交线与平行线、实数（平方根/立方根）、平面直角坐标系、二元一次方程组、一元一次不等式（组）、数据收集整理',
+        forbidden: '全等三角形判定（SSS/SAS/ASA/AAS/HL）、轴对称/等腰三角形定理、勾股定理、二次根式、一次函数、一元二次方程、相似三角形、圆'
+      },
+      '8_up': {
+        allowed: '三角形（三边关系/高/中线/角平分线/内角和与外角）、全等三角形（SSS/SAS/ASA/AAS/HL、角平分线性质与判定）、轴对称（垂直平分线、等腰与等边三角形、含30°角的直角三角形性质）、整式乘除与因式分解、分式与分式方程',
+        forbidden: '勾股定理及其逆定理（八年级下册才学！绝对禁止使用！）、二次根式、平行四边形/矩形/菱形/正方形判定与性质、中位线定理、一次函数、一元二次方程、二次函数、相似三角形、锐角三角函数（sin/cos/tan）、圆的性质'
+      },
+      '8_down': {
+        allowed: '八上全部知识 + 二次根式、勾股定理及其逆定理、平行四边形（矩形/菱形/正方形/中位线）、一次函数、数据分析',
+        forbidden: '一元二次方程（求根公式/判别式/韦达定理）、二次函数、旋转、圆（垂径定理/圆周角/切线）、相似三角形、锐角三角函数（sin/cos/tan）、反比例函数'
+      },
+      '9_up': {
+        allowed: '八下及之前全部知识 + 一元二次方程、二次函数、旋转与中心对称、圆、概率初步',
+        forbidden: '反比例函数（若未学）、相似三角形（九下才学）、锐角三角函数（九下才学）、高中导数/向量/正余弦定理/解析几何'
+      },
+      '9_down': {
+        allowed: '初中全部课标知识（含反比例函数、相似三角形、锐角三角函数、投影与视图）',
+        forbidden: '高中导数求最值、正余弦定理、空间向量、洛必达法则、复数、积分（除非学生明确要求高中拓展）'
+      },
+      '10_up': {
+        allowed: '集合与常用逻辑用语、一元二次函数/方程和不等式（基本不等式）、函数概念与性质（单调性/奇偶性）、指数函数与对数函数、三角函数',
+        forbidden: '导数求单调性或极值（选择性必修二才学！必须用单调性定义或基本不等式！）、圆锥曲线、空间向量、排列组合与二项式定理'
+      },
+      '10_down': {
+        allowed: '高一上全部知识 + 平面向量与解三角形（正余弦定理）、复数、立体几何初步、统计与概率',
+        forbidden: '导数与微积分、空间向量坐标法、圆锥曲线方程、条件概率与正态分布'
+      },
+      '11_up': {
+        allowed: '高一全部知识 + 空间向量与立体几何、直线和圆的方程、圆锥曲线（椭圆/双曲线/抛物线）',
+        forbidden: '导数与极值（选修二才学，若未学导数不得用求导法！）、数列（选修二）、计数原理与随机变量分布'
+      },
+      '11_down': {
+        allowed: '高二上及之前全部知识 + 数列、一元函数的导数及其应用、计数原理与排列组合/二项式定理、随机变量及其分布、成对数据统计',
+        forbidden: '大学微积分（洛必达法则须注明超纲仅作验证不可直接写于高考解答过程）、泰勒展开、线性代数矩阵'
+      },
+      '12_up': {
+        allowed: '高中新高考全部必修与选择性必修知识体系',
+        forbidden: '大学高等数学超纲结论直接跳过高考采分步骤（如严禁直接用洛必达法则代替导数规范放缩）'
+      },
+      '12_down': {
+        allowed: '高中新高考全部必修与选择性必修知识体系',
+        forbidden: '大学高等数学超纲结论直接跳过高考采分步骤（如严禁直接用洛必达法则代替导数规范放缩）'
+      }
+    };
+    const key = vol ? `${num}_${vol}` : `${num}_up`;
+    const entry = mathMap[key];
+    if (entry) {
+      return `\n【🚨 绝对不可逾越的教材分册进度红线（当前：人教版 ${gradeLabel} · 数学）】：
+- ✅ 本册及之前允许使用的知识范围：${entry.allowed}。
+- ❌ 严格超纲禁区（绝对严禁在解答、提示、锦囊、辅助线或举一反三变式题中提及或使用！）：${entry.forbidden}。
+- 如你在思考中发现某个解法用到了上述禁区知识，必须立即作废并改用本册及之前已学知识重新推导！\n`;
+    }
+  }
+
+  // 物理分册红线
+  if (subj === '物理') {
+    if (num === 8 && vol === 'up') {
+      return `\n【🚨 教材分册进度红线（人教版 ${gradeLabel} · 物理）】：
+- ✅ 允许范围：机械运动、声现象、物态变化、光现象、透镜及其应用、质量与密度。
+- ❌ 严禁超纲：力学（牛顿定律/重力/摩擦力/压强/浮力/功和机械能，均在八下！）、电学（欧姆定律/电功率，均在九年级！）。\n`;
+    }
+    if (num === 8 && vol === 'down') {
+      return `\n【🚨 教材分册进度红线（人教版 ${gradeLabel} · 物理）】：
+- ✅ 允许范围：八上全部 + 力、运动和力、压强、浮力、功和机械能、简单机械。
+- ❌ 严禁超纲：电学（电路/欧姆定律/电功率/电与磁，均在九年级！）及高中矢量分解/动能定理。\n`;
+    }
+    if (num === 9) {
+      return `\n【🚨 教材分册进度红线（人教版 ${gradeLabel} · 物理）】：
+- ✅ 允许范围：初中物理全部课标内容。
+- ❌ 严禁超纲：高中矢量加速度公式、洛伦兹力、闭合电路欧姆定律、动量守恒。\n`;
+    }
+  }
+
+  // 化学分册红线
+  if (subj === '化学' && num === 9 && vol === 'up') {
+    return `\n【🚨 教材分册进度红线（人教版 ${gradeLabel} · 化学）】：
+- ✅ 允许范围：空气与氧气、分子原子与离子、水、化学式与化合价、质量守恒定律与化学方程式、碳和碳的氧化物、燃料。
+- ❌ 严禁超纲：金属活动性顺序、溶液溶解度曲线、酸碱盐复分解反应（均在九下！）及高中氧化还原电子转移/物质的量。\n`;
+  }
+
+  return `\n【🚨 教材分册进度红线】：当前学生处于【${gradeLabel}】【${subj || '全科'}】，解答、举例、锦囊与变式题必须严格限定在本册及之前已学课标范围内，绝不可使用尚未学习的高册次/高学段定理与超纲公式！\n`;
+}
 
 function getTemplateValue(key) {
   return templates[key] || FALLBACK_SYSTEM_GUIDELINES[key] || '';
@@ -125,8 +279,12 @@ function formatGradeName(grade) {
   return `${baseGrade}${vol}`;
 }
 
-function getPromptGuidelines(grade, socratic) {
+function getPromptGuidelines(grade, socratic, subject = '') {
   let base = getTemplateValue('BASE_GUIDELINE') + '\n';
+  const boundaryRule = getCurriculumBoundaryRule(grade, subject);
+  if (boundaryRule) {
+    base += boundaryRule + '\n';
+  }
 
   const gradeNum = grade ? parseInt(String(grade).split('_')[0]) : 0;
 
@@ -318,7 +476,7 @@ function getChatPrompt(query, contextData, history = [], grade, subject, socrati
     ? "\n对话历史:\n" + slicedHistory.map(h => `${h.role === 'user' ? '学生' : '老师'}: ${h.text}`).join('\n') + "\n"
     : "";
 
-  const guidelines = getPromptGuidelines(grade, socratic);
+  const guidelines = getPromptGuidelines(grade, socratic, subject);
   const gradeStr = formatGradeName(grade);
   const subjectStr = subject || '未知学科';
   const memorySection = studentMemoryStr ? `\n${studentMemoryStr}\n` : '';
@@ -408,6 +566,7 @@ function correctPageOffset(sourceName, pageNum) {
 
 module.exports = {
   getPromptGuidelines,
+  getCurriculumBoundaryRule,
   buildLanceDBWhereClause,
   getChatPrompt,
   getChapterStartPrompt,

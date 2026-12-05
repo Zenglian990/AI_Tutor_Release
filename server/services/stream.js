@@ -13,6 +13,22 @@ const MAX_LINE_BUFFER_BYTES = 512 * 1024; // 512KB SSE 行缓冲上限，防恶�
 const MAX_ANSWER_CHARS = 200_000; // 200,000 字符总回答上限
 
 /**
+ * 从 Gemini 流式分片中安全提取非思考（non-thought）正文：
+ * 严格跳过 Gemini 3 的 { thought: true } 内部思考草稿块，避免泄露或漏读 parts[1] 正文。
+ */
+function extractNonThoughtStreamText(parsed) {
+  const parts = parsed?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) return '';
+  let out = '';
+  for (const p of parts) {
+    if (p && !p.thought && typeof p.text === 'string' && p.text.length > 0) {
+      out += p.text;
+    }
+  }
+  return out;
+}
+
+/**
  * Stream a chat completion response to the client via SSE.
  */
 async function streamChatToClient(contentsPayload, res, opts = {}) {
@@ -110,103 +126,137 @@ async function streamChatToClient(contentsPayload, res, opts = {}) {
       'Content-Type': 'application/json',
       ...clientHeaders
     };
-    const response = await fetchWithKeyRotation(buildStreamURL, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(contentsPayload),
-      signal: abortController.signal
-    }, 8, 120000, model);
+    const liteFallbackModel = config.CHAT_LITE_MODEL || process.env.CHAT_LITE_MODEL || 'gemini-3.1-flash-lite';
+    const primaryModel = model || config.CHAT_MODEL || 'gemini-3-flash-preview';
+    const attemptModels = primaryModel !== liteFallbackModel ? [primaryModel, liteFallbackModel] : [primaryModel];
 
-    responseBody = response.body;
-
-    let buffer = '';
-    const resetChunkTimeout = () => {
-      if (chunkTimeout) clearTimeout(chunkTimeout);
-      chunkTimeout = setTimeout(() => {
-        logger.warn('[Stream] Chunk timeout reached (60s), closing SSE connection');
-        streamAborted = true;
-        cleanupTimersAndStream();
-        if (!res.writableEnded) {
-          res.write(`data: ${JSON.stringify({ error: '流响应超时，连接已断开。', text: '\n\n*(响应中断，已显示全部接收到的内容)*' })}\n\n`);
-          res.write('data: [DONE]\n\n');
-          res.end();
-        }
-      }, 60000);
-    };
-
-    resetChunkTimeout();
     let limitExceeded = false;
+    let lastInStreamError = null;
 
-    for await (const chunk of responseBody) {
-      if (streamAborted || res.writableEnded) break;
+    for (let mIdx = 0; mIdx < attemptModels.length; mIdx++) {
+      const targetModel = attemptModels[mIdx];
+      const isLastAttempt = mIdx === attemptModels.length - 1;
+      let retryableInStreamError = false;
+
+      const response = await fetchWithKeyRotation(buildStreamURL, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(contentsPayload),
+        signal: abortController.signal
+      }, 8, 120000, targetModel);
+
+      responseBody = response.body;
+
+      let buffer = '';
+      const resetChunkTimeout = () => {
+        if (chunkTimeout) clearTimeout(chunkTimeout);
+        chunkTimeout = setTimeout(() => {
+          logger.warn('[Stream] Chunk timeout reached (60s), closing SSE connection');
+          streamAborted = true;
+          cleanupTimersAndStream();
+          if (!res.writableEnded) {
+            res.write(`data: ${JSON.stringify({ error: '流响应超时，连接已断开。', text: '\n\n*(响应中断，已显示全部接收到的内容)*' })}\n\n`);
+            res.write('data: [DONE]\n\n');
+            res.end();
+          }
+        }, 60000);
+      };
+
       resetChunkTimeout();
 
-      const chunkStr = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf-8');
-      buffer += chunkStr;
+      for await (const chunk of responseBody) {
+        if (streamAborted || res.writableEnded) break;
+        resetChunkTimeout();
 
-      if (Buffer.byteLength(buffer, 'utf8') > MAX_LINE_BUFFER_BYTES) {
-        logger.warn('[Stream] SSE line buffer exceeded 512KB limit, aborting upstream stream.');
-        limitExceeded = true;
-        streamAborted = true;
-        cleanupTimersAndStream();
-        if (!res.writableEnded) {
-          res.write(`data: ${JSON.stringify({ error: '上游流单行缓冲超过安全上限，连接已终止。' })}\n\n`);
+        const chunkStr = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf-8');
+        buffer += chunkStr;
+
+        if (Buffer.byteLength(buffer, 'utf8') > MAX_LINE_BUFFER_BYTES) {
+          logger.warn('[Stream] SSE line buffer exceeded 512KB limit, aborting upstream stream.');
+          limitExceeded = true;
+          streamAborted = true;
+          cleanupTimersAndStream();
+          if (!res.writableEnded) {
+            res.write(`data: ${JSON.stringify({ error: '上游流单行缓冲超过安全上限，连接已终止。' })}\n\n`);
+          }
+          break;
         }
-        break;
+
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const dataStr = line.slice(6).trim();
+          if (dataStr === '[DONE]') continue;
+
+          try {
+            const parsed = JSON.parse(dataStr);
+            if (parsed.error) {
+              logger.error('[Stream Error]', parsed.error);
+              const errCode = Number(parsed.error.code || 0);
+              const isTransientOverload = errCode === 503 || errCode === 429 || /UNAVAILABLE|high demand|overloaded|resource_exhausted/i.test(String(parsed.error.status || parsed.error.message || ''));
+              if (isTransientOverload && fullAnswer.length === 0 && !isLastAttempt) {
+                logger.warn(`[Stream] Model '${targetModel}' returned in-stream ${errCode || 'overload'} before emitting content; seamlessly retrying with fallback '${attemptModels[mIdx + 1]}'...`);
+                retryableInStreamError = true;
+                lastInStreamError = parsed.error;
+                break;
+              }
+              if (!res.writableEnded) {
+                const safeMsg = isSafeProductionMode() ? 'AI 上游流服务繁忙，请稍后重试' : String(parsed.error.message || 'Stream error').slice(0, 200);
+                res.write(`data: ${JSON.stringify({ error: safeMsg })}\n\n`);
+              }
+              continue;
+            }
+            const text = extractNonThoughtStreamText(parsed);
+            if (text) {
+              const canContinue = emitAnswerChunk(text);
+              if (!canContinue) {
+                logger.warn('[Stream] Answer exceeded 200k char limit, aborting upstream stream.');
+                limitExceeded = true;
+                streamAborted = true;
+                cleanupTimersAndStream();
+                break;
+              }
+            }
+          } catch {
+            // 跳过不可解析分片
+          }
+        }
+
+        if (limitExceeded || retryableInStreamError) break;
       }
 
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
+      if (chunkTimeout) clearTimeout(chunkTimeout);
 
-      for (const line of lines) {
-        if (!line.startsWith('data: ')) continue;
-        const dataStr = line.slice(6).trim();
-        if (dataStr === '[DONE]') continue;
-
-        try {
-          const parsed = JSON.parse(dataStr);
-          if (parsed.error) {
-            logger.error('[Stream Error]', parsed.error);
-            if (!res.writableEnded) {
-              const safeMsg = isSafeProductionMode() ? 'AI 上游流服务异常' : String(parsed.error.message || 'Stream error').slice(0, 200);
-              res.write(`data: ${JSON.stringify({ error: safeMsg })}\n\n`);
-            }
-            continue;
-          }
-          const text = parsed.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (text) {
-            const canContinue = emitAnswerChunk(text);
-            if (!canContinue) {
-              logger.warn('[Stream] Answer exceeded 200k char limit, aborting upstream stream.');
-              limitExceeded = true;
-              streamAborted = true;
-              cleanupTimersAndStream();
-              break;
-            }
-          }
-        } catch {
-          // 跳过不可解析分片
+      if (retryableInStreamError && !streamAborted && !res.writableEnded) {
+        if (responseBody && typeof responseBody.cancel === 'function') {
+          Promise.resolve(responseBody.cancel()).catch(() => {});
         }
+        responseBody = null;
+        continue;
       }
 
-      if (limitExceeded) break;
+      if (!limitExceeded && !streamAborted && buffer.startsWith('data: ')) {
+        const dataStr = buffer.slice(6).trim();
+        if (dataStr !== '[DONE]') {
+          try {
+            const parsed = JSON.parse(dataStr);
+            const text = extractNonThoughtStreamText(parsed);
+            if (text) {
+              emitAnswerChunk(text);
+            }
+          } catch (e) {
+            logger.warn('SSE final chunk parse error:', e);
+          }
+        }
+      }
+      break;
     }
 
-    if (chunkTimeout) clearTimeout(chunkTimeout);
-
-    if (!limitExceeded && !streamAborted && buffer.startsWith('data: ')) {
-      const dataStr = buffer.slice(6).trim();
-      if (dataStr !== '[DONE]') {
-        try {
-          const parsed = JSON.parse(dataStr);
-          const text = parsed.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (text) {
-            emitAnswerChunk(text);
-          }
-        } catch (e) {
-          logger.warn('SSE final chunk parse error:', e);
-        }
-      }
+    if (fullAnswer.length === 0 && lastInStreamError && !res.writableEnded && !streamAborted) {
+      const safeMsg = isSafeProductionMode() ? 'AI 上游流服务繁忙，请稍后重试' : String(lastInStreamError.message || 'Stream error').slice(0, 200);
+      res.write(`data: ${JSON.stringify({ error: safeMsg })}\n\n`);
     }
 
     clearTimeout(streamTimeout);
@@ -316,6 +366,7 @@ async function streamChatToClient(contentsPayload, res, opts = {}) {
 
 module.exports = {
   streamChatToClient,
+  extractNonThoughtStreamText,
   MAX_LINE_BUFFER_BYTES,
   MAX_ANSWER_CHARS
 };

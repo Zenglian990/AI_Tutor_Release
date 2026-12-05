@@ -4,6 +4,7 @@ import { inspectImageQuality } from '../utils/imageQualityInspector';
 import { warpPerspective } from '../utils/perspectiveTransform';
 import { playShutterSound } from '../utils/sensoryFeedback';
 import { authFetch } from '../store/useStore';
+import { compressImage } from '../utils/image';
 
 /**
  * SmartPhotoCropperModal
@@ -43,6 +44,7 @@ export default function SmartPhotoCropperModal({
   const canvasRef = useRef(null);
   const loupeCanvasRef = useRef(null);
   const userModifiedCropRef = useRef(false);
+  const detectAbortRef = useRef(null);
   const dragRef = useRef({
     isDragging: false,
     handle: null,
@@ -52,19 +54,28 @@ export default function SmartPhotoCropperModal({
     initialCorners: null
   });
 
-  // 0. 自动分题识别 (对标小猿搜题多题一键框选)
+  // 0. 自动分题识别 (先轻度压缩至 <=1024px 避免 4-12MB 手机原图堵死上行通道，且支持随时 abort 取消防抢占解题上传)
   const handleAutoDetectQuestions = useCallback(async (targetFile = null) => {
     const fileToUse = targetFile || imageFile;
     if (!fileToUse || isDetecting) return;
+    if (detectAbortRef.current) {
+      try { detectAbortRef.current.abort(); } catch {}
+    }
+    const controller = new AbortController();
+    detectAbortRef.current = controller;
     setIsDetecting(true);
     try {
+      const compactForDetect = await compressImage(fileToUse, 1024, 1024, 0.72);
+      if (controller.signal.aborted) return;
       const formData = new FormData();
-      formData.append('image', fileToUse);
+      formData.append('image', compactForDetect);
       const res = await authFetch('/api/detect-questions', {
         method: 'POST',
-        body: formData
+        body: formData,
+        signal: controller.signal
       });
       const data = await res.json();
+      if (controller.signal.aborted) return;
       if (res.ok && data.success && Array.isArray(data.question_boxes) && data.question_boxes.length > 0) {
         setDetectedQuestions(data.question_boxes);
         // 若用户已经手动拖动选框，异步分题结果严禁覆盖用户的选区！
@@ -80,8 +91,13 @@ export default function SmartPhotoCropperModal({
         }
       }
     } catch (err) {
-      console.warn('Auto detect questions error:', err);
+      if (err?.name !== 'AbortError') {
+        console.warn('Auto detect questions error:', err);
+      }
     } finally {
+      if (detectAbortRef.current === controller) {
+        detectAbortRef.current = null;
+      }
       setIsDetecting(false);
     }
   }, [imageFile, isDetecting]);
@@ -132,6 +148,10 @@ export default function SmartPhotoCropperModal({
 
     return () => {
       URL.revokeObjectURL(objectUrl);
+      if (detectAbortRef.current) {
+        try { detectAbortRef.current.abort(); } catch {}
+        detectAbortRef.current = null;
+      }
     };
   }, [isOpen, imageFile]);
 
@@ -365,10 +385,14 @@ export default function SmartPhotoCropperModal({
     window.addEventListener('touchend', handlePointerUp);
   };
 
-  // 4. 确认执行智能矫正拉平并导出高清 File
+  // 4. 确认执行智能矫正拉平并导出高清 File（立刻取消后台分题请求，限制导出最长边 <=1600px 保障秒传不掉线）
   const handleConfirmCrop = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    if (detectAbortRef.current) {
+      try { detectAbortRef.current.abort(); } catch {}
+      detectAbortRef.current = null;
+    }
     playShutterSound();
     setProcessing(true);
     setProcessStep(cropMode === 'perspective' ? '📐 正在进行四角透视校正拉平...' : '✂️ 正在提取试题高清切片...');
@@ -399,8 +423,22 @@ export default function SmartPhotoCropperModal({
         cropCtx.drawImage(canvas, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
       }
 
+      // 统一将最终裁剪/透视图最长边限制在 1600px 以内，兼顾手写小字清晰度与移动弱网极速上传
+      const MAX_EXPORT_DIM = 1600;
+      if (exportCanvas.width > MAX_EXPORT_DIM || exportCanvas.height > MAX_EXPORT_DIM) {
+        const scale = Math.min(MAX_EXPORT_DIM / exportCanvas.width, MAX_EXPORT_DIM / exportCanvas.height);
+        const scaledCanvas = document.createElement('canvas');
+        scaledCanvas.width = Math.max(10, Math.round(exportCanvas.width * scale));
+        scaledCanvas.height = Math.max(10, Math.round(exportCanvas.height * scale));
+        const sCtx = scaledCanvas.getContext('2d');
+        sCtx.imageSmoothingEnabled = true;
+        sCtx.imageSmoothingQuality = 'high';
+        sCtx.drawImage(exportCanvas, 0, 0, scaledCanvas.width, scaledCanvas.height);
+        exportCanvas = scaledCanvas;
+      }
+
       setProcessStep('⚡ 优化试卷对比度与文字锐度...');
-      await new Promise(r => setTimeout(r, 120)); // 让动效顺畅自然
+      await new Promise(r => setTimeout(r, 80));
 
       exportCanvas.toBlob((blob) => {
         if (!blob) {
@@ -412,10 +450,10 @@ export default function SmartPhotoCropperModal({
           type: mimeType,
           lastModified: Date.now()
         });
-        const dataUrl = exportCanvas.toDataURL(mimeType, 0.92);
+        const dataUrl = exportCanvas.toDataURL(mimeType, 0.86);
         setProcessing(false);
         onConfirm(croppedFile, dataUrl);
-      }, mimeType, 0.92);
+      }, mimeType, 0.86);
 
     } catch (err) {
       console.error('[SmartCropper] Execution failed:', err);

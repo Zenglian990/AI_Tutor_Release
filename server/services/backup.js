@@ -114,6 +114,13 @@ async function cleanOldBackups() {
 }
 
 function startBackupSchedule() {
+  // 云端容器环境（已挂载 PERSIST_STATE_DIR GCS FUSE 持久化快照同步）跳过本地临时磁盘 43MB VACUUM INTO，
+  // 彻底消除每次 Cloud Run 冷启动 10 秒后持续 60 秒锁死 dbQueue 的超时事故
+  if (process.env.PERSIST_STATE_DIR || process.env.CLOUD_PUBLIC_MODE === 'true') {
+    logger.info('[Backup Scheduler] Cloud persistent state sync active; skipping local container VACUUM backup.');
+    return;
+  }
+
   setTimeout(() => {
     runBackup().catch(err => logger.error('[Backup Scheduler] Startup run failed:', err));
   }, 10000).unref();

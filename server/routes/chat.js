@@ -328,7 +328,7 @@ router.post('/chat', requireQuotaOrVip('chat'), async (req, res) => {
       jevContextStr += `\n【Jev 智能决策参考（本段信息用于指导你的回答策略，不要对学生提及）】：\n`;
       jevContextStr += `- 问题类型路由：${jevDecision.route}（置信度：${(jevDecision.confidence * 100).toFixed(0)}%）\n`;
       jevContextStr += `- 估算难度：${jevDecision.difficulty}/10\n`;
-      if (jevDecision.route === 'direct_answer_demand') {
+      if (jevDecision.route === 'direct_answer_demand' && socratic !== 'direct') {
         jevContextStr += `- ⚠️ 防套答案坚固护栏触发：学生在催促直接给最终答案或选项。严禁直接告知答案或选项字母！请以亲切幽默且坚定的名师口吻拒绝直接给答案（如‘老师进不了考场，咱们花30秒攻破第一步，你一定能自己做出来！’），并抛出草稿纸上的第一步动笔设问引导他。\n`;
       }
       if (jevDecision.needsEncouragement) {
@@ -367,14 +367,15 @@ router.post('/chat', requireQuotaOrVip('chat'), async (req, res) => {
     }
 
     // Dynamic thinking budget for complex STEM reasoning in secondary grades (7-12)
+    // 给足内部推理校验预算，确保几何边角对应、防循环论证与上下册进度边界先自检再开口
     const rawGradeNum = parseInt(String(grade).split('_')[0], 10);
     const isStemSubject = ['数学', '物理', '化学', '生物', '科学'].includes(subject);
     const isSecondaryGrade = rawGradeNum >= 7 && rawGradeNum <= 12;
-    const isProofOrDerivation = /(?:证明|推导|求证|解方程|二次函数|动点|辅助线|压轴题|配方|受力分析|离子方程式|平衡常数|遗传概率)/i.test(query || '');
+    const isProofOrDerivation = /(?:证明|推导|求证|全等|相似|HL|SAS|ASA|AAS|SSS|直角三角形|等腰|角平分线|垂直平分线|辅助线|解方程|二次函数|动点|压轴题|配方|因式分解|分式|导数|极值|椭圆|双曲线|抛物线|数列|受力分析|离子方程式|平衡常数|遗传概率)/i.test(query || '');
 
     let thinkingBudget = 0;
     if (!voice_mode && ((isSecondaryGrade && isStemSubject) || isProofOrDerivation)) {
-      thinkingBudget = isProofOrDerivation ? 2048 : 1024;
+      thinkingBudget = isProofOrDerivation ? 2560 : 1536;
     }
 
     const generationConfig = {

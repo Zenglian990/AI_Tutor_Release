@@ -11,7 +11,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    name: Build AI Tutor Android APK (v1.7.7)
+    name: Build AI Tutor Android APK (v1.7.8)
 
     steps:
       - name: Checkout repository
@@ -113,51 +113,48 @@ jobs:
 
       - name: Prepare APK release artifact
         run: |
-          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.7.7.apk
-          ls -lh ./AI_Tutor_v1.7.7.apk
+          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.7.8.apk
+          ls -lh ./AI_Tutor_v1.7.8.apk
 
       - name: Upload APK as Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AI_Tutor_v1.7.7
-          path: ./AI_Tutor_v1.7.7.apk
+          name: AI_Tutor_v1.7.8
+          path: ./AI_Tutor_v1.7.8.apk
           retention-days: 30
 
-      - name: Create or Update v1.7.7 Latest Release
+      - name: Create or Update v1.7.8 Latest Release
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         with:
-          tag_name: v1.7.7
-          name: "AI 智慧私教 (1-12年级) v1.7.7 - 理科验证引擎重构 · 新高考多选与圆锥曲线 · 家长10秒闭环与配额变现体系"
+          tag_name: v1.7.8
+          name: "AI 智慧私教 (1-12年级) v1.7.8 - 分册防超纲红线 · 理科零胡编护栏 · 拍照解题秒传不掉线与云端稳态重构"
           draft: false
           prerelease: false
           make_latest: true
           body: |
-            ## 🚀 AI 智慧私教（1-12年级全学段）v1.7.7 正式版
+            ## 🚀 AI 智慧私教（1-12年级全学段）v1.7.8 正式版
 
-            - 🧮 **核心 AI 链路与理科引擎全面根治（10 项 P0 缺陷清零）**：
-              - 修复单 Gemini Key 偶发超时引发全站 10 秒冷却并盲跳未配置 DeepSeek 的雪崩降级，全量关闭作文/模考/周报/通关测评重思考链并支持顶层 JSON 数组与 `thought` 块剥离；
-              - 彻底修复 `ExactFraction` 负数 `NaN`、完全平方因式分解冗余 `/1` 与草稿纸高三导数/极值验算误判，分步草稿纸按当前题目动态初始化；
-              - 模考考场消灭多选题双控件冲突、补齐判断题与新高考数学多选题、补全生物/历史/地理/政治独立真学科题库，主观题 AI 异常改标待复核；
-              - 修复闭区间 Mermaid 语法报错、错题本 Mermaid 渲染、断层溯源「AI 专项补强」直通聊天与首页「生成 A4 错题卷」自动拉取云端错题；
-              - 统一全站连胜、周历、学情统计、AI 周报与家长远程视图至北京时间（UTC+8）。
-            - 🎨 **全学段功能深度精修（24 项 P1 升级）**：
-              - 动态几何升级高中**椭圆 / 双曲线 / 抛物线**三合一圆锥曲线沙盒；公式手册清除化学卡片裸 `\text{}` 并补全高中与小学核心公式；
-              - 作文诊所新增命题要求与 1–3 年级看图写话传图、五维分与总分严格算术对齐；
-              - 手机端 375px 保留快捷学科选择器、修复 A4 预览与长按钮遮挡，深色/浅色/墨水屏三主题全局适配；
-              - 站长后台修复鉴权/保存/测连/免二次密钥改 PIN，新增全站运营统计与 JSON 导出；补齐高中语文/政治/化学/生物/历史/地理 18 个知识图谱主干节点。
-            - 💼 **Phase 3 家长留存与商业转化闭环**：
-              - 首页新增免费额度可视化进度条与满额 VIP/自带 Key 平滑转化入口；
-              - 新增家长 10 秒闭环一键「周末错题清零卷」，连胜勋章真实绑定数据库已消灭错题数并防连点白嫖护盾。
-            - 💯 **全栈自动化测试 100% 绿灯**：
-              - 后端 252 项测试（18 套）+ 前端 114 项 Vitest 单测（28 套）100% PASS。
+            - 🎯 **彻底根治「模型乱说 + 严重超纲」教研级事故**：
+              - **新增人教版 1–12 年级严格分册进度与禁区红线库**：精准隔离每个学期的上下册知识边界（例如初二上册数学严禁提前使用八下勾股定理/二次根式/一次函数或九年级一元二次方程，高一上严禁直接用导数求最值，八上物理严禁超前用力电公式）；
+              - **新增理科绝对严谨性与防胡编/防循环论证铁律**：严禁盲目迎合编造伪结论、严禁错把 SSA 当 SAS、严禁循环论证；同步清除拍照 Prompt 中硬编码的“勾股定理/一元二次方程”超纲示例；
+              - **全面开启 7–12 年级数理化生深度推理校验 + 修复流式思考块剥离**：拍照解题与几何证明均先在后台完成逻辑自检再输出正文，严格过滤 Gemini 3 `thought` 草稿块；
+              - **彻底修通「直答」模式**：直答模式下 Jev 护栏与拍题折叠不再反向拦截，一步到位清晰呈现严谨解析与答案。
+            - 📸 **彻底根治「移动端拍照解题直接掉线（离线辅导指南）」**：
+              - **取景分题先压图（~120KB）+ 确认解题毫秒取消并发**：彻底消除打开取景框把 4–12MB 手机原图直传 `/api/detect-questions` 堵死移动上行通道的问题，且辅助分题不再扣减每日讲题配额；
+              - **裁剪导出图严控最长边 <=1600px + 二次安全压缩兜底**：兼顾印刷/手写清晰度与 4G/5G/代理秒传；
+              - **瞬时网络抖动自动退避重试 + 保留原图一键重传**：拍照解题绝不再被无意义的纯文字“离线辅导指南”糊弄，连接中断时保留已裁原图并提供「🔄 重新上传这道题」按钮；
+              - **修复安卓 APK 切后台丢失会话令牌 403**：`useStore` 持久化兜底 `localStorage` 学生会话令牌。
+            - 🛡️ **云端高可用稳态升级**：
+              - 流式 SSE 遇到 Gemini 3 上游偶发 503 过载时，服务端自动无缝降级至轻量备援模型重试消化；
+              - 云端持久化模式下跳过容器临时盘 43MB `VACUUM INTO`，彻底消灭每次 Cloud Run 冷启动后持续 60 秒的数据库队列锁死。
 
             ---
             ### 📥 安装与使用
-            - **Android 端**：下载下方 **`AI_Tutor_v1.7.7.apk`**（`versionCode 33`，正式密钥签名）覆盖安装即可；
-            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.7.7.ipa`；
+            - **Android 端**：下载下方 **`AI_Tutor_v1.7.8.apk`**（`versionCode 34`，正式密钥签名）覆盖安装即可；
+            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.7.8.ipa`；
             - **Web / PC 端**：直达 [https://ai-tutor-79709693345.asia-east1.run.app](https://ai-tutor-79709693345.asia-east1.run.app)。
           files: |
-            ./AI_Tutor_v1.7.7.apk
+            ./AI_Tutor_v1.7.8.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

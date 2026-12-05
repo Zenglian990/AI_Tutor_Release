@@ -243,6 +243,7 @@ const ChatMessage = React.memo(function ChatMessage({
   isStreaming,
   onMarkMistake,
   onOpenSettings,
+  onRetryMessage,
   playTTS,
   stopTTS,
   onQuickPrompt,
@@ -707,21 +708,38 @@ const ChatMessage = React.memo(function ChatMessage({
             })()}
             <div style={{ marginTop: '16px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
               {isSystemErrorMsg ? (
-                onOpenSettings && (
-                  <button
-                    type="button"
-                    onClick={onOpenSettings}
-                    className="tts-btn"
-                    style={{
-                      background: 'rgba(59, 130, 246, 0.16)',
-                      color: '#60a5fa',
-                      borderColor: '#3b82f6',
-                      fontWeight: 600
-                    }}
-                  >
-                    ⚙️ 打开设置配置大模型引擎
-                  </button>
-                )
+                <>
+                  {msg.retryPayload && onRetryMessage && !isStreaming && (
+                    <button
+                      type="button"
+                      onClick={() => onRetryMessage(msg.retryPayload)}
+                      className="tts-btn"
+                      style={{
+                        background: 'linear-gradient(135deg, #10b981, #059669)',
+                        color: '#ffffff',
+                        borderColor: '#10b981',
+                        fontWeight: 700
+                      }}
+                    >
+                      {msg.retryPayload.file ? '🔄 重新上传这道题' : '🔄 重新发送'}
+                    </button>
+                  )}
+                  {onOpenSettings && (
+                    <button
+                      type="button"
+                      onClick={onOpenSettings}
+                      className="tts-btn"
+                      style={{
+                        background: 'rgba(59, 130, 246, 0.16)',
+                        color: '#60a5fa',
+                        borderColor: '#3b82f6',
+                        fontWeight: 600
+                      }}
+                    >
+                      ⚙️ 打开设置配置大模型引擎
+                    </button>
+                  )}
+                </>
               ) : (
                 <>
               {msg.role === 'ai' && onMarkMistake && !isStreaming && (

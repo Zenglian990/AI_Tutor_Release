@@ -3,7 +3,7 @@ const multer = require('multer');
 const router = express.Router();
 const { checkSafetyAndRedirect } = require('../trie');
 const { streamChatToClient } = require('../services/stream');
-const { getPromptGuidelines, GRADE_ALIASES, correctPageOffset } = require('../prompts/guidelines');
+const { getPromptGuidelines, getCurriculumBoundaryRule, formatGradeName, GRADE_ALIASES, correctPageOffset } = require('../prompts/guidelines');
 const { performHybridSearch } = require('../services/search');
 const { getStudentCognitiveMemory, formatStudentMemoryForPrompt } = require('../services/studentMemory');
 const { isOpenAiVisionModel } = require('../services/embedding');
@@ -191,10 +191,12 @@ router.post('/chat-vision', requireQuotaOrVip('vision'), upload.single('image'),
       ? "\n对话历史:\n" + slicedHistory.map(h => `${h.role === 'user' ? '学生' : '老师'}: ${h.text}`).join('\n') + "\n"
       : "";
 
-    const guidelines = getPromptGuidelines(grade, socratic);
-    const rawGrade = grade ? String(grade).split('_')[0] : '';
-    let gradeStr = rawGrade ? (GRADE_ALIASES[rawGrade] ? GRADE_ALIASES[rawGrade][0] : `${rawGrade}年级`) : '未知年级';
+    const guidelines = getPromptGuidelines(grade, socratic, subject);
+    const curriculumBoundary = getCurriculumBoundaryRule(grade, subject);
+    const rawGradeNum = parseInt(String(grade || '').split('_')[0], 10) || 0;
+    const gradeStr = grade ? formatGradeName(grade) : '未知年级';
     const subjectStr = subject || '未知学科';
+    const isDirectMode = socratic === 'direct';
 
     const contextSection = contextString
       ? `参考资料库内容：\n${contextString}\n\n`
@@ -210,56 +212,68 @@ router.post('/chat-vision', requireQuotaOrVip('vision'), upload.single('image'),
     const memorySection = studentMemoryStr ? `\n${studentMemoryStr}\n` : '';
 
     const isPrimaryLower = ['1', '2', '3'].some(n => String(grade || '').startsWith(n));
-    let stageVisionGuideline = '';
-    if (isPrimaryLower) {
-      stageVisionGuideline = `
-【小学低段（1-3年级）认知适格关键约束（极重要）】：
-- 面对 7-9 岁低年级儿童：语言必须极度通俗、亲切活泼、篇幅简明，严禁长篇大论或高年级生涩术语（如“拓扑要素、判别式、反比例”等）！
-- 📝【第一步：原题精确还原】：用简练清晰的文字抄出原题与数字。
-- 💡【第二步：生活趣味小故事】：把枯燥数字转化为孩子熟悉喜爱的生活故事（如分苹果、分糖果、魔法小积木、小动物排队）。
-- ✍️【第三步：草稿纸第一步·动笔支架】：引导孩子在草稿纸上画圈圈、摆小木棍数一数。
-- 📐【第四步：完整推导演算与标准答案（自律防抄题·折叠保护）】：为培养学生独立思考习惯，必须使用 \`<details><summary>👉 点击展开查看完整推导演算与最终标准答案（建议先在草稿纸独立动笔尝试）</summary>\\n\\n...规范推导与答案...\\n\\n</details>\` 折叠包裹！
-- 🔄【第五步：举一反三·变式母题（微练过关）】：出一道同类型的趣味闯关小练习，让孩子自我闯关。
-- 整体多用活泼 Emoji（🍎🎈🌟✏️），语气温柔鼓励。`;
-    } else {
-      stageVisionGuideline = `
-【中高年级/初中攻坚阶段准则】：
-- 逻辑严谨规范，严格使用 LaTeX 格式书写所有推导，几何图形明确辅助线与定理名称。
-- 突出中考核心题眼突破口、草稿纸第一步动笔支架、严密分步证明与举一反三变式母题。
-- 若题目属于初中平面几何或涉及添辅助线的综合难题，在【第三步：草稿纸第一步·动笔支架】末尾必须单列小节：
-  #### 📐 【辅助线作法与灵感】
-  （一句话精准点拔辅助线怎么画，如：“过点 A 作 AD⊥BC 于 D 构造直角三角形利用勾股定理”或“延长中线 AE 至 F 构造全等三角形”，指明构造模型，引导学生在草稿纸上动手证明）。
-- 完整推导与标准答案必须严格使用 \`<details><summary>👉 点击展开查看完整推导演算与最终标准答案（建议先在草稿纸独立动笔尝试）</summary>\\n\\n...分步推导与最终标准答案...\\n\\n</details>\` 折叠包裹，杜绝直接抄答案。`;
-    }
-
-    const prompt = `你是一位富有智慧与温度的 AI 专属特级名师私教（对标作业帮/小猿搜题高精度拍题解析）。
-当前辅导对象：【${gradeStr}】【${subjectStr}】学生（姓名：${student_name || '同学'}）。
-${memorySection}
-【视觉拍照解析强制准则（极重要，严格执行）】：
-${stageVisionGuideline}
-
-1. 📝【第一步：原题精确还原（绝对必须首先输出）】：
-   - 你必须首先完整转录图片中的题目题干、已知条件与待求问题。
-   - 所有数学公式、物理量、化学方程式、上下标必须严格使用标准 LaTeX 格式（行内公式用 \\(...\\)，独立公式用 \\[...\\]）。
-   - 若画面包含几何图形、函数图象或实验装置，必须用文字精确注明图形要素（如：“图中有直角三角形 ABC，其中 ∠C=90°，AB=5，D 为 BC 中点”）。
-   - 【关键约束】：只有先完整准确地输出原题转录，才能消除视觉感知幻觉，严禁在未完整抄写原题前直接给答案！
-2. 💡【第二步：名师题眼与考点破局】：
-   - 一句话点破出题人的题眼套路、核心考点（如勾股定理逆定理、一元二次方程根的判别式等）与解题突破口。
-3. ✍️【第三步：草稿纸第一步·动笔支架】：
-   - 启发引导学生在草稿纸上如何动第一笔（如先连哪条辅助线、先设哪个未知数），降低动笔门槛。
-   - 涉及几何辅助线的题目，请单列 \`#### 📐 【辅助线作法与灵感】\`，便于学生自律分步汲取灵感。
-4. 📐【第四步：完整推导演算与标准答案（自律防抄题·折叠保护）】：
-   - 【苏格拉底自律防护强制约束】：严禁在未折叠状态下一股脑直接倾倒整道题目的答案与推导，防止拍照搜题沦为无脑抄作业！
-   - 必须使用标准 HTML 折叠标签：
+    const isHighSchool = rawGradeNum >= 10;
+    const answerStepInstruction = isDirectMode
+      ? `【直接解答模式】：用户已开启「直答」，请直接清晰展开规范详尽的分步逻辑推导与明确的最终标准答案，严禁折叠遮挡，也严禁反问卡住学生！`
+      : `【苏格拉底自律防护强制约束】：严禁在未折叠状态下一股脑直接倾倒整道题目的答案与推导，防止拍照搜题沦为无脑抄作业！必须使用标准 HTML 折叠标签：
      <details>
      <summary>👉 点击展开查看完整推导演算与最终标准答案（建议先在草稿纸独立动笔尝试）</summary>
 
      [此处给出规范详尽的解题步骤、逻辑推导和明确的最终标准答案]
 
      </details>
-     将推导过程与最终答案完整包裹！
+     将推导过程与最终答案完整包裹！`;
+
+    let stageVisionGuideline = '';
+    if (isPrimaryLower) {
+      stageVisionGuideline = `
+【小学低段（1-3年级）认知适格关键约束（极重要）】：
+- 面对 7-9 岁低年级儿童：语言必须极度通俗、亲切活泼、篇幅简明，严禁长篇大论或高年级生涩术语（如“方程未知数、负数、拓扑要素”等）！
+- 📝【第一步：原题精确还原】：用简练清晰的文字抄出原题与数字。
+- 💡【第二步：生活趣味小故事】：把枯燥数字转化为孩子熟悉喜爱的生活故事（如分苹果、分糖果、魔法小积木、小动物排队）。
+- ✍️【第三步：草稿纸第一步·动笔支架】：引导孩子在草稿纸上画圈圈、摆小木棍数一数。
+- 📐【第四步：完整推导演算与标准答案】：${isDirectMode ? '清晰展示简洁准确的算式和最终答案。' : '使用 `<details><summary>👉 点击展开查看完整推导演算与最终标准答案</summary>\\n\\n...规范推导与答案...\\n\\n</details>` 折叠包裹！'}
+- 🔄【第五步：举一反三·变式母题（微练过关）】：出一道同册大纲内趣味闯关小练习。
+- 整体多用活泼 Emoji（🍎🎈🌟✏️），语气温柔鼓励。`;
+    } else if (isHighSchool) {
+      stageVisionGuideline = `
+【高中新高考攻坚阶段准则】：
+- 逻辑严谨规范，严格使用 LaTeX 格式书写所有推导，明确定义域、边界条件、模型建构与高考采分点。
+- 严格遵守当前高中册次教学进度，绝不使用尚未学习的高册次定理（如高一上严禁直接用导数求最值）。`;
+    } else {
+      stageVisionGuideline = `
+【中高年级/初中攻坚阶段准则】：
+- 逻辑严谨规范，严格使用 LaTeX 格式书写所有推导，几何图形必须逐一核对顶点字母、已知边与夹角对应关系，严禁循环论证、严禁错把 SSA 当 SAS、严禁使用未学的高册次定理！
+- 若题目属于初中平面几何或涉及添辅助线的综合难题，在【第三步：草稿纸第一步·动笔支架】末尾单列小节：
+  #### 📐 【辅助线作法与灵感】
+  （用当前册次已学几何模型一句话精准点拨辅助线怎么画，例如：角平分线向两边作垂线构造全等、截长补短、倍长中线构造全等三角形等，绝不可引用未学册次的超纲定理！）。`;
+    }
+
+    const prompt = `你是一位富有智慧与温度的 AI 专属特级名师私教（对标作业帮/小猿搜题高精度拍题解析）。
+当前辅导对象：【${gradeStr}】【${subjectStr}】学生（姓名：${student_name || '同学'}）。
+${curriculumBoundary}
+${memorySection}
+【视觉拍照解析强制准则（极重要，严格执行）】：
+${stageVisionGuideline}
+
+【🔬 最高优先级 · 理科严谨性与防幻觉铁律】：
+- 必须严格以图片中真实印刷/手写条件为准，逐字逐字母核对图形顶点（如 A/B/C/D/E/H）、垂直关系、相等边角，绝不脑补图中不存在的条件！
+- 每一步几何/代数推理必须在内部思考中检验：① 所用定理是否严格属于【${gradeStr}】及之前已学范围（超纲立刻推翻重做！）；② 全等/证明的边角对应是否完全吻合（SAS 必须是已知两边的严格夹角！）；③ 严禁循环论证！
+
+1. 📝【第一步：原题精确还原（绝对必须首先输出）】：
+   - 完整准确转录图片中的题目题干、已知条件与待求问题（包含全部小题编号）。
+   - 所有数学公式、物理量、化学方程式、上下标必须严格使用标准 LaTeX 格式（行内公式用 \\(...\\)，独立公式用 \\[...\\]）。
+   - 若画面包含几何图形、函数图象或实验装置，必须用文字精确注明图形要素与各点相对位置。
+   - 【关键约束】：只有先完整准确地输出原题转录，才能消除视觉感知幻觉，严禁在未完整抄写原题前直接给答案！
+2. 💡【第二步：名师题眼与考点破局】：
+   - 一句话点破出题人的题眼套路、属于【${gradeStr}】课标范围内的核心考点与解题突破口。
+3. ✍️【第三步：草稿纸第一步·动笔支架】：
+   - 启发引导学生在草稿纸上如何动第一笔（如先作哪条辅助线、先标记哪组相等条件），降低动笔门槛。
+   - 涉及几何辅助线的题目，请单列 \`#### 📐 【辅助线作法与灵感】\`。
+4. 📐【第四步：完整推导演算与标准答案】：
+   - ${answerStepInstruction}
 5. 🔄【第五步：举一反三·变式母题（微练过关）】：
-   - 针对本题的核心模型，出一道相似但改变数值或条件的小变式题，附上简明答案或提示，供学生趁热打铁自我检验。
+   - 针对本题的核心模型，出一道严格在【${gradeStr}】已学大纲内、条件充分且逻辑严密的小变式题，附上简明思路或折叠答案供自我检验。
 
 回复教学指引准则：
 ${guidelines}
@@ -267,7 +281,10 @@ ${guidelines}
 ${historySection}
 ${contextSection}学生随附提问/诉求：${query}
 
-请按照上述五步规范，为学生提供兼具专业度、亲和力与启发性的特级教师图文精讲！`;
+请按照上述五步规范，为学生提供严密精准、零超纲、零胡编的特级教师图文精讲！`;
+
+    const isSecondaryStemVision = rawGradeNum >= 7 && ['数学', '物理', '化学', '生物', '科学'].includes(subjectStr);
+    const visionThinkingBudget = isSecondaryStemVision ? 2048 : 0;
 
     const contentsPayload = {
       contents: [{
@@ -279,7 +296,7 @@ ${contextSection}学生随附提问/诉求：${query}
       generationConfig: {
         temperature: 0.2,
         maxOutputTokens: 8192,
-        thinkingConfig: { thinkingBudget: 0 }
+        thinkingConfig: { thinkingBudget: visionThinkingBudget }
       }
     };
 
@@ -345,8 +362,8 @@ ${contextSection}学生随附提问/诉求：${query}
 });
 
 // POST /api/vision/detect-questions & /api/detect-questions
-// 对标小猿搜题：整页拍图自动分题与多题目外接框快速检测
-router.post(['/detect-questions', '/vision/detect-questions'], requireQuotaOrVip('vision_detect'), upload.single('image'), async (req, res) => {
+// 对标小猿搜题：整页拍图自动分题与多题目外接框快速检测（取景辅助不扣减正式解题配额）
+router.post(['/detect-questions', '/vision/detect-questions'], upload.single('image'), async (req, res) => {
   try {
     const imageBuffer = req.file?.buffer;
     if (!imageBuffer) {

@@ -170,7 +170,9 @@ async function authFetch(path, options = {}) {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const studentSessionToken = sessionStorage.getItem('student_session_token');
+    const studentSessionToken =
+      sessionStorage.getItem('student_session_token') ||
+      localStorage.getItem('ai_tutor_student_session_token');
     if (studentSessionToken && !headers['x-student-session-token']) {
       headers['x-student-session-token'] = studentSessionToken;
     }

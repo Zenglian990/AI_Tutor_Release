@@ -966,19 +966,24 @@ function AppInner() {
     setMessages(prev => [...prev, { id: genMsgId(), role: 'ai', text: '思考中...', sources: [] }]);
 
     let response;
+    let uploadedImageForRetry = currentImage;
+    const isTransientFetchFailure = (err) => {
+      const msg = String(err?.message || '');
+      return msg.includes('Failed to fetch') ||
+        msg.includes('NetworkError') ||
+        msg.includes('Load failed') ||
+        msg.includes('ERR_NETWORK') ||
+        msg.includes('ECONNRESET');
+    };
     try {
       if (hasImage) {
-        const formData = new FormData();
         const isAlreadyCropped = currentImage.name?.startsWith('crop_') || currentImage.name?.startsWith('warp_');
-        const uploadImageFile = isAlreadyCropped ? currentImage : await compressImage(currentImage, 1600, 1600, 0.88);
-        formData.append('image', uploadImageFile);
-        formData.append('query', userQuery);
-        formData.append('history', JSON.stringify(historyContext));
-        formData.append('profile_id', currentProfileId);
-        formData.append('student_name', currentProfile?.name || '');
-        if (gradeRef.current) formData.append('grade', gradeRef.current);
-        if (subjectRef.current) formData.append('subject', subjectRef.current);
-        formData.append('socratic', socraticLevel);
+        // 即使已裁剪，体积 >900KB 仍做二次安全压缩，确保移动弱网/代理下极速上传不掉线
+        const uploadImageFile = (isAlreadyCropped && (currentImage.size || 0) <= 900 * 1024)
+          ? currentImage
+          : await compressImage(currentImage, 1600, 1600, 0.85);
+        uploadedImageForRetry = uploadImageFile;
+
         // Auto-switch to vision model if current chatModel lacks vision capability (e.g. DeepSeek-V3 is text-only)
         const isVisionCapable = chatModel && (
           chatModel.includes('gemini') || 
@@ -987,8 +992,8 @@ function AppInner() {
           chatModel.includes('glm-4v')
         );
 
-        let fallbackVisionModel = 'gemini-2.5-flash';
-        let fallbackDesc = 'Gemini 2.5 Flash';
+        let fallbackVisionModel = 'gemini-3-flash-preview';
+        let fallbackDesc = 'Gemini 3 Flash';
         const hasSfKey = !!(localStorage.getItem('ai_tutor_siliconflow_key') || '').trim();
         const hasDsKey = !!(localStorage.getItem('ai_tutor_dashscope_key') || '').trim();
         const hasZpKey = !!(localStorage.getItem('ai_tutor_zhipu_key') || '').trim();
@@ -1005,30 +1010,76 @@ function AppInner() {
         }
 
         const visionModel = isVisionCapable ? chatModel : fallbackVisionModel;
-        formData.append('model', visionModel);
         if (!isVisionCapable) {
           showToast(`📷 检测到拍照解题，自动切换为视觉多模态大模型 (${fallbackDesc})`, 'info', 2500);
         }
-        response = await authFetch('/api/chat-vision', { method: 'POST', body: formData });
+
+        const buildVisionFormData = () => {
+          const fd = new FormData();
+          fd.append('image', uploadImageFile);
+          fd.append('query', userQuery);
+          fd.append('history', JSON.stringify(historyContext));
+          fd.append('profile_id', currentProfileId);
+          fd.append('student_name', currentProfile?.name || '');
+          if (gradeRef.current) fd.append('grade', gradeRef.current);
+          if (subjectRef.current) fd.append('subject', subjectRef.current);
+          if (editionRef.current) fd.append('edition', editionRef.current);
+          fd.append('socratic', socraticLevel);
+          fd.append('model', visionModel);
+          return fd;
+        };
+
+        // 瞬时网络波动/Cloud Run冷启动自动退避重试 1 次，显著降低手机拍题偶发掉线
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            response = await authFetch('/api/chat-vision', { method: 'POST', body: buildVisionFormData() });
+            break;
+          } catch (visionFetchErr) {
+            if (attempt === 0 && isTransientFetchFailure(visionFetchErr)) {
+              setMessages(prev => {
+                const lastMsg = prev[prev.length - 1];
+                if (lastMsg && lastMsg.role === 'ai') {
+                  return [...prev.slice(0, -1), { ...lastMsg, text: '📡 检测到云端连接波动，正在自动为您重新上传题目...' }];
+                }
+                return prev;
+              });
+              await new Promise(r => setTimeout(r, 1200));
+              continue;
+            }
+            throw visionFetchErr;
+          }
+        }
       } else {
-        response = await authFetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            query: userQuery,
-            grade: gradeRef.current || undefined,
-            subject: subjectRef.current || undefined,
-            history: historyContext,
-            profile_id: currentProfileId,
-            student_name: currentProfile?.name || '',
-            socratic: socraticLevel,
-            feynman_mode: isFeynmanMode,
-            teaching_mode: isFeynmanMode ? 'feynman_roleplay' : undefined,
-            edition: editionRef.current,
-            model: chatModel,
-            voice_mode: isVoiceMode
-          })
+        const chatPayload = JSON.stringify({
+          query: userQuery,
+          grade: gradeRef.current || undefined,
+          subject: subjectRef.current || undefined,
+          history: historyContext,
+          profile_id: currentProfileId,
+          student_name: currentProfile?.name || '',
+          socratic: socraticLevel,
+          feynman_mode: isFeynmanMode,
+          teaching_mode: isFeynmanMode ? 'feynman_roleplay' : undefined,
+          edition: editionRef.current,
+          model: chatModel,
+          voice_mode: isVoiceMode
         });
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            response = await authFetch('/api/chat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: chatPayload
+            });
+            break;
+          } catch (chatFetchErr) {
+            if (attempt === 0 && isTransientFetchFailure(chatFetchErr)) {
+              await new Promise(r => setTimeout(r, 1000));
+              continue;
+            }
+            throw chatFetchErr;
+          }
+        }
       }
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
@@ -1155,11 +1206,23 @@ function AppInner() {
       }
     } catch (error) {
       console.error(error);
-      const isNetError = error?.message?.includes('Failed to fetch') ||
-                         error?.message?.includes('NetworkError') ||
-                         error?.message?.includes('Load failed');
-      if (isNetError) {
-        // Fallback to pure client-side offline Socratic engine
+      const isNetError = isTransientFetchFailure(error);
+      if (isNetError && hasImage) {
+        // 拍照解题绝不用无图通用“离线辅导指南”糊弄用户，保留已裁剪图片支持一键重传！
+        const retryNotice = '📡 **拍题上传连接暂时中断**\n\n已为您保留刚才裁剪好的题目图片，请确认网络或代理畅通后点击下方 **「🔄 重新上传这道题」**，无需重新拍照！';
+        setMessages(prev => {
+          const lastMsg = prev[prev.length - 1];
+          const errPayload = {
+            text: retryNotice,
+            isTransient: true,
+            isError: true,
+            retryPayload: { query: userQuery, file: uploadedImageForRetry }
+          };
+          if (lastMsg && lastMsg.role === 'ai') return [...prev.slice(0, -1), { ...lastMsg, ...errPayload }];
+          return [...prev, { id: genMsgId(), role: 'ai', ...errPayload }];
+        });
+      } else if (isNetError) {
+        // Fallback to pure client-side offline Socratic engine for text-only questions
         const offlineSocraticText = generateOfflineSocraticResponse({
           query: userQuery,
           grade: gradeRef.current || currentProfile?.grade || '7',
@@ -1169,16 +1232,27 @@ function AppInner() {
         });
         setMessages(prev => {
           const lastMsg = prev[prev.length - 1];
-          if (lastMsg && lastMsg.role === 'ai') return [...prev.slice(0, -1), { ...lastMsg, text: offlineSocraticText, isTransient: true }];
-          return [...prev, { id: genMsgId(), role: 'ai', text: offlineSocraticText, isTransient: true }];
+          const offlinePayload = {
+            text: offlineSocraticText,
+            isTransient: true,
+            retryPayload: { query: userQuery, file: null }
+          };
+          if (lastMsg && lastMsg.role === 'ai') return [...prev.slice(0, -1), { ...lastMsg, ...offlinePayload }];
+          return [...prev, { id: genMsgId(), role: 'ai', ...offlinePayload }];
         });
       } else {
         let errorMsg = error.message || '对不起，系统忙碌中，请稍后再试。';
         if (typeof errorMsg !== 'string') errorMsg = JSON.stringify(errorMsg);
         setMessages(prev => {
           const lastMsg = prev[prev.length - 1];
-          if (lastMsg && lastMsg.role === 'ai') return [...prev.slice(0, -1), { ...lastMsg, text: String(errorMsg), isTransient: true, isError: true }];
-          return [...prev, { id: genMsgId(), role: 'ai', text: String(errorMsg), isTransient: true, isError: true }];
+          const errPayload = {
+            text: String(errorMsg),
+            isTransient: true,
+            isError: true,
+            retryPayload: hasImage ? { query: userQuery, file: uploadedImageForRetry } : { query: userQuery, file: null }
+          };
+          if (lastMsg && lastMsg.role === 'ai') return [...prev.slice(0, -1), { ...lastMsg, ...errPayload }];
+          return [...prev, { id: genMsgId(), role: 'ai', ...errPayload }];
         });
       }
     } finally {
@@ -1474,6 +1548,10 @@ function AppInner() {
                 stopTTS={handleStopTTS}
                 onMarkMistake={msg.role === 'ai' ? handleMarkMistake : undefined}
                 onOpenSettings={() => setShowSettings(true)}
+                onRetryMessage={(retryPayload) => {
+                  if (!retryPayload) return;
+                  handleSubmit(null, retryPayload.query, retryPayload.file || null);
+                }}
                 onQuickPrompt={(prompt) => handleSubmit(null, prompt)}
                 onRewardExp={(exp) => {
                   try {
