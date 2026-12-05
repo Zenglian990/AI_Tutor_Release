@@ -63,7 +63,7 @@ async function checkKeysHealth() {
   logger.info('[HealthCheck] Starting Gemini API keys validation...');
   for (const key of API_KEYS) {
     try {
-      const modelToPing = CHAT_MODEL || 'gemini-3.8-flash';
+      const modelToPing = CHAT_LITE_MODEL || 'gemini-3.5-flash-lite';
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelToPing}:generateContent?key=${key}`;
       const payload = adaptGeminiPayloadForModel({
         contents: [{ parts: [{ text: 'ping' }] }],
@@ -810,24 +810,25 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
   let consecutiveErrors = 0;
   const triedGeminiModels = new Set([currentModel]);
 
+  const stableGeminiModel = 'gemini-3.6-flash';
   const pickNextGeminiFallback = (curr) => {
     const chain = [];
     if (/^gemini-4-(?:neon|carbon)/i.test(curr)) {
       chain.push(premiumGeminiModel);
     }
-    chain.push(primaryGeminiModel, liteGeminiModel);
+    chain.push(primaryGeminiModel, stableGeminiModel, liteGeminiModel);
     for (const candidate of chain) {
       if (candidate && candidate !== curr && !triedGeminiModels.has(candidate)) {
         triedGeminiModels.add(candidate);
         return candidate;
       }
     }
-    return curr === primaryGeminiModel ? liteGeminiModel : primaryGeminiModel;
+    return curr === liteGeminiModel ? stableGeminiModel : liteGeminiModel;
   };
 
   for (let attempt = 0; attempt < loopLimit; attempt++) {
-    if (consecutiveErrors >= 3) {
-      logger.warn('[KeyPool] Circuit breaker triggered after 3 consecutive network/API failures.');
+    if (consecutiveErrors >= 4) {
+      logger.warn('[KeyPool] Circuit breaker triggered after 4 consecutive network/API failures.');
       break;
     }
 
@@ -878,9 +879,14 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
     }
 
     const controller = new AbortController();
+    const attemptTimeoutMs = urlType === 'stream'
+      ? Math.min(timeoutMs, 14000)
+      : urlType === 'chat'
+        ? Math.min(timeoutMs, 22000)
+        : timeoutMs;
     const timeoutId = setTimeout(() => {
       try { controller.abort(); } catch (err) { logger.warn('Failed to abort controller on timeout:', err); }
-    }, timeoutMs);
+    }, attemptTimeoutMs);
 
     const onExternalAbort = () => {
       try { controller.abort(); } catch (err) { logger.warn('Failed to abort controller on external abort:', err); }
@@ -1006,12 +1012,17 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
       if (options.signal?.aborted) throw e;
       lastError = e;
       consecutiveErrors++;
-      logger.warn(`Network error on key ${maskKey(key)}: ${e.message}, retrying... (Attempt ${attempt + 1}/${loopLimit}).`);
+      const prevFailedModel = currentModel;
+      if (urlType !== 'embed' && !isOpenAiCompatible) {
+        currentModel = pickNextGeminiFallback(currentModel);
+        url = buildURL(currentModel);
+      }
+      logger.warn(`Network/timeout on key ${maskKey(key)} (model=${prevFailedModel} -> next=${currentModel}): ${e.message}, retrying... (Attempt ${attempt + 1}/${loopLimit}).`);
       // 仅在多 Key 池模式下对单把异常 Key 施加全局冷却，避免单 Key 生产环境因个别慢请求超时导致全站 10s 雪崩降级
       if (!hasClientGeminiKey && validKeys.length > 1) {
         keyCooldown.set(key, Date.now() + 10_000);
       }
-      await new Promise(resolve => setTimeout(resolve, 1200));
+      await new Promise(resolve => setTimeout(resolve, 300));
     }
   }
 

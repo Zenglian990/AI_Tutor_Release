@@ -127,14 +127,15 @@ async function streamChatToClient(contentsPayload, res, opts = {}) {
       ...clientHeaders
     };
     const liteFallbackModel = config.CHAT_LITE_MODEL || process.env.CHAT_LITE_MODEL || 'gemini-3.5-flash-lite';
+    const stableFallbackModel = 'gemini-3.6-flash';
     const defaultChatModel = config.CHAT_MODEL || 'gemini-3.8-flash';
     const premiumHydrogen = config.PREMIUM_GEMINI_MODEL || 'gemini-4-hydrogen';
     const primaryModel = model || defaultChatModel;
     const rawChain = /^gemini-4-(?:neon|carbon)/i.test(primaryModel)
-      ? [primaryModel, premiumHydrogen, defaultChatModel, liteFallbackModel]
+      ? [primaryModel, premiumHydrogen, defaultChatModel, stableFallbackModel, liteFallbackModel]
       : /^gemini-4/i.test(primaryModel)
-        ? [primaryModel, defaultChatModel, liteFallbackModel]
-        : [primaryModel, liteFallbackModel];
+        ? [primaryModel, defaultChatModel, stableFallbackModel, liteFallbackModel]
+        : [primaryModel, stableFallbackModel, liteFallbackModel];
     const attemptModels = [...new Set(rawChain.filter(Boolean))];
 
     let limitExceeded = false;
@@ -150,7 +151,7 @@ async function streamChatToClient(contentsPayload, res, opts = {}) {
         headers,
         body: JSON.stringify(contentsPayload),
         signal: abortController.signal
-      }, 8, 120000, targetModel);
+      }, 8, 14000, targetModel);
 
       responseBody = response.body;
 
