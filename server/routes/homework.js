@@ -9,7 +9,7 @@ const logger = require('../services/logger');
 const { extractAndParseJson } = require('../utils/jsonParser');
 const { sanitizeAndArbitrateHomeworkResults } = require('../services/homeworkValidator');
 const { createSafeUpload, withUploadGuard, detectImageFormat } = require('../utils/uploadMiddleware');
-const { requireQuotaOrVip } = require('../middleware/quota');
+const { requireQuotaOrVip, resolveTieredModel } = require('../middleware/quota');
 const { resolveAuthorizedProfileId } = require('../middleware/auth');
 
 const upload = createSafeUpload({ kind: 'image', maxSizeBytes: 10 * 1024 * 1024 });
@@ -153,17 +153,21 @@ router.post('/homework/batch-grade', requireQuotaOrVip('homework'), withUploadGu
     const sfKey = (clientHeaders['x-siliconflow-api-key'] || process.env.SILICONFLOW_API_KEY || '').trim();
     const dsKey = (clientHeaders['x-dashscope-api-key'] || process.env.DASHSCOPE_API_KEY || '').trim();
     const zpKey = (clientHeaders['x-zhipu-api-key'] || process.env.ZHIPU_API_KEY || '').trim();
+    const dpKey = (clientHeaders['x-deepseek-api-key'] || process.env.DEEPSEEK_API_KEY || '').trim();
 
-    let defaultVisionModel = config.CHAT_MODEL || 'gemini-3-flash-preview';
+    let defaultVisionModel = config.CHAT_MODEL || 'gemini-3.8-flash';
     if (sfKey) {
-      defaultVisionModel = 'deepseek-ai/deepseek-vl2';
+      defaultVisionModel = 'Qwen/Qwen3-VL-30B-A3B-Instruct';
     } else if (dsKey) {
-      defaultVisionModel = 'qwen2.5-vl-72b-instruct';
+      defaultVisionModel = 'qwen3-vl-plus';
     } else if (zpKey) {
-      defaultVisionModel = 'glm-4v-flash';
+      defaultVisionModel = 'glm-4.6v-flash';
+    } else if (dpKey && !config.API_KEYS?.length && !clientHeaders['x-gemini-api-key']) {
+      defaultVisionModel = 'deepseek-flash';
     }
 
-    const visionModel = isVisionCapable ? model : defaultVisionModel;
+    const rawVisionModel = isVisionCapable ? model : defaultVisionModel;
+    const visionModel = resolveTieredModel(req, rawVisionModel, config.CHAT_MODEL || 'gemini-3.8-flash');
 
     const options = {
       method: 'POST',

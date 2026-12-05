@@ -89,7 +89,7 @@ function detectImageFormat(buffer) {
   return null;
 }
 
-const { requireQuotaOrVip } = require('../middleware/quota');
+const { requireQuotaOrVip, resolveTieredModel } = require('../middleware/quota');
 const { resolveAuthorizedProfileId } = require('../middleware/auth');
 router.post('/chat-vision', requireQuotaOrVip('vision'), upload.single('image'), verifyMultipartIntegrity, async (req, res) => {
   try {
@@ -328,17 +328,21 @@ ${contextSection}学生随附提问/诉求：${query}
     const sfKey = (clientHeaders['x-siliconflow-api-key'] || process.env.SILICONFLOW_API_KEY || '').trim();
     const dsKey = (clientHeaders['x-dashscope-api-key'] || process.env.DASHSCOPE_API_KEY || '').trim();
     const zpKey = (clientHeaders['x-zhipu-api-key'] || process.env.ZHIPU_API_KEY || '').trim();
+    const dpKey = (clientHeaders['x-deepseek-api-key'] || process.env.DEEPSEEK_API_KEY || '').trim();
 
-    let defaultVisionModel = config.CHAT_MODEL || 'gemini-3-flash-preview';
+    let defaultVisionModel = config.CHAT_MODEL || 'gemini-3.8-flash';
     if (sfKey) {
-      defaultVisionModel = 'deepseek-ai/deepseek-vl2';
+      defaultVisionModel = 'Qwen/Qwen3-VL-30B-A3B-Instruct';
     } else if (dsKey) {
-      defaultVisionModel = 'qwen2.5-vl-72b-instruct';
+      defaultVisionModel = 'qwen3-vl-plus';
     } else if (zpKey) {
-      defaultVisionModel = 'glm-4v-flash';
+      defaultVisionModel = 'glm-4.6v-flash';
+    } else if (dpKey && !config.API_KEYS?.length && !clientHeaders['x-gemini-api-key']) {
+      defaultVisionModel = 'deepseek-flash';
     }
 
-    const visionModel = isVisionCapable ? model : defaultVisionModel;
+    const rawVisionModel = isVisionCapable ? model : defaultVisionModel;
+    const visionModel = resolveTieredModel(req, rawVisionModel, config.CHAT_MODEL || 'gemini-3.8-flash');
 
     if (model && !isVisionCapable) {
       logger.info(`[Vision Route] Requested model '${model}' is text-only. Automatically routed to multimodal vision model '${visionModel}'.`);
@@ -416,6 +420,7 @@ router.post(['/detect-questions', '/vision/detect-questions'], upload.single('im
     };
 
     const { extractClientAiHeaders } = require('../utils/aiHeaders');
+    const detectModel = config.CHAT_LITE_MODEL || config.CHAT_MODEL || 'gemini-3.5-flash-lite';
     const response = await fetchWithKeyRotation(buildChatURL, {
       method: 'POST',
       profileId: req.auth?.activeProfileId || 'default',
@@ -424,7 +429,7 @@ router.post(['/detect-questions', '/vision/detect-questions'], upload.single('im
         ...extractClientAiHeaders(req)
       },
       body: JSON.stringify(contentsPayload)
-    }, 2, 30000, config.CHAT_MODEL || 'gemini-3-flash-preview', false);
+    }, 3, 20000, detectModel, false);
 
     const data = await response.json();
     const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -465,8 +470,19 @@ router.post(['/detect-questions', '/vision/detect-questions'], upload.single('im
       ]
     });
   } catch (err) {
-    logger.error('Detect questions error:', err);
-    res.status(500).json({ error: '自动分题识别失败，请使用手动框选' });
+    logger.warn('Detect questions degraded gracefully to full-page box:', err?.message || err);
+    return res.json({
+      success: true,
+      fallback: true,
+      question_boxes: [
+        {
+          id: 1,
+          title: '整题选区',
+          snippet: '手动微调选框',
+          box: { x: 0.05, y: 0.08, width: 0.9, height: 0.84 }
+        }
+      ]
+    });
   }
 });
 

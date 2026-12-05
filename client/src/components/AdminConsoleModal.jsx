@@ -461,7 +461,7 @@ export default function AdminConsoleModal({
         body: JSON.stringify({
           provider: 'gemini',
           apiKey: geminiKey.trim() || undefined,
-          model: 'gemini-3-flash-preview',
+          model: 'gemini-3.8-flash',
           pin_hash: getAdminPinHash()
         })
       });
@@ -1045,7 +1045,7 @@ export default function AdminConsoleModal({
                   🧠 DeepSeek 备用大模型 (国内免翻墙高速推理通道)
                 </div>
                 <div style={{ fontSize: '0.78rem', color: '#64748b', marginBottom: '10px' }}>
-                  支持 deepseek-chat 及 deepseek-reasoner (R1) 深度逻辑推演。
+                  支持 DeepSeek V4.1-Flash (deepseek-flash 原生多模态看图) 及 DeepSeek V4-Pro 深度逻辑推演。
                 </div>
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
                   <input

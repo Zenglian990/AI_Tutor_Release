@@ -471,15 +471,26 @@ export function AppProvider({ children }) {
     localStorage.getItem('ai_tutor_eink_mode') === 'true'
   );
   const [chatModel, setChatModel] = useState(() => {
-    const saved = localStorage.getItem('ai_tutor_chat_model');
+    const saved = (localStorage.getItem('ai_tutor_chat_model') || '').trim();
     const hasCustomDsKey = Boolean((localStorage.getItem('ai_tutor_deepseek_key') || '').trim());
-    if (!saved || saved === 'default' || saved === 'gemini-2.5-flash') {
-      return 'gemini-3-flash-preview';
+    const legacyMigrationMap = {
+      'default': 'gemini-3.8-flash',
+      'gemini-2.5-flash': 'gemini-3.8-flash',
+      'gemini-2.5-flash-lite': 'gemini-3.5-flash-lite',
+      'gemini-3-flash-preview': 'gemini-3.8-flash',
+      'gemini-3-flash': 'gemini-3.8-flash',
+      'gemini-3.1-flash-lite': 'gemini-3.5-flash-lite',
+      'Qwen/Qwen2.5-VL-72B-Instruct': 'Qwen/Qwen3-VL-235B-A22B-Instruct',
+      'Qwen/Qwen2.5-VL-7B-Instruct': 'Qwen/Qwen3-VL-30B-A3B-Instruct',
+      'qwen2.5-vl-72b-instruct': 'qwen3-vl-plus',
+      'glm-4v-flash': 'glm-4.6v-flash'
+    };
+    if (!saved) return 'gemini-3.8-flash';
+    const migrated = legacyMigrationMap[saved] || saved;
+    if ((migrated === 'deepseek-chat' || migrated === 'deepseek-flash') && !hasCustomDsKey) {
+      return 'gemini-3.8-flash';
     }
-    if (saved === 'deepseek-chat' && !hasCustomDsKey) {
-      return 'gemini-3-flash-preview';
-    }
-    return saved;
+    return migrated;
   });
   const [tutorPersona, setTutorPersonaState] = useState(() => {
     const initialId = localStorage.getItem('ai_tutor_active_profile') || 'default';

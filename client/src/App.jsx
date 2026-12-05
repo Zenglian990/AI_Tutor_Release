@@ -984,29 +984,40 @@ function AppInner() {
           : await compressImage(currentImage, 1600, 1600, 0.85);
         uploadedImageForRetry = uploadImageFile;
 
-        // Auto-switch to vision model if current chatModel lacks vision capability (e.g. DeepSeek-V3 is text-only)
-        const isVisionCapable = chatModel && (
-          chatModel.includes('gemini') || 
-          chatModel.includes('vl') || 
-          chatModel.includes('vision') || 
-          chatModel.includes('glm-4v')
+        // Auto-switch to vision model if current chatModel lacks vision capability (e.g. DeepSeek-V3 / V4-Pro is text-only)
+        const mLower = String(chatModel || '').toLowerCase();
+        const isVisionCapable = Boolean(chatModel) && (
+          mLower.includes('gemini') ||
+          mLower.includes('vl') ||
+          mLower.includes('vision') ||
+          mLower.includes('deepseek-flash') ||
+          mLower.includes('deepseek-v4.1-flash') ||
+          mLower.includes('glm-4v') ||
+          mLower.includes('glm-4.5v') ||
+          mLower.includes('glm-4.6v') ||
+          mLower.includes('glm-5') ||
+          mLower.includes('qwen3.5')
         );
 
-        let fallbackVisionModel = 'gemini-3-flash-preview';
-        let fallbackDesc = 'Gemini 3 Flash';
+        let fallbackVisionModel = 'gemini-3.8-flash';
+        let fallbackDesc = 'Gemini 3.8 Flash';
         const hasSfKey = !!(localStorage.getItem('ai_tutor_siliconflow_key') || '').trim();
         const hasDsKey = !!(localStorage.getItem('ai_tutor_dashscope_key') || '').trim();
         const hasZpKey = !!(localStorage.getItem('ai_tutor_zhipu_key') || '').trim();
+        const hasDpKey = !!(localStorage.getItem('ai_tutor_deepseek_key') || '').trim();
 
         if (hasSfKey) {
-          fallbackVisionModel = 'Qwen/Qwen2.5-VL-72B-Instruct';
-          fallbackDesc = '通义千问 Qwen2.5-VL-72B (硅基流动)';
+          fallbackVisionModel = 'Qwen/Qwen3-VL-30B-A3B-Instruct';
+          fallbackDesc = '通义千问 Qwen3-VL-30B (硅基流动)';
         } else if (hasDsKey) {
-          fallbackVisionModel = 'qwen2.5-vl-72b-instruct';
-          fallbackDesc = '通义千问 Qwen2.5-VL (阿里百炼)';
+          fallbackVisionModel = 'qwen3-vl-plus';
+          fallbackDesc = '通义千问 Qwen3-VL-Plus (阿里百炼)';
         } else if (hasZpKey) {
-          fallbackVisionModel = 'glm-4v-flash';
-          fallbackDesc = '智谱 GLM-4V-Flash';
+          fallbackVisionModel = 'glm-4.6v-flash';
+          fallbackDesc = '智谱 GLM-4.6V-Flash';
+        } else if (hasDpKey) {
+          fallbackVisionModel = 'deepseek-flash';
+          fallbackDesc = 'DeepSeek V4.1-Flash 原生视觉';
         }
 
         const visionModel = isVisionCapable ? chatModel : fallbackVisionModel;

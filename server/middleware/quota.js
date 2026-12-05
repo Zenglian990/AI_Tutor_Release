@@ -17,8 +17,8 @@ const BYOK_HEADERS = [
 const FEATURE_BYOK_ALLOWLIST = {
   tts: ['x-gemini-api-key'],
   transcribe: ['x-gemini-api-key'],
-  vision: ['x-gemini-api-key', 'x-siliconflow-api-key', 'x-dashscope-api-key', 'x-zhipu-api-key'],
-  homework: ['x-gemini-api-key', 'x-siliconflow-api-key', 'x-dashscope-api-key', 'x-zhipu-api-key']
+  vision: ['x-gemini-api-key', 'x-deepseek-api-key', 'x-siliconflow-api-key', 'x-dashscope-api-key', 'x-zhipu-api-key', 'x-openai-api-key'],
+  homework: ['x-gemini-api-key', 'x-deepseek-api-key', 'x-siliconflow-api-key', 'x-dashscope-api-key', 'x-zhipu-api-key', 'x-openai-api-key']
 };
 
 /**
@@ -51,11 +51,13 @@ function requireQuotaOrVip(featureName = 'ai', allowedByokHeaders = null) {
       }
 
       if (req.auth?.isAdmin) {
+        req.hasPremiumModelAccess = true;
         return next();
       }
 
       if (hasByokKey(req, allowedByokHeaders || featureName)) {
         req.isByokIsolated = true;
+        req.hasPremiumModelAccess = true;
         return next();
       }
 
@@ -87,9 +89,12 @@ function requireQuotaOrVip(featureName = 'ai', allowedByokHeaders = null) {
       if (member && member.tier && member.tier !== 'free' && member.expire_at) {
         const expireMs = new Date(member.expire_at).getTime();
         if (!Number.isNaN(expireMs) && expireMs > Date.now()) {
+          req.hasPremiumModelAccess = true;
           return next();
         }
       }
+
+      req.hasPremiumModelAccess = false;
 
       // 2. 校验免费用户当日累计调用次数（严格使用北京时间 UTC+8 防止凌晨 0-8 点跨日错位）
       const usageRow = await sqliteDb.get(
@@ -117,9 +122,38 @@ function requireQuotaOrVip(featureName = 'ai', allowedByokHeaders = null) {
   };
 }
 
+/**
+ * 高阶旗舰模型（Gemini 4 系列）服务端账单护栏：
+ * - 管理员、VIP 会员、自带有效 Gemini API Key（BYOK）用户：原样放行 gemini-4-* 旗舰推理模型；
+ * - 生产环境免费体验用户请求 gemini-4-* 时：平滑回落至主力模型（gemini-3.8-flash），杜绝刷爆高阶账单。
+ */
+function resolveTieredModel(req, requestedModel, fallbackModel = 'gemini-3.8-flash') {
+  const trimmed = typeof requestedModel === 'string' ? requestedModel.trim() : '';
+  if (!trimmed) return fallbackModel;
+
+  const isPremiumGemini = /^gemini-4(?:-|\b|\.)/i.test(trimmed);
+  if (!isPremiumGemini) return trimmed;
+
+  const env = process.env.NODE_ENV || 'development';
+  const quotaEnforced = process.env.ENFORCE_QUOTA === 'true' || (env === 'production' && process.env.ENFORCE_QUOTA !== 'false');
+  if (!quotaEnforced) return trimmed;
+
+  const allowed = Boolean(
+    req?.hasPremiumModelAccess ||
+    req?.auth?.isAdmin ||
+    hasByokKey(req, ['x-gemini-api-key'])
+  );
+
+  if (allowed) return trimmed;
+
+  logger.info(`[TierGuard] Downgraded premium model '${trimmed}' to '${fallbackModel}' for free-tier request.`);
+  return fallbackModel;
+}
+
 module.exports = {
   requireQuotaOrVip,
   hasByokKey,
+  resolveTieredModel,
   FREE_DAILY_AI_QUOTA,
   FEATURE_BYOK_ALLOWLIST
 };

@@ -127,7 +127,7 @@ function createMultipartFormData(fields, fileBuffer) {
 // Minimal 1x1 PNG
 const dummyPng = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex');
 
-test('Domestic Vision Routing: SiliconFlow header routes to deepseek-ai/deepseek-vl2 without Gemini keys', async () => {
+test('Domestic Vision Routing: SiliconFlow header routes to Qwen/Qwen3-VL-30B-A3B-Instruct without Gemini keys', async () => {
   const { payload, contentType } = createMultipartFormData({
     student_name: '曾练',
     grade: '7_up',
@@ -152,7 +152,7 @@ test('Domestic Vision Routing: SiliconFlow header routes to deepseek-ai/deepseek
   assert.strictEqual(interceptedRequests.length, 1);
   const intercepted = interceptedRequests[0];
   assert.ok(intercepted.url.startsWith('https://api.siliconflow.cn/v1'), `Expected SiliconFlow URL, got ${intercepted.url}`);
-  assert.strictEqual(intercepted.body.model, 'deepseek-ai/deepseek-vl2', 'Expected model deepseek-ai/deepseek-vl2');
+  assert.strictEqual(intercepted.body.model, 'Qwen/Qwen3-VL-30B-A3B-Instruct', 'Expected model Qwen/Qwen3-VL-30B-A3B-Instruct');
   assert.strictEqual(intercepted.authHeader, 'Bearer sk-siliconflow-empirical-test-key');
   assert.ok(Array.isArray(intercepted.body.messages));
   const userContent = intercepted.body.messages[0].content;
@@ -161,7 +161,7 @@ test('Domestic Vision Routing: SiliconFlow header routes to deepseek-ai/deepseek
   assert.ok(imgItem, 'Should contain image_url');
 });
 
-test('Domestic Vision Routing: DashScope header routes to qwen2.5-vl-72b-instruct without Gemini keys', async () => {
+test('Domestic Vision Routing: DashScope header routes to qwen3-vl-plus without Gemini keys', async () => {
   const { payload, contentType } = createMultipartFormData({
     student_name: '曾练',
     grade: '8',
@@ -184,11 +184,11 @@ test('Domestic Vision Routing: DashScope header routes to qwen2.5-vl-72b-instruc
   assert.strictEqual(interceptedRequests.length, 1);
   const intercepted = interceptedRequests[0];
   assert.ok(intercepted.url.startsWith('https://dashscope.aliyuncs.com'), `Expected DashScope URL, got ${intercepted.url}`);
-  assert.strictEqual(intercepted.body.model, 'qwen2.5-vl-72b-instruct', 'Expected model qwen2.5-vl-72b-instruct');
+  assert.strictEqual(intercepted.body.model, 'qwen3-vl-plus', 'Expected model qwen3-vl-plus');
   assert.strictEqual(intercepted.authHeader, 'Bearer sk-dashscope-empirical-test-key');
 });
 
-test('Domestic Vision Routing: Zhipu header routes to glm-4v-flash without Gemini keys', async () => {
+test('Domestic Vision Routing: Zhipu header routes to glm-4.6v-flash without Gemini keys', async () => {
   const { payload, contentType } = createMultipartFormData({
     student_name: '曾练',
     grade: '9',
@@ -211,7 +211,7 @@ test('Domestic Vision Routing: Zhipu header routes to glm-4v-flash without Gemin
   assert.strictEqual(interceptedRequests.length, 1);
   const intercepted = interceptedRequests[0];
   assert.ok(intercepted.url.startsWith('https://open.bigmodel.cn'), `Expected Zhipu URL, got ${intercepted.url}`);
-  assert.strictEqual(intercepted.body.model, 'glm-4v-flash', 'Expected model glm-4v-flash');
+  assert.strictEqual(intercepted.body.model, 'glm-4.6v-flash', 'Expected model glm-4.6v-flash');
   assert.strictEqual(intercepted.authHeader, 'Bearer sk-zhipu-empirical-test-key');
 });
 
@@ -235,8 +235,8 @@ test('Domestic Vision Routing: Auto-switches from text-only model (deepseek-chat
   assert.strictEqual(res.status, 200);
   assert.strictEqual(interceptedRequests.length, 1);
   const intercepted = interceptedRequests[0];
-  // Since deepseek-chat lacks vision capability, it should resolve to deepseek-ai/deepseek-vl2
-  assert.strictEqual(intercepted.body.model, 'deepseek-ai/deepseek-vl2');
+  // Since deepseek-chat lacks vision capability, it should resolve to Qwen/Qwen3-VL-30B-A3B-Instruct
+  assert.strictEqual(intercepted.body.model, 'Qwen/Qwen3-VL-30B-A3B-Instruct');
 });
 
 test('Domestic Vision Routing: Preserves client-specified vision model if already vision-capable', async () => {
@@ -303,7 +303,34 @@ test('Domestic Vision Routing: Recognizes title-cased headers (X-SiliconFlow-Api
   assert.strictEqual(res.status, 200);
   assert.strictEqual(interceptedRequests.length, 1);
   const intercepted = interceptedRequests[0];
-  assert.strictEqual(intercepted.body.model, 'deepseek-ai/deepseek-vl2');
+  assert.strictEqual(intercepted.body.model, 'Qwen/Qwen3-VL-30B-A3B-Instruct');
   assert.strictEqual(intercepted.authHeader, 'Bearer sk-siliconflow-titlecase-key');
+});
+
+test('Domestic Vision Routing: DeepSeek V4.1-Flash (deepseek-flash) native vision routes directly with x-deepseek-api-key', async () => {
+  const { payload, contentType } = createMultipartFormData({
+    student_name: '曾练',
+    grade: '8_up',
+    subject: '数学',
+    model: 'deepseek-flash'
+  }, dummyPng);
+
+  const res = await fetch(`${baseUrl}/api/homework/batch-grade`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': contentType,
+      'x-deepseek-api-key': 'sk-deepseek-v41-flash-test-key'
+    },
+    body: payload
+  });
+
+  assert.strictEqual(res.status, 200);
+  assert.strictEqual(interceptedRequests.length, 1);
+  const intercepted = interceptedRequests[0];
+  assert.ok(intercepted.url.startsWith('https://api.deepseek.com/v1'), `Expected DeepSeek URL, got ${intercepted.url}`);
+  assert.strictEqual(intercepted.body.model, 'deepseek-flash');
+  assert.strictEqual(intercepted.authHeader, 'Bearer sk-deepseek-v41-flash-test-key');
+  const userContent = intercepted.body.messages[0].content;
+  assert.ok(Array.isArray(userContent), 'deepseek-flash should receive multimodal image_url array');
 });
 

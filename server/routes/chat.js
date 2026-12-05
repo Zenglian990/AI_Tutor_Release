@@ -6,13 +6,13 @@ const { getChatPrompt, getChapterStartPrompt, correctPageOffset } = require('../
 const { performHybridSearch } = require('../services/search');
 const { getStudentCognitiveMemory, formatStudentMemoryForPrompt } = require('../services/studentMemory');
 const { diagnosePrerequisiteKnowledge, formatGraphRAGPromptSection } = require('../services/knowledgeGraph');
-const { NODE_ENV, RAG_TOP_K } = require('../config');
+const { NODE_ENV, RAG_TOP_K, CHAT_MODEL } = require('../config');
 const logger = require('../services/logger');
 const jev = require('../services/jevDecisionService');
 const { coordinateTriEngine } = require('../services/triEngineCoordinator');
 const { getSqliteDb } = require('../db/init');
 const { saveStudyCheckpoint, formatCheckpointPromptSection } = require('../services/checkpointService');
-const { requireQuotaOrVip } = require('../middleware/quota');
+const { requireQuotaOrVip, resolveTieredModel } = require('../middleware/quota');
 const { resolveAuthorizedProfileId } = require('../middleware/auth');
 
 /**
@@ -389,7 +389,8 @@ router.post('/chat', requireQuotaOrVip('chat'), async (req, res) => {
       generationConfig
     };
 
-    await streamChatToClient(contentsPayload, res, { query, grade, subject, sources, profile_id: targetPid, model, clientHeaders });
+    const effectiveModel = resolveTieredModel(req, model, CHAT_MODEL || 'gemini-3.8-flash');
+    await streamChatToClient(contentsPayload, res, { query, grade, subject, sources, profile_id: targetPid, model: effectiveModel, clientHeaders });
 
   } catch (e) {
     logger.error("Chat Error:", e);

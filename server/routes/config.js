@@ -242,11 +242,11 @@ router.post('/config/test-llm', async (req, res) => {
       // We probe candidate models in priority order: user-specified -> DeepSeek-V3 -> deepseek-vl2 -> Qwen2-VL-72B
       const candidateModels = [
         model,
+        'Qwen/Qwen3-VL-30B-A3B-Instruct',
+        'Qwen/Qwen3.5-35B-A3B',
+        'Qwen/Qwen3-VL-235B-A22B-Instruct',
         'deepseek-ai/DeepSeek-V3',
-        'deepseek-ai/deepseek-vl2',
-        'Qwen/Qwen2-VL-72B-Instruct',
-        'Pro/Qwen/Qwen2-VL-7B-Instruct',
-        'Qwen/Qwen2.5-VL-72B-Instruct'
+        'deepseek-ai/deepseek-vl2'
       ].filter(Boolean);
 
       let lastErrorStatus = 0;
@@ -352,7 +352,7 @@ router.post('/config/test-llm', async (req, res) => {
         });
       }
 
-      const testModel = model || 'qwen2.5-vl-72b-instruct';
+      const testModel = model || 'qwen3-vl-plus';
       const pinnedDispatcher = (urlCheck.hostname && Array.isArray(urlCheck.addresses) && urlCheck.addresses.length > 0)
         ? createPinnedDispatcher(urlCheck.hostname, urlCheck.addresses)
         : undefined;
@@ -429,7 +429,7 @@ router.post('/config/test-llm', async (req, res) => {
         });
       }
 
-      const testModel = model || 'glm-4v-flash';
+      const testModel = model || 'glm-4.6v-flash';
       const pinnedDispatcher = (urlCheck.hostname && Array.isArray(urlCheck.addresses) && urlCheck.addresses.length > 0)
         ? createPinnedDispatcher(urlCheck.hostname, urlCheck.addresses)
         : undefined;
@@ -506,7 +506,7 @@ router.post('/config/test-llm', async (req, res) => {
         });
       }
 
-      const testModel = model || 'deepseek-chat';
+      const testModel = model || 'deepseek-flash';
       const pinnedDispatcher = (urlCheck.hostname && Array.isArray(urlCheck.addresses) && urlCheck.addresses.length > 0)
         ? createPinnedDispatcher(urlCheck.hostname, urlCheck.addresses)
         : undefined;
@@ -582,10 +582,18 @@ router.post('/config/test-llm', async (req, res) => {
         });
       }
 
-      let testModel = String(model || config.CHAT_MODEL || 'gemini-3-flash-preview').trim();
+      let testModel = String(model || config.CHAT_MODEL || 'gemini-3.8-flash').trim();
       if (!/^[a-zA-Z0-9._-]+$/.test(testModel)) {
         return res.status(400).json({ success: false, provider: 'gemini', error: '非法的模型名称格式', latencyMs: 0 });
       }
+      const { adaptGeminiPayloadForModel } = require('../services/embedding');
+      const basePingPayload = {
+        contents: [{ parts: [{ text: 'hi' }] }],
+        generationConfig: {
+          maxOutputTokens: 8,
+          thinkingConfig: { thinkingBudget: 0 }
+        }
+      };
       let url = `https://generativelanguage.googleapis.com/v1beta/models/${testModel}:generateContent`;
 
       const fetchOptions = {
@@ -594,13 +602,7 @@ router.post('/config/test-llm', async (req, res) => {
           'Content-Type': 'application/json',
           'x-goog-api-key': keyToUse
         },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: 'hi' }] }],
-          generationConfig: {
-            maxOutputTokens: 8,
-            thinkingConfig: { thinkingBudget: 0 }
-          }
-        }),
+        body: adaptGeminiPayloadForModel(basePingPayload, testModel),
         signal: AbortSignal.timeout(10000)
       };
       if (proxyAgent) fetchOptions.dispatcher = proxyAgent;
@@ -609,11 +611,15 @@ router.post('/config/test-llm', async (req, res) => {
 
       // Mutual fallback between primary flash and lite flash if rate-limited or unavailable
       if (!response.ok && (response.status === 429 || response.status === 503 || response.status === 404)) {
-        const primary = config.CHAT_MODEL || 'gemini-3-flash-preview';
-        const fallbackModel = testModel === primary ? 'gemini-3.1-flash-lite' : primary;
+        const primary = config.CHAT_MODEL || 'gemini-3.8-flash';
+        const lite = config.CHAT_LITE_MODEL || 'gemini-3.5-flash-lite';
+        const fallbackModel = testModel === primary ? lite : primary;
         const fallbackUrl = `https://generativelanguage.googleapis.com/v1beta/models/${fallbackModel}:generateContent`;
         try {
-          const fallbackRes = await undiciFetch(fallbackUrl, fetchOptions);
+          const fallbackRes = await undiciFetch(fallbackUrl, {
+            ...fetchOptions,
+            body: adaptGeminiPayloadForModel(basePingPayload, fallbackModel)
+          });
           if (fallbackRes.ok) {
             response = fallbackRes;
             testModel = fallbackModel;

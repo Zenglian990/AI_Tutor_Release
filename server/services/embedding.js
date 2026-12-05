@@ -1,6 +1,6 @@
 const undici = require('undici');
 const { ProxyAgent } = undici;
-const { API_KEYS, proxyUrl, EMBED_MODEL, CHAT_MODEL, DEEPSEEK_API_KEY, DEEPSEEK_API_URL, DEEPSEEK_CHAT_MODEL } = require('../config');
+const { API_KEYS, proxyUrl, EMBED_MODEL, CHAT_MODEL, CHAT_LITE_MODEL, PREMIUM_GEMINI_MODEL, DEEPSEEK_API_KEY, DEEPSEEK_API_URL, DEEPSEEK_CHAT_MODEL } = require('../config');
 const logger = require('./logger');
 const { logApiUsage } = require('./usage');
 const { validateSafeUrlAsync, createPinnedDispatcher } = require('../utils/urlValidator');
@@ -62,17 +62,17 @@ async function checkKeysHealth() {
   logger.info('[HealthCheck] Starting Gemini API keys validation...');
   for (const key of API_KEYS) {
     try {
-      const modelToPing = CHAT_MODEL || 'gemini-3-flash-preview';
+      const modelToPing = CHAT_MODEL || 'gemini-3.8-flash';
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelToPing}:generateContent?key=${key}`;
-      const payload = {
+      const payload = adaptGeminiPayloadForModel({
         contents: [{ parts: [{ text: 'ping' }] }],
-        generationConfig: { maxOutputTokens: 1 }
-      };
+        generationConfig: { maxOutputTokens: 1, thinkingConfig: { thinkingBudget: 0 } }
+      }, modelToPing);
 
       const fetchOptions = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: payload
       };
       if (proxyAgent) fetchOptions.dispatcher = proxyAgent;
 
@@ -113,10 +113,77 @@ function startEmbeddingCheck() {
   setTimeout(checkKeysHealth, 15000).unref();
 }
 
+function requiresThinkingLevelConfig(modelName) {
+  if (!modelName) return false;
+  return /^gemini-(?:3\.[5-9]|4(?:-|\b|\.))/i.test(String(modelName).trim());
+}
+
+function supportsMinimalThinkingLevel(modelName) {
+  if (!modelName) return false;
+  return /gemini-3\.5-flash-lite/i.test(String(modelName).trim());
+}
+
+/**
+ * Gemini 3.5+ / 3.8 / 4.x 协议兼容转换器：
+ * 官方 v1beta 接口对 Gemini 3.5+ 与 4.x 强制要求使用枚举型 thinkingLevel（禁用数字型 thinkingBudget，否则返回 400），
+ * 且除 gemini-3.5-flash-lite 外不支持 MINIMAL 档位。本函数在发送前无副作用完成自动归一化。
+ */
+function adaptGeminiPayloadForModel(bodyInput, modelName) {
+  if (!bodyInput) return bodyInput;
+  if (!requiresThinkingLevelConfig(modelName)) {
+    return typeof bodyInput === 'string' ? bodyInput : JSON.stringify(bodyInput);
+  }
+  let parsed;
+  try {
+    parsed = typeof bodyInput === 'string' ? JSON.parse(bodyInput) : JSON.parse(JSON.stringify(bodyInput));
+  } catch {
+    return typeof bodyInput === 'string' ? bodyInput : JSON.stringify(bodyInput);
+  }
+  const tc = parsed?.generationConfig?.thinkingConfig;
+  if (tc && typeof tc === 'object') {
+    const allowMinimal = supportsMinimalThinkingLevel(modelName);
+    let level = tc.thinkingLevel ? String(tc.thinkingLevel).trim().toUpperCase() : null;
+    if (!level && typeof tc.thinkingBudget === 'number') {
+      if (tc.thinkingBudget <= 0) {
+        level = allowMinimal ? 'MINIMAL' : 'LOW';
+      } else if (tc.thinkingBudget <= 1600) {
+        level = 'MEDIUM';
+      } else {
+        level = 'HIGH';
+      }
+    }
+    if (level === 'MINIMAL' && !allowMinimal) {
+      level = 'LOW';
+    }
+    if (level) {
+      const nextTc = { thinkingLevel: level };
+      if (typeof tc.includeThoughts === 'boolean') {
+        nextTc.includeThoughts = tc.includeThoughts;
+      }
+      parsed.generationConfig.thinkingConfig = nextTc;
+    } else {
+      delete parsed.generationConfig.thinkingConfig;
+    }
+  }
+  return JSON.stringify(parsed);
+}
+
 function isOpenAiVisionModel(modelName) {
   if (!modelName) return false;
-  const m = String(modelName).toLowerCase();
-  return m.includes('vl') || m.includes('vision') || m.includes('glm-4v') || m.includes('step-1v') || m.includes('qwen-vl') || m.includes('qwen2.5-vl');
+  const m = String(modelName).trim().toLowerCase();
+  if (m.startsWith('gemini')) return false;
+  return (
+    m.includes('vl') ||
+    m.includes('vision') ||
+    m.includes('deepseek-flash') ||
+    m.includes('deepseek-v4.1-flash') ||
+    m.includes('glm-4v') ||
+    m.includes('glm-4.5v') ||
+    m.includes('glm-4.6v') ||
+    m.includes('glm-5') ||
+    m.includes('qwen3.5') ||
+    m.includes('step-1v')
+  );
 }
 
 function convertGeminiToDeepSeekPayload(geminiPayload, isStream, modelName = null) {
@@ -564,16 +631,29 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
     logger.warn(`Invalid model name format provided: ${rawModel}, falling back to default`);
     rawModel = CHAT_MODEL;
   }
-  const primaryGeminiModel = CHAT_MODEL || 'gemini-3-flash-preview';
-  const liteGeminiModel = process.env.CHAT_LITE_MODEL || 'gemini-3.1-flash-lite';
-  if (rawModel === 'gemini' || rawModel === 'gemini-flash' || rawModel === 'gemini-2.5' || rawModel === 'gemini-3.6-flash') {
+  const primaryGeminiModel = CHAT_MODEL || 'gemini-3.8-flash';
+  const liteGeminiModel = process.env.CHAT_LITE_MODEL || CHAT_LITE_MODEL || 'gemini-3.5-flash-lite';
+  const premiumGeminiModel = process.env.PREMIUM_GEMINI_MODEL || PREMIUM_GEMINI_MODEL || 'gemini-4-hydrogen';
+
+  if (
+    rawModel === 'gemini' ||
+    rawModel === 'gemini-flash' ||
+    rawModel === 'gemini-2.5' ||
+    rawModel === 'gemini-2.5-flash' ||
+    rawModel === 'gemini-3-flash-preview' ||
+    rawModel === 'gemini-3-flash' ||
+    rawModel.includes('gemini-2.0-flash') ||
+    rawModel.includes('gemini-1.5')
+  ) {
     rawModel = primaryGeminiModel;
-  }
-  if (rawModel === 'deepseek' || rawModel === 'deepseek-v3') {
+  } else if (
+    rawModel === 'gemini-2.5-flash-lite' ||
+    rawModel === 'gemini-3.1-flash-lite' ||
+    rawModel === 'gemini-3.1-flash-lite-preview'
+  ) {
+    rawModel = liteGeminiModel;
+  } else if (rawModel === 'deepseek' || rawModel === 'deepseek-v3') {
     rawModel = 'deepseek-chat';
-  }
-  if (rawModel.includes('gemini-2.0-flash') || rawModel.includes('gemini-1.5') || rawModel === 'gemini-2.5-flash' || rawModel === 'gemini-2.5-flash-lite') {
-    rawModel = primaryGeminiModel;
   }
   let currentModel = rawModel;
 
@@ -626,31 +706,35 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
       const sfKey = isIsolatedClient ? clientSfKey : (clientSfKey || process.env.SILICONFLOW_API_KEY || '').trim();
       const dsKey = isIsolatedClient ? clientDsKey : (clientDsKey || process.env.DASHSCOPE_API_KEY || '').trim();
       const zpKey = isIsolatedClient ? clientZpKey : (clientZpKey || process.env.ZHIPU_API_KEY || '').trim();
+      const dpKey = isIsolatedClient ? clientDeepseekKey : (clientDeepseekKey || process.env.DEEPSEEK_API_KEY || DEEPSEEK_API_KEY || '').trim();
 
       if (sfKey) {
-        currentModel = 'deepseek-ai/deepseek-vl2';
+        currentModel = 'Qwen/Qwen3-VL-30B-A3B-Instruct';
         logger.info(`[Model Router] Auto-switched to SiliconFlow vision model '${currentModel}'.`);
       } else if (dsKey) {
-        currentModel = 'qwen2.5-vl-72b-instruct';
+        currentModel = 'qwen3-vl-plus';
         logger.info(`[Model Router] Auto-switched to DashScope vision model '${currentModel}'.`);
       } else if (zpKey) {
-        currentModel = 'glm-4v-flash';
+        currentModel = 'glm-4.6v-flash';
         logger.info(`[Model Router] Auto-switched to Zhipu vision model '${currentModel}'.`);
+      } else if (dpKey) {
+        currentModel = 'deepseek-flash';
+        logger.info(`[Model Router] Auto-switched to DeepSeek native multimodal model '${currentModel}'.`);
       } else if (!hasClientDomesticKey) {
         currentModel = primaryGeminiModel;
       }
     }
   } else if (!hasImage && hasClientDomesticKey && !hasClientGeminiKey && currentModel.toLowerCase().includes('gemini') && !skipDeepSeek) {
-    // 若客户端仅提供了国内/OpenAI Key 且默认路由了 Gemini 模型，优先路由到国内通道
-    if (clientDeepseekKey) currentModel = process.env.DEEPSEEK_CHAT_MODEL || DEEPSEEK_CHAT_MODEL || 'deepseek-chat';
-    else if (clientSfKey) currentModel = 'deepseek-ai/DeepSeek-V3';
-    else if (clientDsKey) currentModel = 'qwen-plus';
-    else if (clientZpKey) currentModel = 'glm-4-flash';
+    // 若客户端仅提供了国内/OpenAI Key 且默认路由了 Gemini 模型，优先路由到国内最新一代通道
+    if (clientDeepseekKey) currentModel = process.env.DEEPSEEK_CHAT_MODEL || DEEPSEEK_CHAT_MODEL || 'deepseek-flash';
+    else if (clientSfKey) currentModel = 'Qwen/Qwen3.5-35B-A3B';
+    else if (clientDsKey) currentModel = 'qwen3.5-plus';
+    else if (clientZpKey) currentModel = 'glm-5.3-flash';
   }
 
-  const fallbackModel = process.env.DEEPSEEK_CHAT_MODEL || DEEPSEEK_CHAT_MODEL || 'deepseek-chat';
+  const fallbackModel = process.env.DEEPSEEK_CHAT_MODEL || DEEPSEEK_CHAT_MODEL || 'deepseek-flash';
   const fallbackCanSeeImage = isOpenAiVisionModel(fallbackModel);
-  const effectiveSkipDeepSeek = skipDeepSeek || (hasImage && !fallbackCanSeeImage && !clientSfKey && !clientDsKey && !clientZpKey);
+  const effectiveSkipDeepSeek = skipDeepSeek || (hasImage && !fallbackCanSeeImage && !clientSfKey && !clientDsKey && !clientZpKey && !clientDeepseekKey);
 
   // 客户端隔离模式下，Gemini 可用密钥仅限请求自带的 clientGeminiKey（绝不回退服务端 API_KEYS）
   const validKeys = isIsolatedClient
@@ -724,6 +808,22 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
   let lastError = null;
   const loopLimit = hasClientGeminiKey ? Math.min(maxRetries, 3) : Math.min(maxRetries, 6);
   let consecutiveErrors = 0;
+  const triedGeminiModels = new Set([currentModel]);
+
+  const pickNextGeminiFallback = (curr) => {
+    const chain = [];
+    if (/^gemini-4-(?:neon|carbon)/i.test(curr)) {
+      chain.push(premiumGeminiModel);
+    }
+    chain.push(primaryGeminiModel, liteGeminiModel);
+    for (const candidate of chain) {
+      if (candidate && candidate !== curr && !triedGeminiModels.has(candidate)) {
+        triedGeminiModels.add(candidate);
+        return candidate;
+      }
+    }
+    return curr === primaryGeminiModel ? liteGeminiModel : primaryGeminiModel;
+  };
 
   for (let attempt = 0; attempt < loopLimit; attempt++) {
     if (consecutiveErrors >= 3) {
@@ -809,8 +909,12 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
     const usageProfileId = options?.profileId || getClientHeader('x-internal-profile-id') || 'default';
 
     try {
+      const adaptedBody = urlType === 'embed'
+        ? options.body
+        : adaptGeminiPayloadForModel(options.body, currentModel);
       const fetchOptions = {
         ...options,
+        body: adaptedBody,
         headers: { ...cleanOutboundHeaders, 'x-goog-api-key': key },
         signal: controller.signal
       };
@@ -843,13 +947,9 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
           continue;
         }
         if (urlType !== 'embed' && !isOpenAiCompatible) {
-          if (currentModel !== primaryGeminiModel) {
-            currentModel = primaryGeminiModel;
-            url = buildURL(currentModel);
-            continue;
-          }
-          if (currentModel !== liteGeminiModel) {
-            currentModel = liteGeminiModel;
+          const nextModel = pickNextGeminiFallback(currentModel);
+          if (nextModel && nextModel !== currentModel) {
+            currentModel = nextModel;
             url = buildURL(currentModel);
             continue;
           }
@@ -860,7 +960,7 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
       if (response.status === 429 || response.status === 503) {
         if (/quota/i.test(body)) {
           if (urlType !== 'embed' && currentModel !== liteGeminiModel && !isOpenAiCompatible) {
-            currentModel = liteGeminiModel;
+            currentModel = pickNextGeminiFallback(currentModel);
             url = buildURL(currentModel);
             continue;
           }
@@ -872,7 +972,7 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
         }
 
         if (urlType !== 'embed' && !isOpenAiCompatible) {
-          const alternateModel = currentModel === primaryGeminiModel ? liteGeminiModel : primaryGeminiModel;
+          const alternateModel = pickNextGeminiFallback(currentModel);
           currentModel = alternateModel;
           url = buildURL(currentModel);
           if (!hasClientGeminiKey && validKeys.length > 1) keyCooldown.set(key, Date.now() + 5000);
@@ -1022,6 +1122,8 @@ module.exports = {
   buildStreamURL,
   startEmbeddingCheck,
   convertGeminiToDeepSeekPayload,
+  adaptGeminiPayloadForModel,
+  requiresThinkingLevelConfig,
   isOpenAiVisionModel,
   unmarkInvalidKey,
   resetKeyPool,

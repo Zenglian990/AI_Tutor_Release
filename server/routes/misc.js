@@ -4,7 +4,7 @@ const multer = require('multer');
 const router = express.Router();
 const { getSqliteDb } = require('../db/init');
 const { fetchWithKeyRotation, buildChatURL } = require('../services/embedding');
-const { NODE_ENV, API_KEYS, CHAT_MODEL } = require('../config');
+const { NODE_ENV, API_KEYS, CHAT_MODEL, CHAT_LITE_MODEL } = require('../config');
 const logger = require('../services/logger');
 const { encryptField, decryptField, generateFtsIndexText } = require('../utils/crypto');
 const { formatGradeName, GRADE_ALIASES, getPromptGuidelines } = require('../prompts/guidelines');
@@ -122,14 +122,14 @@ router.get('/system/network-info', async (req, res) => {
 router.get('/system/version', (req, res) => {
   const pkg = require('../../package.json');
   res.json({
-    version: pkg.version || '1.7.6',
-    buildDate: '2026-11-26',
+    version: pkg.version || '1.8.0',
+    buildDate: '2026-12-05',
     appName: 'AI 智慧私教 (1-12年级)',
     minAppVersion: '1.0.0',
     hasUpdate: false,
     updateType: 'pwa_hot_update',
-    apkFileName: `AI_Tutor_v${pkg.version || '1.7.6'}.apk`,
-    releaseNotes: '放通 Android APK 全站通信、家庭家长锁与站长超管双锁解耦、独立设备免费配额、四大理科科学纠偏与 1-12 年级全学段升级'
+    apkFileName: `AI_Tutor_v${pkg.version || '1.8.0'}.apk`,
+    releaseNotes: '2026.12 全平台新一代旗舰模型矩阵升级：默认主力跃迁至 Gemini 3.8 Flash，VIP 尊享 Gemini 4 Hydrogen 学霸深度推理，点亮 DeepSeek V4.1-Flash 原生多模态看图、Qwen3-VL 与 GLM-4.6V/5.3'
   });
 });
 
@@ -872,7 +872,7 @@ router.post('/transcribe', requireQuotaOrVip('transcribe'), upload.single('audio
           thinkingConfig: { thinkingBudget: 0 }
         }
       })
-    }, 8, 30000, CHAT_MODEL || 'gemini-3-flash-preview', true); // skipDeepSeek = true, fast STT
+    }, 8, 30000, CHAT_LITE_MODEL || CHAT_MODEL || 'gemini-3.5-flash-lite', true); // skipDeepSeek = true, ultra-fast STT
 
     const data = await response.json();
     if (data.error) {

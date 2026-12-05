@@ -78,6 +78,7 @@ export default function SettingsModal({
     handleDeleteProfile,
     chatModel,
     setChatModel,
+    membershipStatus,
     backendUrl: storeBackendUrl,
     setBackendUrl: storeSetBackendUrl,
     apiToken: storeApiToken,
@@ -161,7 +162,7 @@ export default function SettingsModal({
         body: JSON.stringify({
           provider: 'gemini',
           apiKey: geminiKey.trim() || undefined,
-          model: 'gemini-3-flash-preview'
+          model: 'gemini-3.8-flash'
         })
       });
       const data = await res.json();
@@ -673,235 +674,126 @@ export default function SettingsModal({
                 </select>
               </div>
 
-              {/* Section 2: AI 问答对话大模型引擎 */}
+              {/* Section 2: AI 问答对话大模型引擎 (2026.12 新一代矩阵) */}
               <div style={{ background: 'var(--card-bg, rgba(255, 255, 255, 0.03))', padding: '16px', borderRadius: '14px', border: '1px solid var(--border-color, rgba(255, 255, 255, 0.08))' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <label style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--accent-color, #0284c7)' }}>
-                    🚀 AI 问答对话大模型引擎
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+                  <label style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--accent-color, #0284c7)' }}>
+                    🚀 AI 问答与多模态大模型引擎（2026 新一代矩阵）
                   </label>
                   <span style={{ fontSize: '0.72rem', background: 'rgba(2, 132, 199, 0.14)', color: 'var(--accent-color, #0284c7)', padding: '2px 8px', borderRadius: '6px', fontWeight: 600 }}>
-                    自主切换 · 严格执行
+                    三级智能路由 · 自主切换
                   </span>
                 </div>
                 <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary, #64748b)', margin: '0 0 12px' }}>
-                  根据网络环境与辅导偏好自由切换驱动大模型，系统将严格调用所选引擎：
+                  已全面升级至 2026 最新代际旗舰模型，支持原生多模态识图、1–12 年级分册防超纲校验与深度推理：
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {/* Qwen 2.5 VL 72B (SiliconFlow) */}
-                  <div
-                    onClick={() => setChatModel('Qwen/Qwen2.5-VL-72B-Instruct')}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '12px',
-                      padding: '12px 14px',
-                      borderRadius: '12px',
-                      border: (chatModel === 'Qwen/Qwen2.5-VL-72B-Instruct') ? '1.5px solid #10b981' : '1px solid var(--border-color, rgba(255, 255, 255, 0.1))',
-                      background: (chatModel === 'Qwen/Qwen2.5-VL-72B-Instruct') ? 'rgba(16, 185, 129, 0.12)' : 'var(--bg-tertiary, rgba(255, 255, 255, 0.02))',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease'
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="chatModelOption"
-                      checked={chatModel === 'Qwen/Qwen2.5-VL-72B-Instruct'}
-                      onChange={() => setChatModel('Qwen/Qwen2.5-VL-72B-Instruct')}
-                      style={{ marginTop: '4px', accentColor: '#10b981' }}
-                    />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: '0.95rem', color: (chatModel === 'Qwen/Qwen2.5-VL-72B-Instruct') ? '#059669' : 'var(--text-primary, #f8fafc)' }}>
-                          🎯 通义千问 Qwen2.5-VL-72B（视觉旗舰 · 拍照解题顶级推荐）
-                        </strong>
-                        <span style={{ fontSize: '0.7rem', background: '#059669', color: 'white', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>
-                          多模态SOTA
-                        </span>
+                  {[
+                    {
+                      id: 'gemini-3.8-flash',
+                      title: '🧠 Google Gemini 3.8 Flash（云端默认主力 · 全科多模态图文）',
+                      badge: '2026官方主力',
+                      accent: '#9333ea',
+                      bgActive: 'rgba(147, 51, 234, 0.12)',
+                      desc: 'Google 2026 新一代主力多模态引擎，原生支持几何图形精准识读、初高中数理深度思考校验与 1–12 年级全版本教材融合检索。'
+                    },
+                    {
+                      id: 'gemini-4-hydrogen',
+                      title: '👑 Google Gemini 4 Hydrogen（学霸四档深度推理旗舰）',
+                      badge: (membershipStatus?.is_vip || Boolean(geminiKey.trim()) || Boolean(localApiToken.trim())) ? 'VIP 已解锁' : 'VIP / 自带Key尊享',
+                      accent: '#d97706',
+                      bgActive: 'rgba(245, 158, 11, 0.14)',
+                      desc: 'Gemini 4 代际高阶推理引擎，专为中考压轴、新高考导数圆锥曲线与物理电磁综合大题打造（未开通 VIP 且未配个人 Key 时云端自动以 Gemini 3.8 Flash 护航）。'
+                    },
+                    {
+                      id: 'deepseek-flash',
+                      title: '🚀 DeepSeek V4.1-Flash（原生多模态看图 · 1M 超长上下文）',
+                      badge: '国产多模态爆款',
+                      accent: '#0284c7',
+                      bgActive: 'rgba(2, 132, 199, 0.12)',
+                      desc: 'DeepSeek V4.1-Flash-1017 重大升级！首次点亮原生拍照看图解题能力 + 百万字教材上下文，国内毫秒首字响应。'
+                    },
+                    {
+                      id: 'deepseek-v4-pro',
+                      title: '💎 DeepSeek V4-Pro（竞赛级思维链 · 纯文本深度推演）',
+                      badge: '深度推理旗舰',
+                      accent: '#4f46e5',
+                      bgActive: 'rgba(79, 70, 229, 0.12)',
+                      desc: 'DeepSeek V4 专业推理模型，适合高难度代数证明与竞赛级逻辑拆解（若拍题将自动无缝调用视觉多模态模型）。'
+                    },
+                    {
+                      id: 'Qwen/Qwen3-VL-235B-A22B-Instruct',
+                      title: '🎯 通义千问 Qwen3-VL-235B（硅基视觉旗舰 · 拍题顶级推荐）',
+                      badge: '235B MoE旗舰',
+                      accent: '#059669',
+                      bgActive: 'rgba(16, 185, 129, 0.12)',
+                      desc: '通义第三代 235B 视觉多模态旗舰（硅基流动直连），复杂平面几何图形、手写草稿步骤与试卷整页批改识别率极高。'
+                    },
+                    {
+                      id: 'Qwen/Qwen3-VL-30B-A3B-Instruct',
+                      title: '⚡ 通义千问 Qwen3-VL-30B（硅基视觉轻量 · 极速出字）',
+                      badge: '毫秒响应',
+                      accent: '#0891b2',
+                      bgActive: 'rgba(6, 182, 212, 0.12)',
+                      desc: '新一代 MoE 激活 3B 极速多模态模型，兼顾高准确率 OCR 与闪电级响应速度，适合日常作业快速辅导。'
+                    },
+                    {
+                      id: 'qwen3-vl-plus',
+                      title: '🏢 阿里百炼 Qwen3-VL-Plus（官方原厂通道 · 深度适配教材）',
+                      badge: '百炼原厂',
+                      accent: '#ea580c',
+                      bgActive: 'rgba(234, 88, 12, 0.12)',
+                      desc: '阿里云百炼官方 Qwen3 视觉大模型，针对国内中小学新课标教材与中高考真题语境深度调优。'
+                    },
+                    {
+                      id: 'glm-4.6v-flash',
+                      title: '🌸 智谱 GLM-4.6V-Flash（永久免费极速 · 中文原生多模态）',
+                      badge: '官方免费',
+                      accent: '#db2777',
+                      bgActive: 'rgba(236, 72, 153, 0.12)',
+                      desc: '智谱 BigModel 面向开发者开放的新一代免费视觉模型（较旧版 4V 大幅升级），另支持填写密钥调用 GLM-5.3-Flash。'
+                    }
+                  ].map((opt) => {
+                    const isSelected = chatModel === opt.id || (opt.id === 'gemini-3.8-flash' && (chatModel === 'gemini-3-flash-preview' || chatModel === 'gemini-3.5-flash-lite'));
+                    return (
+                      <div
+                        key={opt.id}
+                        onClick={() => setChatModel(opt.id)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '12px',
+                          padding: '12px 14px',
+                          borderRadius: '12px',
+                          border: isSelected ? `1.5px solid ${opt.accent}` : '1px solid var(--border-color, rgba(255, 255, 255, 0.1))',
+                          background: isSelected ? opt.bgActive : 'var(--bg-tertiary, rgba(255, 255, 255, 0.02))',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s ease'
+                        }}
+                      >
+                        <input
+                          type="radio"
+                          name="chatModelOption"
+                          checked={isSelected}
+                          onChange={() => setChatModel(opt.id)}
+                          style={{ marginTop: '4px', accentColor: opt.accent }}
+                        />
+                        <div style={{ flex: 1 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: '0.94rem', color: isSelected ? opt.accent : 'var(--text-primary, #f8fafc)' }}>
+                              {opt.title}
+                            </strong>
+                            <span style={{ fontSize: '0.7rem', background: opt.accent, color: '#ffffff', padding: '1px 7px', borderRadius: '4px', fontWeight: 600 }}>
+                              {opt.badge}
+                            </span>
+                          </div>
+                          <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary, #64748b)', lineHeight: 1.45 }}>
+                            {opt.desc}
+                          </p>
+                        </div>
                       </div>
-                      <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary, #64748b)', lineHeight: 1.4 }}>
-                        开源顶级视觉多模态大模型（硅基流动直连），中小学数理几何图形解析、草稿纸手写体与排版 OCR 识别率极佳，国内免翻墙首选！
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Qwen 2.5 VL 7B (SiliconFlow) */}
-                  <div
-                    onClick={() => setChatModel('Qwen/Qwen2.5-VL-7B-Instruct')}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '12px',
-                      padding: '12px 14px',
-                      borderRadius: '12px',
-                      border: (chatModel === 'Qwen/Qwen2.5-VL-7B-Instruct') ? '1.5px solid #06b6d4' : '1px solid var(--border-color, rgba(255, 255, 255, 0.1))',
-                      background: (chatModel === 'Qwen/Qwen2.5-VL-7B-Instruct') ? 'rgba(6, 182, 212, 0.12)' : 'var(--bg-tertiary, rgba(255, 255, 255, 0.02))',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease'
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="chatModelOption"
-                      checked={chatModel === 'Qwen/Qwen2.5-VL-7B-Instruct'}
-                      onChange={() => setChatModel('Qwen/Qwen2.5-VL-7B-Instruct')}
-                      style={{ marginTop: '4px', accentColor: '#06b6d4' }}
-                    />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: '0.95rem', color: (chatModel === 'Qwen/Qwen2.5-VL-7B-Instruct') ? '#0891b2' : 'var(--text-primary, #f8fafc)' }}>
-                          ⚡ 通义千问 Qwen2.5-VL-7B（视觉轻量 · 极速出字）
-                        </strong>
-                        <span style={{ fontSize: '0.7rem', background: '#0891b2', color: 'white', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>
-                          毫秒响应
-                        </span>
-                      </div>
-                      <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary, #64748b)', lineHeight: 1.4 }}>
-                        轻量级视觉大模型，响应速度极快，适合日常作业批改与基础题目快速辅导。
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* DashScope Qwen2.5-VL */}
-                  <div
-                    onClick={() => setChatModel('qwen2.5-vl-72b-instruct')}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '12px',
-                      padding: '12px 14px',
-                      borderRadius: '12px',
-                      border: (chatModel === 'qwen2.5-vl-72b-instruct') ? '1.5px solid #f59e0b' : '1px solid var(--border-color, rgba(255, 255, 255, 0.1))',
-                      background: (chatModel === 'qwen2.5-vl-72b-instruct') ? 'rgba(245, 158, 11, 0.12)' : 'var(--bg-tertiary, rgba(255, 255, 255, 0.02))',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease'
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="chatModelOption"
-                      checked={chatModel === 'qwen2.5-vl-72b-instruct'}
-                      onChange={() => setChatModel('qwen2.5-vl-72b-instruct')}
-                      style={{ marginTop: '4px', accentColor: '#f59e0b' }}
-                    />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: '0.95rem', color: (chatModel === 'qwen2.5-vl-72b-instruct') ? '#d97706' : 'var(--text-primary, #f8fafc)' }}>
-                          🏢 阿里百炼通义千问 Qwen2.5-VL（官方通道 · 深度适配教材）
-                        </strong>
-                      </div>
-                      <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary, #64748b)', lineHeight: 1.4 }}>
-                        阿里巴巴百炼官方大模型，专为中小学教材与考题深度调优，语境理解更地道。
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Zhipu GLM-4V */}
-                  <div
-                    onClick={() => setChatModel('glm-4v-flash')}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '12px',
-                      padding: '12px 14px',
-                      borderRadius: '12px',
-                      border: (chatModel === 'glm-4v-flash') ? '1.5px solid #ec4899' : '1px solid var(--border-color, rgba(255, 255, 255, 0.1))',
-                      background: (chatModel === 'glm-4v-flash') ? 'rgba(236, 72, 153, 0.12)' : 'var(--bg-tertiary, rgba(255, 255, 255, 0.02))',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease'
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="chatModelOption"
-                      checked={chatModel === 'glm-4v-flash'}
-                      onChange={() => setChatModel('glm-4v-flash')}
-                      style={{ marginTop: '4px', accentColor: '#ec4899' }}
-                    />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: '0.95rem', color: (chatModel === 'glm-4v-flash') ? '#db2777' : 'var(--text-primary, #f8fafc)' }}>
-                          🌸 智谱 GLM-4V-Flash（免费极速 · 中文多模态）
-                        </strong>
-                        <span style={{ fontSize: '0.7rem', background: '#db2777', color: 'white', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>
-                          完全免费
-                        </span>
-                      </div>
-                      <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary, #64748b)', lineHeight: 1.4 }}>
-                        智谱 AI 开放平台面向开发者的永久免费多模态视觉模型，图文理解迅速。
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* DeepSeek V3 */}
-                  <div
-                    onClick={() => setChatModel('deepseek-chat')}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '12px',
-                      padding: '12px 14px',
-                      borderRadius: '12px',
-                      border: (chatModel === 'deepseek-chat') ? '1.5px solid #0284c7' : '1px solid var(--border-color, rgba(255, 255, 255, 0.1))',
-                      background: (chatModel === 'deepseek-chat') ? 'rgba(2, 132, 199, 0.12)' : 'var(--bg-tertiary, rgba(255, 255, 255, 0.02))',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease'
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="chatModelOption"
-                      checked={chatModel === 'deepseek-chat'}
-                      onChange={() => setChatModel('deepseek-chat')}
-                      style={{ marginTop: '4px', accentColor: '#0284c7' }}
-                    />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: '0.95rem', color: (chatModel === 'deepseek-chat') ? '#0284c7' : 'var(--text-primary, #f8fafc)' }}>
-                          ⚡ DeepSeek-V3（纯文本模式 · 深度推理解答）
-                        </strong>
-                        <span style={{ fontSize: '0.7rem', background: '#0284c7', color: 'white', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>
-                          文字极速
-                        </span>
-                      </div>
-                      <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary, #64748b)', lineHeight: 1.4 }}>
-                        国内毫秒级首字吐出，超强数理思维链！注：若拍题，系统将智能无缝调用您配置的视觉大模型。
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Gemini 3 Flash */}
-                  <div
-                    onClick={() => setChatModel('gemini-3-flash-preview')}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '12px',
-                      padding: '12px 14px',
-                      borderRadius: '12px',
-                      border: chatModel.includes('gemini') ? '1.5px solid #9333ea' : '1px solid var(--border-color, rgba(255, 255, 255, 0.1))',
-                      background: chatModel.includes('gemini') ? 'rgba(147, 51, 234, 0.12)' : 'var(--bg-tertiary, rgba(255, 255, 255, 0.02))',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s ease'
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="chatModelOption"
-                      checked={chatModel.includes('gemini')}
-                      onChange={() => setChatModel('gemini-3-flash-preview')}
-                      style={{ marginTop: '4px', accentColor: '#9333ea' }}
-                    />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: '0.95rem', color: chatModel.includes('gemini') ? '#9333ea' : 'var(--text-primary, #f8fafc)' }}>
-                          🧠 Google Gemini 3 Flash（官方云端默认 · 多模态图文）
-                        </strong>
-                      </div>
-                      <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary, #64748b)', lineHeight: 1.4 }}>
-                        谷歌新一代旗舰推理模型，原生支持高难度数理推导、识图批改与全学段教材融合检索。
-                      </p>
-                    </div>
-                  </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1171,49 +1063,61 @@ export default function SettingsModal({
                 }}
               >
                 <div>
-                  <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>当前主界面问答调用引擎：</div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary, #94a3b8)' }}>当前主界面问答调用引擎：</div>
                   <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#38bdf8', marginTop: '2px' }}>
-                    {chatModel.includes('gemini') ? '🔮 Google Gemini 3 Flash' : (chatModel.includes('deepseek') ? '🚀 DeepSeek-V3 文本模式' : (chatModel.includes('Qwen') ? '👑 通义千问 Qwen2.5-VL' : chatModel))}
+                    {chatModel.startsWith('gemini-4')
+                      ? '👑 Google Gemini 4 Hydrogen (VIP学霸旗舰)'
+                      : chatModel.includes('gemini')
+                        ? '🔮 Google Gemini 3.8 Flash'
+                        : chatModel === 'deepseek-flash'
+                          ? '🚀 DeepSeek V4.1-Flash (原生多模态)'
+                          : chatModel.includes('deepseek')
+                            ? '💎 DeepSeek V4-Pro 深度推理'
+                            : chatModel.toLowerCase().includes('qwen')
+                              ? '🎯 通义千问 Qwen3-VL 多模态'
+                              : chatModel.toLowerCase().includes('glm')
+                                ? '🌸 智谱 GLM-4.6V / GLM-5'
+                                : chatModel}
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     onClick={() => {
-                      setChatModel('gemini-3-flash-preview');
-                      localStorage.setItem('ai_tutor_chat_model', 'gemini-3-flash-preview');
+                      setChatModel('gemini-3.8-flash');
+                      localStorage.setItem('ai_tutor_chat_model', 'gemini-3.8-flash');
                     }}
                     style={{
                       padding: '6px 12px',
                       borderRadius: '8px',
                       border: chatModel.includes('gemini') ? '1.5px solid #a855f7' : '1px solid rgba(255,255,255,0.15)',
                       background: chatModel.includes('gemini') ? 'rgba(168,85,247,0.3)' : 'rgba(255,255,255,0.05)',
-                      color: chatModel.includes('gemini') ? '#e9d5ff' : '#94a3b8',
+                      color: chatModel.includes('gemini') ? '#e9d5ff' : 'var(--text-secondary, #94a3b8)',
                       fontSize: '0.8rem',
                       fontWeight: 600,
                       cursor: 'pointer'
                     }}
                   >
-                    切为 Gemini
+                    切为 Gemini 3.8
                   </button>
                   <button
                     type="button"
                     onClick={() => {
-                      setChatModel('deepseek-chat');
-                      localStorage.setItem('ai_tutor_chat_model', 'deepseek-chat');
+                      setChatModel('deepseek-flash');
+                      localStorage.setItem('ai_tutor_chat_model', 'deepseek-flash');
                     }}
                     style={{
                       padding: '6px 12px',
                       borderRadius: '8px',
-                      border: chatModel === 'deepseek-chat' ? '1.5px solid #38bdf8' : '1px solid rgba(255,255,255,0.15)',
-                      background: chatModel === 'deepseek-chat' ? 'rgba(56,189,248,0.3)' : 'rgba(255,255,255,0.05)',
-                      color: chatModel === 'deepseek-chat' ? '#bae6fd' : '#94a3b8',
+                      border: chatModel.includes('deepseek') ? '1.5px solid #38bdf8' : '1px solid rgba(255,255,255,0.15)',
+                      background: chatModel.includes('deepseek') ? 'rgba(56,189,248,0.3)' : 'rgba(255,255,255,0.05)',
+                      color: chatModel.includes('deepseek') ? '#bae6fd' : 'var(--text-secondary, #94a3b8)',
                       fontSize: '0.8rem',
                       fontWeight: 600,
                       cursor: 'pointer'
                     }}
                   >
-                    切为 DeepSeek
+                    切为 DeepSeek V4.1
                   </button>
                 </div>
               </div>
@@ -1232,11 +1136,11 @@ export default function SettingsModal({
                     <span>⚡ 硅基流动 (SiliconFlow) API 密钥【国内多模态推荐】</span>
                   </label>
                   <span style={{ fontSize: '0.72rem', background: 'rgba(16, 185, 129, 0.15)', color: '#34d399', padding: '2px 8px', borderRadius: '6px', fontWeight: 600 }}>
-                    Qwen2.5-VL · 免翻墙直连
+                    Qwen3-VL · 免翻墙直连
                   </span>
                 </div>
                 <p style={{ fontSize: '0.8rem', color: '#94a3b8', margin: '0 0 10px', lineHeight: 1.4 }}>
-                  国内首推多模态引擎！支持通义千问 Qwen2.5-VL 视觉大模型与 DeepSeek-V3，极速识别数学公式、几何图形与草稿纸动笔支架。
+                  国内首推多模态引擎！支持通义千问 Qwen3-VL-235B / 30B 视觉大模型与 Qwen3.5，极速识别数学公式、几何图形与草稿纸动笔支架。
                 </p>
 
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -1331,7 +1235,7 @@ export default function SettingsModal({
                   </span>
                 </div>
                 <p style={{ fontSize: '0.8rem', color: '#94a3b8', margin: '0 0 10px', lineHeight: 1.4 }}>
-                  用于直连阿里巴巴官方通义千问 Qwen-VL 与 Qwen-Plus 旗舰大模型。
+                  用于直连阿里巴巴官方通义千问 Qwen3-VL-Plus 与 Qwen3.5-Plus 旗舰大模型。
                 </p>
 
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -1422,11 +1326,11 @@ export default function SettingsModal({
                     <span>🌸 智谱 AI (BigModel) API 密钥</span>
                   </label>
                   <span style={{ fontSize: '0.72rem', background: 'rgba(236, 72, 153, 0.15)', color: '#f472b6', padding: '2px 8px', borderRadius: '6px', fontWeight: 600 }}>
-                    免费 GLM-4V · 高速多模态
+                    免费 GLM-4.6V · GLM-5.3
                   </span>
                 </div>
                 <p style={{ fontSize: '0.8rem', color: '#94a3b8', margin: '0 0 10px', lineHeight: 1.4 }}>
-                  用于调用智谱 GLM-4V-Flash 免费多模态视觉模型与 GLM 系列对话。
+                  用于调用智谱新一代 GLM-4.6V-Flash 免费多模态视觉模型及 GLM-5.3-Flash 旗舰对话。
                 </p>
 
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -1616,7 +1520,7 @@ export default function SettingsModal({
                   </span>
                 </div>
                 <p style={{ fontSize: '0.8rem', color: '#94a3b8', margin: '0 0 10px', lineHeight: 1.4 }}>
-                  支持 deepseek-chat 及 deepseek-reasoner (R1) 深度数理推导。留空将使用云端已配置的官方 Key。
+                  支持新一代 DeepSeek V4.1-Flash (deepseek-flash，原生多模态看图 + 1M上下文) 及 DeepSeek V4-Pro 深度数理推导。
                 </p>
 
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
@@ -1887,7 +1791,7 @@ export default function SettingsModal({
           }}
         >
           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary, #94a3b8)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span>AI 智慧私教 v1.7.8</span>
+            <span>AI 智慧私教 v1.8.0</span>
             <span style={{ opacity: 0.75 }}>· 1-12年级全科全版本</span>
             {onOpenMembership && (
               <button

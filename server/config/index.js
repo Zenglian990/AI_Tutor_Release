@@ -11,10 +11,12 @@ const isTestEnv = process.env.NODE_ENV === 'test' ||
   process.argv.some(arg => arg.includes('test'));
 const NODE_ENV = process.env.NODE_ENV || (isTestEnv ? 'test' : 'production');
 const EMBED_MODEL = process.env.EMBED_MODEL || 'gemini-embedding-001';
-const CHAT_MODEL = process.env.CHAT_MODEL || 'gemini-3-flash-preview';
+const CHAT_MODEL = process.env.CHAT_MODEL || 'gemini-3.8-flash';
+const CHAT_LITE_MODEL = process.env.CHAT_LITE_MODEL || 'gemini-3.5-flash-lite';
+const PREMIUM_GEMINI_MODEL = process.env.PREMIUM_GEMINI_MODEL || 'gemini-4-hydrogen';
 const DEEPSEEK_API_KEY = (process.env.DEEPSEEK_API_KEY || '').trim();
 const DEEPSEEK_API_URL = process.env.DEEPSEEK_API_URL || 'https://api.deepseek.com/v1';
-const DEEPSEEK_CHAT_MODEL = process.env.DEEPSEEK_CHAT_MODEL || 'deepseek-chat';
+const DEEPSEEK_CHAT_MODEL = process.env.DEEPSEEK_CHAT_MODEL || 'deepseek-flash';
 const DEFAULT_PROVIDER = (process.env.DEFAULT_PROVIDER || (DEEPSEEK_API_KEY ? 'deepseek' : 'gemini')).trim().toLowerCase();
 const DB_PATH = path.join(__dirname, '..', '..', 'data/lancedb');
 const SQLITE_DB_PATH = process.env.SQLITE_DB_PATH || path.join(__dirname, '..', '..', 'data/mistakes.db');
@@ -229,6 +231,8 @@ module.exports = {
   NODE_ENV,
   EMBED_MODEL,
   CHAT_MODEL,
+  CHAT_LITE_MODEL,
+  PREMIUM_GEMINI_MODEL,
   DEEPSEEK_API_KEY,
   DEEPSEEK_API_URL,
   DEEPSEEK_CHAT_MODEL,

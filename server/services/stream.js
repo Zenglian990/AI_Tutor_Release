@@ -126,9 +126,16 @@ async function streamChatToClient(contentsPayload, res, opts = {}) {
       'Content-Type': 'application/json',
       ...clientHeaders
     };
-    const liteFallbackModel = config.CHAT_LITE_MODEL || process.env.CHAT_LITE_MODEL || 'gemini-3.1-flash-lite';
-    const primaryModel = model || config.CHAT_MODEL || 'gemini-3-flash-preview';
-    const attemptModels = primaryModel !== liteFallbackModel ? [primaryModel, liteFallbackModel] : [primaryModel];
+    const liteFallbackModel = config.CHAT_LITE_MODEL || process.env.CHAT_LITE_MODEL || 'gemini-3.5-flash-lite';
+    const defaultChatModel = config.CHAT_MODEL || 'gemini-3.8-flash';
+    const premiumHydrogen = config.PREMIUM_GEMINI_MODEL || 'gemini-4-hydrogen';
+    const primaryModel = model || defaultChatModel;
+    const rawChain = /^gemini-4-(?:neon|carbon)/i.test(primaryModel)
+      ? [primaryModel, premiumHydrogen, defaultChatModel, liteFallbackModel]
+      : /^gemini-4/i.test(primaryModel)
+        ? [primaryModel, defaultChatModel, liteFallbackModel]
+        : [primaryModel, liteFallbackModel];
+    const attemptModels = [...new Set(rawChain.filter(Boolean))];
 
     let limitExceeded = false;
     let lastInStreamError = null;
