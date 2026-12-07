@@ -141,24 +141,25 @@ test('v1.8.0 Gate-5: 前端模型矩阵、旧缓存无感迁移与 v1.8.0 (versi
   const storeText = fs.readFileSync(path.join(rootDir, 'client/src/store/useStore.jsx'), 'utf8');
   const settingsText = fs.readFileSync(path.join(rootDir, 'client/src/components/SettingsModal.jsx'), 'utf8');
 
-  assert.equal(rootPkg.version, '1.8.0');
-  assert.equal(clientPkg.version, '1.8.0');
-  assert.match(gradleText, /versionCode\s+35/);
-  assert.match(gradleText, /versionName\s+"1\.8\.0"/);
+  assert.equal(rootPkg.version, clientPkg.version);
+  assert.match(rootPkg.version, /^1\.8\.\d+$/);
+  const vcMatch = gradleText.match(/versionCode\s+(\d+)/);
+  assert.ok(vcMatch && parseInt(vcMatch[1], 10) >= 35, 'Android versionCode must be >= 35');
+  assert.ok(gradleText.includes(`versionName "${rootPkg.version}"`), `Gradle versionName must match ${rootPkg.version}`);
 
   // 本地旧缓存自动跃迁映射完整
   assert.match(storeText, /'gemini-3-flash-preview':\s*'gemini-3\.8-flash'/);
   assert.match(storeText, /'Qwen\/Qwen2\.5-VL-72B-Instruct':\s*'Qwen\/Qwen3-VL-235B-A22B-Instruct'/);
   assert.match(storeText, /'glm-4v-flash':\s*'glm-4\.6v-flash'/);
 
-  // 设置面板包含全套 2026 新一代模型矩阵与 v1.8.0 标识
+  // 设置面板包含全套 2026 新一代模型矩阵与最新版本号标识
   assert.match(settingsText, /gemini-3\.8-flash/);
   assert.match(settingsText, /gemini-4-hydrogen/);
   assert.match(settingsText, /deepseek-flash/);
   assert.match(settingsText, /deepseek-v4-pro/);
   assert.match(settingsText, /Qwen\/Qwen3-VL-235B-A22B-Instruct/);
   assert.match(settingsText, /glm-4\.6v-flash/);
-  assert.match(settingsText, /AI 智慧私教 v1\.8\.0/);
+  assert.ok(settingsText.includes(`AI 智慧私教 v${rootPkg.version}`), `SettingsModal must display v${rootPkg.version}`);
 });
 
 test('v1.8.0 Gate-6: 14s 流式首包快速熔断与 gemini-4 -> 3.8-flash -> 3.6-flash -> 3.5-flash-lite 超时切模容灾', () => {

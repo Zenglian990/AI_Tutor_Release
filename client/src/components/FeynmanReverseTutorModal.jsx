@@ -21,6 +21,8 @@ export default function FeynmanReverseTutorModal({
   const [isRecording, setIsRecording] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [evaluationResult, setEvaluationResult] = useState(null);
+  const [evalError, setEvalError] = useState('');
+  const [evalFallbackNotice, setEvalFallbackNotice] = useState('');
   const [speechError, setSpeechError] = useState('');
   const [followUpAnswer, setFollowUpAnswer] = useState('');
   const [submittingFollowUp, setSubmittingFollowUp] = useState(false);
@@ -96,6 +98,8 @@ export default function FeynmanReverseTutorModal({
   const handleEvaluate = async () => {
     if (!explanation.trim()) return;
     setEvaluating(true);
+    setEvalError('');
+    setEvalFallbackNotice('');
 
     try {
       const res = await authFetch('/api/feynman/evaluate', {
@@ -110,23 +114,27 @@ export default function FeynmanReverseTutorModal({
         })
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (res.ok && json.success && json.data) {
         setEvaluationResult(json.data);
-        // 同步写入本地费曼星级记录，让今日学情战报海报真实点亮星级！
+        if (json.isFallback || json.data.isFallback) {
+          setEvalFallbackNotice('当前云端大模型繁忙，已使用本地基础评分反馈，稍后可重新讲解获取深度点评。');
+        }
+        // 同步写入本地费曼星级记录（使用与 useStore 一致的 ai_tutor_active_profile 键）
         try {
           const starsNum = Number(json.data.stars) || 0;
           if (starsNum > 0) {
-            const activePid = localStorage.getItem('ai_tutor_current_profile') || 'default';
+            const activePid = localStorage.getItem('ai_tutor_active_profile') || 'default';
             const prev = parseInt(localStorage.getItem(`ai_tutor_feynman_stars_${activePid}`) || '0', 10) || 0;
             localStorage.setItem(`ai_tutor_feynman_stars_${activePid}`, String(Math.max(prev, starsNum)));
           }
         } catch {}
       } else {
-        alert(json.error || '评估服务暂时不可用，请稍后重试');
+        setEvalError(json.error || `评估服务暂时不可用 (${res.status})，请稍后重试`);
       }
     } catch (err) {
       console.error('[Feynman Eval Error]:', err);
+      setEvalError('网络连接异常，未能获取小明的听讲反馈，请检查网络后重试。');
     } finally {
       setEvaluating(false);
     }
@@ -193,7 +201,17 @@ export default function FeynmanReverseTutorModal({
           }}>
             <span style={{ fontSize: '2rem' }}>👦</span>
             <div style={{ fontSize: '0.88rem', color: '#1e40af', lineHeight: '1.5' }}>
-              <strong>同桌小明：</strong>“{studentName}老师！这道题我看了半天没想通，你能不能用自己的话，从第一步开始讲给我听听呀？我会认真听的！”
+              <strong>同桌小明：</strong>“{(!studentName || studentName === '同学') ? '小老师' : `${studentName}小老师`}！这道题我看了半天没想通，你能不能用自己的话，从第一步开始讲给我听听呀？我会认真听的！”
+              {evalError && (
+                <div style={{ marginTop: '8px', padding: '6px 10px', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.35)', color: '#fca5a5', fontSize: '0.82rem' }}>
+                  ⚠️ {evalError}
+                </div>
+              )}
+              {evalFallbackNotice && (
+                <div style={{ marginTop: '8px', padding: '6px 10px', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.35)', color: '#fde68a', fontSize: '0.82rem' }}>
+                  ⚡ {evalFallbackNotice}
+                </div>
+              )}
             </div>
           </div>
 

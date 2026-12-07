@@ -878,22 +878,30 @@ body.light-mode .chat-textarea::placeholder {
   gap: 4px;
 }
 
-/* 375px 小屏适配：强制保留顶栏学科选择器，防止次级条与角标三行折断 */
+/* 375px-520px 手机小屏适配：单行平滑横滑胶囊不折行变形，保留学科与主题入口 */
 @media (max-width: 520px) {
   .header-capsule {
-    flex-wrap: wrap !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
     gap: 4px !important;
     padding: 4px 6px !important;
     max-width: 100% !important;
+    white-space: nowrap !important;
+  }
+  .header-capsule::-webkit-scrollbar {
+    display: none;
   }
   .capsule-subject-item,
   .header-capsule select {
     display: inline-flex !important;
     visibility: visible !important;
+    flex-shrink: 0 !important;
   }
   .header-capsule select {
-    max-width: 92px !important;
-    font-size: 0.75rem !important;
+    max-width: 88px !important;
+    font-size: 0.74rem !important;
     padding: 3px 4px !important;
   }
   .chat-nav-bar {
@@ -907,6 +915,26 @@ body.light-mode .chat-textarea::placeholder {
   }
   .rec-badge {
     white-space: nowrap !important;
+    flex-shrink: 0 !important;
+  }
+}
+
+@media (max-width: 600px) {
+  .settings-modal-footer {
+    padding: 8px 12px !important;
+    gap: 6px !important;
+  }
+  .settings-footer-links {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none;
+    max-width: 100% !important;
+    padding-bottom: 2px;
+  }
+  .settings-footer-links::-webkit-scrollbar {
+    display: none;
+  }
+  .settings-footer-links > * {
     flex-shrink: 0 !important;
   }
 }
@@ -1487,6 +1515,111 @@ body.light-mode .formula-plain-box {
   background: #f8fafc !important;
   color: #0f172a !important;
   border: 1px solid #e2e8f0 !important;
+}
+
+/* ☀️ v1.8.1 浅色模式全量高对比度修复：输入框图标/发送键 + 公式宝典/溯源/模考/设置内部子元素 */
+body.light-mode .icon-btn,
+body.light-mode .camera-btn,
+body.light-mode .voice-btn {
+  background: #f1f5f9 !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #334155 !important;
+}
+
+body.light-mode .icon-btn:hover,
+body.light-mode .camera-btn:hover,
+body.light-mode .voice-btn:hover {
+  background: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+body.light-mode .send-btn:disabled {
+  background: #e2e8f0 !important;
+  color: #64748b !important;
+  border: 1px solid #cbd5e1 !important;
+}
+
+body.light-mode .more-tools-drawer {
+  background: rgba(255, 255, 255, 0.98) !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14) !important;
+}
+
+body.light-mode .formula-modal-card input {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+body.light-mode .formula-category-title {
+  color: #1d4ed8 !important;
+}
+
+body.light-mode .formula-item-card {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+}
+
+body.light-mode .formula-item-name {
+  color: #0f172a !important;
+}
+
+body.light-mode .formula-item-card button {
+  color: #1e293b !important;
+  border-color: #cbd5e1 !important;
+}
+
+body.light-mode .trace-modal-card .trace-modal-header {
+  background: linear-gradient(135deg, #f5f3ff, #eff6ff) !important;
+  border-bottom-color: #e2e8f0 !important;
+}
+
+body.light-mode .trace-modal-card input,
+body.light-mode .trace-modal-card select {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+body.light-mode .trace-modal-card p,
+body.light-mode .trace-modal-card div {
+  color: #1e293b;
+}
+
+body.light-mode .trace-modal-card button:not([style*="linear-gradient"]) {
+  color: #334155 !important;
+  border-color: #cbd5e1 !important;
+}
+
+body.light-mode .trace-modal-card button[style*="linear-gradient"] {
+  color: #ffffff !important;
+}
+
+body.light-mode .knowledge-test-modal {
+  background: #0f172a !important;
+  color: #f8fafc !important;
+  border-color: #334155 !important;
+}
+
+body.light-mode .knowledge-test-modal h1,
+body.light-mode .knowledge-test-modal h2,
+body.light-mode .knowledge-test-modal h3,
+body.light-mode .knowledge-test-modal label,
+body.light-mode .knowledge-test-modal p {
+  color: #f8fafc !important;
+}
+
+body.light-mode .settings-modal .settings-cancel-btn {
+  background: #f1f5f9 !important;
+  color: #334155 !important;
+  border-color: #cbd5e1 !important;
+}
+
+body.light-mode .mistake-modal .mistake-actions > button:first-child {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border: 1px solid #93c5fd !important;
 }
 
 body.light-mode .math-symbols-scroll-bar {

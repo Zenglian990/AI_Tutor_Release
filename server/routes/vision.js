@@ -186,9 +186,10 @@ router.post('/chat-vision', requireQuotaOrVip('vision'), upload.single('image'),
       }
     }
 
-    const slicedHistory = history.slice(-10);
+    // 拍照发新题时，若提问为通用默认句，严禁把前序无关旧题目的聊天历史拼入 Prompt，防止模型忽略新拍题图答错上一题！
+    const slicedHistory = isGenericQuery ? [] : history.slice(-6);
     const historySection = slicedHistory.length > 0
-      ? "\n对话历史:\n" + slicedHistory.map(h => `${h.role === 'user' ? '学生' : '老师'}: ${h.text}`).join('\n') + "\n"
+      ? "\n当前题目追问历史:\n" + slicedHistory.map(h => `${h.role === 'user' ? '学生' : '老师'}: ${h.text}`).join('\n') + "\n"
       : "";
 
     const guidelines = getPromptGuidelines(grade, socratic, subject);
@@ -380,7 +381,7 @@ router.post(['/detect-questions', '/vision/detect-questions'], upload.single('im
     const mimeType = detectedMime;
 
     const { fetchWithKeyRotation, buildChatURL } = require('../services/embedding');
-    const { extractAndParseJson } = require('../utils/jsonParser');
+    const { extractAndParseJson, extractLlmText } = require('../utils/jsonParser');
 
     const base64Image = imageBuffer.toString('base64');
 
@@ -432,7 +433,7 @@ router.post(['/detect-questions', '/vision/detect-questions'], upload.single('im
     }, 3, 20000, detectModel, false);
 
     const data = await response.json();
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    const rawText = extractLlmText(data);
     const parsed = extractAndParseJson(rawText);
 
     if (parsed && Array.isArray(parsed.question_boxes) && parsed.question_boxes.length > 0) {

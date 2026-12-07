@@ -3,7 +3,7 @@ const router = express.Router();
 const logger = require('../services/logger');
 const { fetchWithKeyRotation, buildChatURL } = require('../services/embedding');
 const { extractClientAiHeaders } = require('../utils/aiHeaders');
-const { extractAndParseJson } = require('../utils/jsonParser');
+const { extractAndParseJson, extractLlmText } = require('../utils/jsonParser');
 const { parseGradeNumber } = require('../utils/gradeParser');
 const { requireQuotaOrVip } = require('../middleware/quota');
 
@@ -191,7 +191,7 @@ Return STRICT JSON only (no markdown fences):
 
       if (!response.ok) throw new Error(`Upstream status ${response.status}`);
       const data = await response.json();
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const rawText = extractLlmText(data);
       const parsed = extractAndParseJson(rawText);
       if (!parsed || typeof parsed.reply !== 'string') {
         throw new Error('Malformed JSON from English roleplay LLM');

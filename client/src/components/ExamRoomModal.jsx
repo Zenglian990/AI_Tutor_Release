@@ -1,7 +1,58 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
+import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
+import { preprocessLatex } from '../utils/math';
+import { loadMermaid, sanitizeMermaid } from '../utils/mermaid_helper';
+
+function ExamMermaidBlock({ chart }) {
+  const [svg, setSvg] = useState('');
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const m = await loadMermaid();
+        const id = `exam-mmd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+        const res = await m.render(id, sanitizeMermaid(chart));
+        if (active && res?.svg) {
+          setSvg(res.svg);
+          setFailed(false);
+        }
+      } catch {
+        if (active) setFailed(true);
+      }
+    })();
+    return () => { active = false; };
+  }, [chart]);
+
+  if (failed) {
+    return (
+      <div style={{ padding: '10px 12px', borderRadius: '8px', background: 'rgba(148,163,184,0.12)', fontSize: '0.84rem', color: '#cbd5e1', margin: '8px 0' }}>
+        📐 几何示意图（请结合题干文字条件作图分析）
+      </div>
+    );
+  }
+  if (!svg) return <div style={{ fontSize: '0.82rem', color: '#94a3b8', padding: '6px 0' }}>🎨 正在渲染考题示意图...</div>;
+  return (
+    <div
+      style={{ overflowX: 'auto', padding: '12px', borderRadius: '10px', background: '#ffffff', margin: '10px 0', border: '1px solid #475569' }}
+      dangerouslySetInnerHTML={{ __html: svg }}
+    />
+  );
+}
+
+const EXAM_MD_COMPONENTS = {
+  code({ inline, className, children, ...props }) {
+    const match = /language-(\w+)/.exec(className || '');
+    if (!inline && match && match[1].toLowerCase() === 'mermaid') {
+      return <ExamMermaidBlock chart={String(children || '').replace(/\n$/, '')} />;
+    }
+    return <code className={className} {...props}>{children}</code>;
+  }
+};
 
 export default function ExamRoomModal({
   isOpen,
@@ -312,10 +363,14 @@ export default function ExamRoomModal({
                 </button>
               </div>
 
-              {/* Question Body (支持 LaTeX 数学公式渲染) */}
+              {/* Question Body (支持 LaTeX 数学公式、表格与 Mermaid 几何图渲染) */}
               <div style={{ fontSize: '1.05rem', lineHeight: '1.8', color: '#f1f5f9', marginBottom: '24px', overflowX: 'auto' }}>
-                <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[[rehypeKatex, { strict: false, throwOnError: false }]]}>
-                  {sanitizeBrokenLatex(currentQ.question)}
+                <ReactMarkdown
+                  remarkPlugins={[remarkMath, remarkGfm]}
+                  rehypePlugins={[[rehypeKatex, { strict: false, throwOnError: false }]]}
+                  components={EXAM_MD_COMPONENTS}
+                >
+                  {preprocessLatex(sanitizeBrokenLatex(currentQ.question))}
                 </ReactMarkdown>
               </div>
 
@@ -364,11 +419,11 @@ export default function ExamRoomModal({
                         </span>
                         <div style={{ flex: 1, minWidth: 0, overflowX: 'auto' }}>
                           <ReactMarkdown
-                            remarkPlugins={[remarkMath]}
+                            remarkPlugins={[remarkMath, remarkGfm]}
                             rehypePlugins={[[rehypeKatex, { strict: false, throwOnError: false }]]}
                             components={{ p: ({ children }) => <span style={{ margin: 0 }}>{children}</span> }}
                           >
-                            {sanitizeBrokenLatex(opt)}
+                            {preprocessLatex(sanitizeBrokenLatex(opt))}
                           </ReactMarkdown>
                         </div>
                       </div>

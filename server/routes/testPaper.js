@@ -15,7 +15,7 @@ const { NODE_ENV } = require('../config');
 const fs = require('fs');
 const path = require('path');
 const { getChapters } = require('../utils/dataLoader');
-const { GRADE_ALIASES } = require('../prompts/guidelines');
+const { GRADE_ALIASES, getCurriculumBoundaryRule } = require('../prompts/guidelines');
 const { decryptField } = require('../utils/crypto');
 const { diagnosePrerequisiteKnowledge, formatGraphRAGPromptSection } = require('../services/knowledgeGraph');
 const { lookupCanonicalQuestion } = require('../services/canonicalQuestions');
@@ -47,8 +47,11 @@ function getGeneratePrompt(grade, subject, type, chapterName, chapterDesc, sylla
   };
   const friendlyGrade = gradeNames[grade] || grade;
   const rawGrade = grade ? String(grade).split('_')[0] : '';
-  const isLowerGrade = ['1', '2', '3'].includes(rawGrade); // 1-3年级为低年级
+  const isLowerGrade = ['1', '2', '3'].includes(rawGrade); // 1-3年级为小学低段
+  const isPrimaryUpper = ['4', '5', '6'].includes(rawGrade); // 4-6年级为小学高段
+  const isPrimarySchool = isLowerGrade || isPrimaryUpper;
   const isHighSchool = ['10', '11', '12'].includes(rawGrade); // 10-12年级为高中阶段
+  const boundaryRule = getCurriculumBoundaryRule(grade, subject);
 
   let scopeStr = '';
   if (type === 'custom' && knowledgePoints) {
@@ -168,6 +171,47 @@ ${targetSyllabus}
     } else {
       examStructure = `【极其重要】整套试卷满分 100 分。请提供至少 20 道题，包含选择、填空与解答大题。`;
     }
+  } else if (isLowerGrade) {
+    if (subject === '数学') {
+      examStructure = `【极其重要】小学低段（${friendlyGrade}）整套试卷满分 100 分，时间 40 分钟。必须严格包含 14 道题（绝不出现初中几何证明、方程或高年级超纲考点！）：
+一、选择题（共 5 道题，第 1-5 题，每小题 4 分，共 20 分。侧重 100 以内加减、表内乘除、认识钟表/长度单位、基础图形辨认）
+二、填空题（共 5 道题，第 6-10 题，每小题 6 分，共 30 分）
+三、看清题意算一算与生活应用题（共 4 道题，第 11-14 题：第11-12题每题 12 分，第13-14题每题 13 分，共 50 分。贴近购物、排队、分水果等趣味场景）。`;
+    } else if (subject === '语文') {
+      examStructure = `【极其重要】小学低段（${friendlyGrade}）整套试卷满分 100 分，时间 40 分钟。必须严格包含 12 道题（严禁出现文言文或 600 字长作文！）：
+一、字词拼音与基础选择（共 5 道选择题，第 1-5 题，每题 6 分，共 30 分）
+二、词语积累与古诗填空（共 4 道填空题，第 6-9 题，每题 5 分，共 20 分）
+三、趣味短文阅读（共 2 道题，第 10-11 题，每题 15 分，共 30 分。第 10 题提供 150-250 字童话/生活短文）
+四、看图/情境写话（第 12 题，20 分，要求写一段 80-150 字通顺生动的话）。`;
+    } else if (subject === '英语') {
+      examStructure = `【极其重要】小学低段（${friendlyGrade}）英语试卷满分 100 分，时间 40 分钟。必须严格包含 12 道题：
+一、基础词汇与日常交际单选（共 6 题，每题 6 分，共 36 分）
+二、单词拼写与句型填空（共 4 题，每题 8 分，共 32 分）
+三、短对话理解与仿写句子（共 2 题，每题 16 分，共 32 分）。`;
+    } else {
+      examStructure = `【极其重要】小学低段整套试卷满分 100 分，共 12 道题，包含选择、填空与基础应用。`;
+    }
+  } else if (isPrimaryUpper) {
+    if (subject === '数学') {
+      examStructure = `【极其重要】小学高段（${friendlyGrade}）整套试卷满分 100 分，时间 60 分钟。必须严格包含 18 道题（严禁使用初中负数、一元二次方程或全等证明！）：
+一、选择题（共 6 道题，第 1-6 题，每小题 3 分，共 18 分）
+二、填空题（共 6 道题，第 7-12 题，每小题 4 分，共 24 分）
+三、计算与综合应用解答题（共 6 道题，第 13-18 题：第13-14题每题 8 分，第15-16题每题 10 分，第17-18题每题 11 分，共 58 分。考查四则简便运算、平面/立体图形面积体积、分数/小数/比例与生活应用）。`;
+    } else if (subject === '语文') {
+      examStructure = `【极其重要】小学高段（${friendlyGrade}）整套试卷满分 100 分，时间 60 分钟。必须严格包含 14 道题（以小学古诗词与记叙文为主，作文 350-450 字）：
+一、基础知识选择（共 5 道题，每题 4 分，共 20 分）
+二、古诗词名句默写与词语填空（共 4 道题，每题 5 分，共 20 分）
+三、现代文阅读理解（共 4 道题，第 10-13 题，第 10 题含 400 字左右短文，共 30 分）
+四、习作表达（第 14 题，30 分，要求写一篇 350-450 字记叙文）。`;
+    } else if (subject === '英语') {
+      examStructure = `【极其重要】小学高段（${friendlyGrade}）英语试卷满分 100 分，时间 60 分钟。必须严格包含 15 道题：
+一、单项选择（共 8 题，每题 4 分，共 32 分）
+二、词汇变形与句型填空（共 4 题，每题 6 分，共 24 分）
+三、短文阅读理解（共 2 题，每题 12 分，共 24 分）
+四、小作文（第 15 题，20 分，50-70 词）。`;
+    } else {
+      examStructure = `【极其重要】小学高段整套试卷满分 100 分，共 15 道题，包含选择、填空与综合解答。`;
+    }
   } else {
     if (subject === '数学') {
       examStructure = `【极其重要】整套试卷满分 150 分，时间 120 分钟。必须包含 25 道题，严格按照如下真实期中期末考试结构：
@@ -220,16 +264,19 @@ ${targetSyllabus}
   return `你是一位专业且严密的中小学教研员。现在，你需要为一位学习【${subject}】的【${friendlyGrade}】学生出一套高水平的知识测试卷。
 ${scopeStr}
 ${syllabusGuideline}
+${boundaryRule || ''}
 
 ${cognitiveGuidelines}
 
 ${examStructure}
 
-【排版与 JSON 致命规定】
-1. 你的 JSON 数组长度必须完全等同于我在上文 \`examStructure\` 中为你规定的“总题数”（例如语文必须是精确的 22 个 JSON 对象，数学必须是 25 个，历史必须是 18 个，生物必须是 25 个）。
+【排版、严禁无图写如图与零草稿泄露铁律】
+1. 你的 JSON 数组长度必须完全等同于我在上文 \`examStructure\` 中为你规定的“总题数”，且所有题目 \`score\` 的精确总和必须严格等于规定满分（如 100 / 150 / 50，严禁出现 148 分等算错总分！）。
 2. 关于阅读大题/材料大题的拆分与合并：
    - 像**语文、英语**这种，大纲明确规定了“阅读理解占第13-21题”的，说明**每一个小问都有自己独立的题号**（13, 14...），所以**绝对不允许把它们合并**！必须为 13、14、15 各自生成独立的 JSON 对象！第一道小题放阅读材料，后面的小题直接写具体问题。
    - 像**历史、生物、物理**这种，大纲规定“第16题（14分）包含连环小问”的，说明这道大题只有一个总题号（16）。这种情况下，你**必须把所有小问 (1)xxx (2)xxx 合并在这一个 JSON 对象里**。但是在 \`question\` 文本里，**千万千万不要挤成一团**，必须使用 Markdown 的优美换行符（\\n\\n），把材料和下面的各个小问分段排版得清清楚楚！
+3. 【🚨 严禁“如图”却无图】：如果题目没有内嵌 \`\`\`mermaid 图形块，**绝对禁止**在题干中写“如图”、“如图所示”、“如图1”！无图题目必须用完整、无歧义的纯文字描述点、线、角和位置关系。
+4. 【🚨 严禁解析泄露自言自语试错草稿】：请在内部思考阶段完成全部数字验算，确保每道题条件充分、结果唯一且绝不超纲。输出的 \`question\`、\`answer\`、\`explanation\` 必须是定稿出版级文本，**绝对禁止**出现“不对、等一下、让我改一下条件、这样算出来无解”等草稿试错文字！
 
 【Mermaid 几何图形支持】
 对于需要图形辅助理解的题目（如：平行线、相交线、三角形、坐标系平移、或者条形/扇形统计图），你必须在 question 文本中内嵌标准的 \`\`\`mermaid 代码块，这样前端能自动渲染出高水准的几何线段图或图表。
@@ -458,9 +505,12 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
   };
   const friendlyGrade = gradeNames[grade] || grade || '七年级上册';
   const rawGrade = grade ? String(grade).split('_')[0] : '';
+  const rawGradeNum = parseGradeNumber(grade) || 7;
   const isHighSchool = ['10', '11', '12'].includes(rawGrade);
+  const isPrimaryLower = ['1', '2', '3'].includes(rawGrade);
   const isPrimarySchool = ['1', '2', '3', '4', '5', '6'].includes(rawGrade);
-  const targetMaxScore = isPrimarySchool ? 100 : (['语文', '数学', '英语'].includes(subject) ? 150 : 100);
+  const isGrade7Or8Up = rawGrade === '7' || grade === '8_up';
+  const targetMaxScore = isPrimarySchool ? 100 : (['历史', '道德与法治', '政治'].includes(subject) && !isHighSchool ? 50 : (['语文', '数学', '英语'].includes(subject) ? 150 : 100));
   const totalScoreDesc = `${targetMaxScore}分`;
   const paperTitle = type === 'gaokao_hit'
     ? `${region || '新高考全国卷'}·${friendlyGrade}${subject}高考高频母题与押题密卷 (满分${totalScoreDesc})`
@@ -672,6 +722,16 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
     { question: '若 $\\sin\\alpha = \\frac{3}{5}$ 且 $\\alpha \\in (\\frac{\\pi}{2}, \\pi)$，则 $\\cos\\alpha =$（　　）', options: ['A. $\\frac{4}{5}$', 'B. $-\\frac{4}{5}$', 'C. $\\frac{3}{4}$', 'D. $-\\frac{3}{4}$'], answer: 'B', explanation: '第二象限余弦为负，$\\cos\\alpha = -\\sqrt{1 - (3/5)^2} = -4/5$。选B。' },
     { question: '函数 $y = \\log_2(x - 1)$ 的定义域是（　　）', options: ['A. $(0, +\\infty)$', 'B. $(1, +\\infty)$', 'C. $[1, +\\infty)$', 'D. $(-\\infty, 1)$'], answer: 'B', explanation: '真数 $x - 1 > 0 \\Rightarrow x > 1$。选B。' }
   ];
+  const middleG78UpChoices = [
+    { question: '下列计算完全正确的是（　　）', options: ['A. $(-2)^3 = -8$', 'B. $-2^2 = 4$', 'C. $(-1)^{2026} = -1$', 'D. $-(-3) = -3$'], answer: 'A', explanation: '$(-2)^3 = -8$ 正确。' },
+    { question: '以下列各组线段为边，能组成三角形的是（　　）', options: ['A. $2, 3, 5$', 'B. $3, 4, 8$', 'C. $5, 6, 10$', 'D. $2, 2, 4$'], answer: 'C', explanation: '三角形两边之和大于第三边，$5 + 6 > 10$，选 C。' },
+    { question: '在 $\\triangle ABC$ 中，$\\angle A = 40^\\circ$，$AB = AC$，则底角 $\\angle B$ 的度数为（　　）', options: ['A. $40^\\circ$', 'B. $50^\\circ$', 'C. $70^\\circ$', 'D. $100^\\circ$'], answer: 'C', explanation: '等腰三角形两底角相等，$(180^\\circ - 40^\\circ) \\div 2 = 70^\\circ$。' },
+    { question: '将多项式 $x^2 - 9$ 因式分解，结果是（　　）', options: ['A. $(x-3)^2$', 'B. $(x+3)^2$', 'C. $(x+3)(x-3)$', 'D. $x(x-9)$'], answer: 'C', explanation: '利用平方差公式 $a^2 - b^2 = (a+b)(a-b)$ 分解。' },
+    { question: '若分式 $\\frac{x - 2}{x + 3}$ 的值为 $0$，则 $x$ 的值为（　　）', options: ['A. $2$', 'B. $-3$', 'C. $0$', 'D. $\\pm 2$'], answer: 'A', explanation: '分子为 $0$ 且分母不为 $0$，故 $x = 2$。' },
+    { question: '下列条件中，不能判定两个三角形全等的是（　　）', options: ['A. SSS', 'B. SAS', 'C. ASA', 'D. SSA'], answer: 'D', explanation: '两边及其中一边的对角（SSA）不能保证两三角形全等。' },
+    { question: '点 $P(3, -4)$ 关于 $y$ 轴对称的点的坐标是（　　）', options: ['A. $(-3, -4)$', 'B. $(3, 4)$', 'C. $(-3, 4)$', 'D. $(4, -3)$'], answer: 'A', explanation: '关于 $y$ 轴对称，纵坐标不变、横坐标互为相反数，得 $(-3, -4)$。' },
+    { question: '计算 $(a^2)^3 \\cdot a^4$ 的结果是（　　）', options: ['A. $a^9$', 'B. $a^{10}$', 'C. $a^{12}$', 'D. $a^{24}$'], answer: 'B', explanation: '幂的乘方与同底数幂相乘：$a^{6} \\cdot a^4 = a^{10}$。' }
+  ];
   const middleSchoolChoices = [
     { question: '下列计算完全正确的是（　　）', options: ['A. $(-2)^3 = -8$', 'B. $-2^2 = 4$', 'C. $(-1)^{2026} = -1$', 'D. $-(-3) = -3$'], answer: 'A', explanation: '$(-2)^3 = -8$ 正确。' },
     { question: '一元二次方程 $x^2 - 4x + 3 = 0$ 的两根之和为（　　）', options: ['A. $-4$', 'B. $4$', 'C. $3$', 'D. $-3$'], answer: 'B', explanation: '由韦达定理 $x_1 + x_2 = -b/a = 4$。' },
@@ -681,6 +741,18 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
     { question: '若 $\\triangle ABC \\sim \\triangle DEF$ 且相似比为 $1:3$，则它们的面积比为（　　）', options: ['A. $1:3$', 'B. $1:6$', 'C. $1:9$', 'D. $3:1$'], answer: 'C', explanation: '相似三角形面积比等于相似比的平方。' },
     { question: '不等式 $2x - 6 > 0$ 的解集在数轴上表示为（　　）', options: ['A. $x > 3$', 'B. $x < 3$', 'C. $x \\ge 3$', 'D. $x > -3$'], answer: 'A', explanation: '移项除以正数 2 得 $x > 3$。' },
     { question: '抛物线 $y = (x - 2)^2 + 3$ 的顶点坐标是（　　）', options: ['A. $(-2, 3)$', 'B. $(2, 3)$', 'C. $(2, -3)$', 'D. $(-2, -3)$'], answer: 'B', explanation: '顶点式 $y = a(x-h)^2 + k$ 顶点为 $(h, k) = (2, 3)$。' }
+  ];
+  const primaryLowerChoices = [
+    { question: '下列计算完全正确的是（　　）', options: ['A. $25 + 18 = 43$', 'B. $36 - 19 = 15$', 'C. $6 \\times 7 = 48$', 'D. $54 \\div 6 = 8$'], answer: 'A', explanation: '$25 + 18 = 43$ 正确。' },
+    { question: '一个长方形长 $8$ 厘米，宽 $5$ 厘米，它的周长是（　　）', options: ['A. $13$ 厘米', 'B. $26$ 厘米', 'C. $40$ 厘米', 'D. $20$ 厘米'], answer: 'B', explanation: '$(8+5)\\times 2 = 26$ 厘米。' },
+    { question: '分针从数字 $12$ 走到数字 $4$，经过的时间是（　　）', options: ['A. $4$ 分钟', 'B. $20$ 分钟', 'C. $40$ 分钟', 'D. $15$ 分钟'], answer: 'B', explanation: '钟面每大格为 $5$ 分钟，$4 \\times 5 = 20$ 分钟。' },
+    { question: '一袋食盐重 $500$ 克，两袋这样的食盐重（　　）', options: ['A. $1000$ 千克', 'B. $1$ 千克', 'C. $100$ 克', 'D. $2$ 千克'], answer: 'B', explanation: '$500 + 500 = 1000$ 克 $= 1$ 千克。' },
+    { question: '有 $28$ 颗糖果，每 $4$ 颗装一小袋，一共可以装（　　）袋', options: ['A. $6$', 'B. $7$', 'C. $8$', 'D. $9$'], answer: 'B', explanation: '$28 \\div 4 = 7$ 袋。' },
+    { question: '教室里黑板的长度大约是 $4$（　　）', options: ['A. 厘米', 'B. 分米', 'C. 米', 'D. 毫米'], answer: 'C', explanation: '教室黑板长度一般约 $4$ 米。' },
+    { question: '下面算式中，得数最接近 $100$ 的是（　　）', options: ['A. $48 + 51$', 'B. $32 + 45$', 'C. $90 - 25$', 'D. $7 \\times 8$'], answer: 'A', explanation: '$48 + 51 = 99$，最接近 $100$。' },
+    { question: '正方形有（　　）条相等的边和 $4$ 个直角', options: ['A. $2$', 'B. $3$', 'C. $4$', 'D. $6$'], answer: 'C', explanation: '正方形四条边长度相等，四个角都是直角。' },
+    { question: '三位数除以一位数，商的位数可能是（　　）', options: ['A. 一定是三位数', 'B. 一定是两位数', 'C. 两位数或三位数', 'D. 一位数'], answer: 'C', explanation: '当被除数百位大于等于除数时商是三位数，否则是两位数。' },
+    { question: '小明早上 $7:40$ 从家出发，$8:05$ 到学校，路上用了（　　）分钟', options: ['A. $15$', 'B. $20$', 'C. $25$', 'D. $35$'], answer: 'C', explanation: '$7:40$ 到 $8:00$ 是 $20$ 分钟，再加 $5$ 分钟共 $25$ 分钟。' }
   ];
   const primaryChoices = [
     { question: '下列计算完全正确的是（　　）', options: ['A. $25 + 18 = 43$', 'B. $36 - 19 = 15$', 'C. $6 \\times 7 = 48$', 'D. $54 \\div 6 = 8$'], answer: 'A', explanation: '25 + 18 = 43 正确。' },
@@ -695,7 +767,9 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
     { question: '下列图形中，对称轴条数最多的是（　　）', options: ['A. 长方形', 'B. 正方形', 'C. 等边三角形', 'D. 圆'], answer: 'D', explanation: '圆有无数条对称轴。' }
   ];
 
-  const choicePool = isHighSchool ? highSchoolChoices : (isPrimarySchool ? primaryChoices : middleSchoolChoices);
+  const choicePool = isHighSchool
+    ? highSchoolChoices
+    : (isPrimaryLower ? primaryLowerChoices : (isPrimarySchool ? primaryChoices : (isGrade7Or8Up ? middleG78UpChoices : middleSchoolChoices)));
   for (const tpl of choicePool) {
     if (questions.filter(q => q.type === 'choice').length >= targetChoices) break;
     pushUnique({ type: 'choice', score: choiceScore, ...tpl });
@@ -741,11 +815,25 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
     { question: '抛物线 $y^2 = 8x$ 的焦点坐标为 ______。', answer: '(2,0)', explanation: '$2p = 8 \\Rightarrow p/2 = 2$，焦点在 $x$ 轴正半轴 $(2, 0)$。' },
     { question: '已知正实数 $x, y$ 满足 $x + y = 6$，则 $xy$ 的最大值为 ______。', answer: '9', explanation: '由基本不等式 $xy \\le (\\frac{x+y}{2})^2 = 9$，当 $x=y=3$ 取等。' }
   ];
+  const middleG78UpBlanks = [
+    { question: '若 $|x - 3| + (y + 1)^2 = 0$，则代数式 $x + y$ 的值为 ______。', answer: '2', explanation: '非负数和为 $0$，故 $x=3, y=-1$，$x+y=2$。' },
+    { question: '正六边形的每一个内角等于 ______ 度。', answer: '120', explanation: '$(6-2)\\times 180^\\circ \\div 6 = 120^\\circ$。' },
+    { question: '等腰三角形的两边长分别为 $3$ 和 $7$，则它的周长为 ______。', answer: '17', explanation: '由三角形三边关系，$3+3<7$ 故腰只能为 $7$，周长 $7+7+3=17$。' },
+    { question: '计算：$(a + 2b)(a - 2b) =$ ______。', answer: 'a^2-4b^2', explanation: '由平方差公式得 $a^2 - (2b)^2 = a^2 - 4b^2$。' }
+  ];
   const middleSchoolBlanks = [
     { question: '若 $|x - 3| + (y + 1)^2 = 0$，则代数式 $x + y$ 的值为 ______。', answer: '2', explanation: '非负数和为 0，故 $x=3, y=-1$，$x+y=2$。' },
     { question: '反比例函数 $y = \\frac{k}{x}$ 的图像经过点 $(2, -3)$，则 $k =$ ______。', answer: '-6', explanation: '$k = xy = 2 \\times (-3) = -6$。' },
     { question: '正六边形的每一个内角等于 ______ 度。', answer: '120', explanation: '$(6-2)\\times 180^\\circ / 6 = 120^\\circ$。' },
     { question: '一组数据 $3, 5, 7, 5, 10$ 的众数是 ______。', answer: '5', explanation: '数字 $5$ 出现两次最多。' }
+  ];
+  const primaryLowerBlanks = [
+    { question: '计算：$48 \\div 6 + 15 =$ ______。', answer: '23', explanation: '先乘除后加减：$8 + 15 = 23$。' },
+    { question: '$3$ 小时 $20$ 分 $=$ ______ 分钟。', answer: '200', explanation: '$3 \\times 60 + 20 = 200$ 分钟。' },
+    { question: '$5$ 千米 $- 1200$ 米 $=$ ______ 米。', answer: '3800', explanation: '$5000 - 1200 = 3800$ 米。' },
+    { question: '比 $37$ 多 $25$ 的数是 ______。', answer: '62', explanation: '$37 + 25 = 62$。' },
+    { question: '把 $36$ 个苹果平均分给 $9$ 个小朋友，每人分到 ______ 个。', answer: '4', explanation: '$36 \\div 9 = 4$ 个。' },
+    { question: '一个正方形边长是 $6$ 厘米，它的周长是 ______ 厘米。', answer: '24', explanation: '正方形周长 $= 6 \\times 4 = 24$ 厘米。' }
   ];
   const primaryBlanks = [
     { question: '计算：$48 \\div 6 + 15 =$ ______。', answer: '23', explanation: '先乘除后加减：$8 + 15 = 23$。' },
@@ -756,7 +844,9 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
     { question: '$5$ 千米 $- 1200$ 米 $=$ ______ 米。', answer: '3800', explanation: '$5000 - 1200 = 3800$ 米。' }
   ];
 
-  const blankPool = isHighSchool ? highSchoolBlanks : (isPrimarySchool ? primaryBlanks : middleSchoolBlanks);
+  const blankPool = isHighSchool
+    ? highSchoolBlanks
+    : (isPrimaryLower ? primaryLowerBlanks : (isPrimarySchool ? primaryBlanks : (isGrade7Or8Up ? middleG78UpBlanks : middleSchoolBlanks)));
   for (const tpl of blankPool) {
     if (questions.filter(q => q.type === 'blank').length >= targetBlanks) break;
     pushUnique({ type: 'blank', score: blankScore, ...tpl });
@@ -906,12 +996,13 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
-            temperature: 0.3,
-            maxOutputTokens: 8192,
-            thinkingConfig: { thinkingBudget: 0 }
+            temperature: 0.25,
+            maxOutputTokens: 10240,
+            responseMimeType: 'application/json',
+            thinkingConfig: { thinkingLevel: 'MEDIUM' }
           }
         })
-      }, 3, 28000);
+      }, 3, 55000);
 
       const data = await response.json();
       const text = extractLlmText(data);
@@ -924,8 +1015,24 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
       logger.info('[TestPaper] Assembling authentic canonical exam paper fallback...');
       paperObj = await assembleReliableExamPaper(grade, subject, type, region);
     } else {
+      const rawGradeNum = parseGradeNumber(grade) || 7;
+      const isPrimaryGrade = rawGradeNum >= 1 && rawGradeNum <= 6;
+      const isHighGrade = rawGradeNum >= 10 && rawGradeNum <= 12;
+      const expectedTotalScore = isPrimaryGrade
+        ? 100
+        : (['历史', '道德与法治', '政治'].includes(subject) && !isHighGrade
+            ? 50
+            : (['语文', '数学', '英语'].includes(subject) ? 150 : 100));
+
+      const cleanDraftMonologue = (txt) => {
+        const s = String(txt || '').trim();
+        // 移除偶发的内部试错草稿口头禅，避免泄露给学生
+        return s.replace(/(?:等等|不对[，,]|让我(?:重新)?改一下(?:题目|条件)|这样算不出来|重算一下)[^\n。！？]*[。\n]?/g, '').trim() || s;
+      };
+
       paperObj.duration = paperObj.duration || getExamDuration(grade);
       paperObj.grade = grade;
+      paperObj.isFallback = false;
       paperObj.questions = paperObj.questions.map((q, idx) => {
         const rawAns = String(q.answer || '').trim();
         const rawQuestion = String(q.question || '');
@@ -942,11 +1049,25 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
           ...q,
           id: q.id ?? (idx + 1),
           type: normalizedType,
+          explanation: cleanDraftMonologue(q.explanation || ''),
           score: Number.isFinite(parsedScore) && parsedScore > 0 ? parsedScore : defaultScore
         };
       });
-      const sumScore = paperObj.questions.reduce((acc, q) => acc + (Number(q.score) || 0), 0);
-      paperObj.totalScore = Number(paperObj.totalScore) > 0 ? Number(paperObj.totalScore) : sumScore;
+
+      // 服务端满分精确校准：若与标准满分仅差 ±20 分以内（例如 148 vs 150），自动微调末题分值，消灭奇葩满分
+      let sumScore = paperObj.questions.reduce((acc, q) => acc + (Number(q.score) || 0), 0);
+      const diff = expectedTotalScore - sumScore;
+      if (paperObj.questions.length > 0 && diff !== 0 && Math.abs(diff) <= 20) {
+        const lastQ = paperObj.questions[paperObj.questions.length - 1];
+        if ((Number(lastQ.score) || 0) + diff >= 2) {
+          lastQ.score = (Number(lastQ.score) || 0) + diff;
+          sumScore = expectedTotalScore;
+        }
+      }
+      paperObj.totalScore = sumScore;
+      if (paperObj.title && /\(满分\d+分\)/.test(paperObj.title)) {
+        paperObj.title = paperObj.title.replace(/\(满分\d+分\)/, `(满分${sumScore}分)`);
+      }
     }
 
     res.json({ paper: paperObj });
@@ -1493,5 +1614,6 @@ router.post('/printer/print-ipp', async (req, res) => {
 
 router.assembleReliableExamPaper = assembleReliableExamPaper;
 router.getExamDuration = getExamDuration;
+router.getGeneratePrompt = getGeneratePrompt;
 
 module.exports = router;

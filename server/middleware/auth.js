@@ -437,6 +437,15 @@ function resolveAuthorizedProfileId(req, requestedProfileId) {
     };
   }
 
+  // 安全隔离：当学生会话已拥有独立 stu_* 档案时，若前端/旧缓存仍传入公共占位符 'default'，
+  // 透明映射到当前设备的专属 activeProfileId，彻底消除跨设备共享 'default' 造成的错题/聊天/周报串档！
+  if (cleanRequested === 'default' && req.auth.activeProfileId && req.auth.activeProfileId !== 'default') {
+    return {
+      ok: true,
+      profileId: req.auth.activeProfileId
+    };
+  }
+
   if (req.auth.allowedProfileIds.includes(cleanRequested)) {
     return {
       ok: true,

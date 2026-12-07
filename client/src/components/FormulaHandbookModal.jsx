@@ -10,8 +10,9 @@ import katex from 'katex';
 function FormulaDisplay({ formula }) {
   const normalizedPlain = useMemo(() => {
     if (!formula) return '';
+    // 仅把独立转义换行符 \n（其后不跟英文字母）转为换行，绝不误伤 \ne、\nu、\nabla 等 LaTeX 指令！
     return String(formula)
-      .replace(/\\n/g, '\n')
+      .replace(/(^|[^\\])\\n(?![a-zA-Z])/g, '$1\n')
       .replace(/^\\text\{([\s\S]*)\}$/, '$1')
       .replace(/\\text\{([^}]*)\}/g, '$1')
       .trim();
@@ -19,7 +20,7 @@ function FormulaDisplay({ formula }) {
 
   const renderedHtml = useMemo(() => {
     if (!formula) return null;
-    if (formula.includes('\n') || formula.includes('\\n')) return null;
+    if (formula.includes('\n') || /(^|[^\\])\\n(?![a-zA-Z])/.test(formula)) return null;
     const chineseChars = (formula.match(/[\u4e00-\u9fa5]/g) || []).length;
     if (chineseChars > 0 && chineseChars / formula.length > 0.35) {
       return null;
@@ -83,6 +84,28 @@ function FormulaDisplay({ formula }) {
 
 const FORMULA_DATABASE = {
   math: [
+    {
+      stage: 'primary',
+      category: '📏 小学平面与立体图形周长·面积·体积',
+      items: [
+        { name: '长方形周长与面积', formula: 'C = 2(a + b), \\quad S = a \\times b', desc: 'a 为长，b 为宽；围一圈算周长，铺地面算面积' },
+        { name: '正方形周长与面积', formula: 'C = 4a, \\quad S = a^2', desc: '四条边都相等，面积等于边长乘边长' },
+        { name: '三角形面积公式', formula: 'S = \\frac{1}{2} a h', desc: '底乘高再除以 2，千万别漏掉除以 2！' },
+        { name: '梯形面积公式', formula: 'S = \\frac{(a + b) h}{2}', desc: '（上底 + 下底）× 高 ÷ 2' },
+        { name: '圆的周长与面积', formula: 'C = 2\\pi r = \\pi d, \\quad S = \\pi r^2', desc: '小学通常取 π ≈ 3.14' },
+        { name: '长方体与正方体体积', formula: 'V_{\\text{长}} = a b h, \\quad V_{\\text{正}} = a^3', desc: '底面积 × 高' }
+      ]
+    },
+    {
+      stage: 'primary',
+      category: '🚀 小学经典应用题数量关系',
+      items: [
+        { name: '行程问题核心公式', formula: 's = v \\times t', desc: '路程 = 速度 × 时间；相遇路程 = 速度和 × 相遇时间' },
+        { name: '总价与单价关系', formula: '\\text{总价} = \\text{单价} \\times \\text{数量}', desc: '购物预算与比较方案最常用' },
+        { name: '运算定律（结合律与分配律）', formula: '(a + b) \\times c = a \\times c + b \\times c', desc: '巧算神器：125×8=1000，25×4=100' },
+        { name: '常用单位换算', formula: '1\\text{千米} = 1000\\text{米}, \\; 1\\text{小时} = 60\\text{分}, \\; 1\\text{千克} = 1000\\text{克}', desc: '大单位化小单位乘进率，小化大除以进率' }
+      ]
+    },
     {
       stage: 'middle',
       category: '🔢 代数与乘法公式',
@@ -588,7 +611,7 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
           ) : (
             filteredCategories.map((cat, catIdx) => (
               <div key={catIdx} style={{ marginBottom: '18px' }}>
-                <div style={{
+                <div className="formula-category-title" style={{
                   fontSize: '0.88rem',
                   fontWeight: 700,
                   color: '#93c5fd',
@@ -603,6 +626,7 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
                   {cat.items.map((item, itemIdx) => (
                     <div
                       key={itemIdx}
+                      className="formula-item-card"
                       style={{
                         padding: '10px 14px',
                         borderRadius: '12px',
@@ -615,7 +639,7 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                        <span style={{ fontWeight: 600, fontSize: '0.88rem', color: '#f8fafc' }}>
+                        <span className="formula-item-name" style={{ fontWeight: 600, fontSize: '0.88rem', color: '#f8fafc' }}>
                           {item.name}
                         </span>
                         <div style={{ display: 'flex', gap: '6px' }}>

@@ -277,7 +277,7 @@ export default function ParentMemoModal({ isOpen, onClose, currentProfileId = 'd
                   <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
                     <button
                       onClick={() => {
-                        const shareUrl = `${window.location.origin}${window.location.pathname}?parent_view=1&token=${encodeURIComponent(remoteToken)}`;
+                        const shareUrl = `${window.location.origin}${window.location.pathname}?parent_view=1&token=${encodeURIComponent(remoteToken)}&student_name=${encodeURIComponent(studentName || '')}`;
                         navigator.clipboard.writeText(shareUrl);
                         setCopiedLink(true);
                         setTimeout(() => setCopiedLink(false), 2500);
@@ -297,7 +297,7 @@ export default function ParentMemoModal({ isOpen, onClose, currentProfileId = 'd
                     </button>
                     <button
                       onClick={() => {
-                        const shareUrl = `${window.location.origin}${window.location.pathname}?parent_view=1&token=${encodeURIComponent(remoteToken)}`;
+                        const shareUrl = `${window.location.origin}${window.location.pathname}?parent_view=1&token=${encodeURIComponent(remoteToken)}&student_name=${encodeURIComponent(studentName || '')}`;
                         window.open(shareUrl, '_blank');
                       }}
                       style={{

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 
-export const CURRENT_PRIVACY_VERSION = '1.8.0';
+export const CURRENT_PRIVACY_VERSION = '1.8.1';
 
 export default function PrivacyConsentModal({ isOpen, onAccept }) {
   const [hasScrolledToBottom, setHasScrolledToBottom] = useState(false);
@@ -43,7 +43,7 @@ export default function PrivacyConsentModal({ isOpen, onAccept }) {
           <span style={{ fontSize: '1.6rem' }}>🛡️</span>
           <div>
             <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700 }}>
-              儿童个人信息保护与监护人知情同意书 (v1.8.0)
+              儿童个人信息保护与监护人知情同意书 (v1.8.1)
             </h3>
             <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: '#cbd5e1' }}>
               根据《中华人民共和国个人信息保护法》及《未成年人网络保护条例》制定
@@ -102,7 +102,7 @@ export default function PrivacyConsentModal({ isOpen, onAccept }) {
               style={{ marginTop: '3px', width: '16px', height: '16px', accentColor: '#4f46e5' }}
             />
             <span>
-              我已年满 18 周岁，确认我是该未成年学生的<b>法定监护人</b>，已阅读并充分理解上述《儿童个人信息保护与监护人知情同意书 (v1.8.0)》，同意系统按规则提供辅导服务。
+              我已年满 18 周岁，确认我是该未成年学生的<b>法定监护人</b>，已阅读并充分理解上述《儿童个人信息保护与监护人知情同意书 (v1.8.1)》，同意系统按规则提供辅导服务。
             </span>
           </label>
 

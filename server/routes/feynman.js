@@ -3,7 +3,7 @@ const router = express.Router();
 const logger = require('../services/logger');
 const { fetchWithKeyRotation, buildChatURL } = require('../services/embedding');
 const { extractClientAiHeaders } = require('../utils/aiHeaders');
-const { extractAndParseJson } = require('../utils/jsonParser');
+const { extractAndParseJson, extractLlmText } = require('../utils/jsonParser');
 const { requireQuotaOrVip } = require('../middleware/quota');
 const { formatGradeName } = require('../prompts/guidelines');
 
@@ -191,7 +191,7 @@ router.post('/feynman/evaluate', requireQuotaOrVip('feynman'), async (req, res) 
 
       if (!response.ok) throw new Error(`Upstream status ${response.status}`);
       const rawJson = await response.json();
-      const rawText = rawJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const rawText = extractLlmText(rawJson);
       const parsed = extractAndParseJson(rawText);
       if (!parsed || typeof parsed.peer_reply !== 'string') {
         throw new Error('Malformed JSON from Feynman LLM');

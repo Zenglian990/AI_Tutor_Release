@@ -452,6 +452,7 @@ const ChatMessage = React.memo(function ChatMessage({
                         badgeText = '易错警示';
                       }
 
+                      const textStartsWithEmoji = /^\s*[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(text);
                       return (
                         <div 
                           className="scaffold-card-header" 
@@ -471,7 +472,7 @@ const ChatMessage = React.memo(function ChatMessage({
                           }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                            <span style={{ fontSize: '1.1rem', flexShrink: 0 }}>{icon}</span>
+                            {!textStartsWithEmoji && <span style={{ fontSize: '1.1rem', flexShrink: 0 }}>{icon}</span>}
                             <span {...props} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{children}</span>
                           </div>
                           <span style={{
@@ -644,6 +645,8 @@ const ChatMessage = React.memo(function ChatMessage({
                               }
                               const isAntiCheatLocked = localStorage.getItem('parent_anti_cheat_locked') === 'true';
                               const isParentVerified = Boolean(
+                                sessionStorage.getItem('admin_session_token') ||
+                                sessionStorage.getItem('family_session_token') ||
                                 sessionStorage.getItem('parent_session_token') || 
                                 sessionStorage.getItem('parent_gate_verified_pin_hash')
                               );

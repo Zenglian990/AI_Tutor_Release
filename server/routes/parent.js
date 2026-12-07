@@ -402,8 +402,15 @@ router.get('/parent/daily-memo', async (req, res) => {
 router.post('/parent/push-webhook', async (req, res) => {
   try {
     const isAdmin = await isVerifiedAdminRequest(req);
-    if (!isAdmin && NODE_ENV === 'production') {
-      return res.status(403).json({ error: '推送家长 Webhook 需要先完成家长 PIN 或管理员身份验证' });
+    const isAuthorized = isAdmin || Boolean(req.auth?.authenticated);
+    if (!isAuthorized && NODE_ENV === 'production') {
+      return res.status(403).json({ error: '推送家长 Webhook 需要先完成学习会话初始化或家长身份验证' });
+    }
+    if (req.body?.profile_id && !isAdmin) {
+      const authCheck = resolveAuthorizedProfileId(req, req.body.profile_id);
+      if (!authCheck.ok) {
+        return res.status(authCheck.status || 403).json({ error: authCheck.error || '无权推送其他学生的家访便签' });
+      }
     }
 
     const { webhook_url, memo_title, memo_content = [], student_name = '同学', date_str, comfort_score = '待开启学习' } = req.body;

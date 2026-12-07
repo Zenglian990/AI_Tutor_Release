@@ -234,6 +234,7 @@ export default function PrerequisiteTraceModal({
       >
         {/* Header */}
         <div
+          className="trace-modal-header"
           style={{
             padding: '18px 24px',
             borderBottom: '1px solid rgba(255, 255, 255, 0.1)',

@@ -485,12 +485,18 @@ router.post('/config/test-llm', async (req, res) => {
       const normalizedUrl = (apiUrl || '').trim().replace(/\/+$/, '');
       const isCustomUrl = Boolean(normalizedUrl && normalizedUrl !== defaultDsUrl);
       const keyToUse = (userProvidedKey || (!isCustomUrl && allowServerFallback ? process.env.DEEPSEEK_API_KEY : '') || '').trim();
+      const hasServerDsKey = Boolean((process.env.DEEPSEEK_API_KEY || '').trim());
       if (!keyToUse) {
         return res.json({
           success: false,
           provider: 'deepseek',
+          cloudManagedReady: !isCustomUrl && hasServerDsKey,
           error: '缺少 DeepSeek API Key',
-          details: isCustomUrl ? '使用自定义 API 地址时必须提供对应的 API 密钥' : '请在上方输入您自己的 DeepSeek API 密钥后再诊断',
+          details: isCustomUrl
+            ? '使用自定义 API 地址时必须提供对应的 API 密钥'
+            : (hasServerDsKey
+                ? '云端托管 DeepSeek 通道已就绪，留空个人密钥即可使用；此诊断按钮仅用于检测您自行填写的个人 API Key。'
+                : '当前云端默认托管的是 Google Gemini 通道；如需切换 DeepSeek 独立直连，请在上方填写您自己的 DeepSeek API 密钥后再诊断。'),
           latencyMs: 0
         });
       }
@@ -506,27 +512,35 @@ router.post('/config/test-llm', async (req, res) => {
         });
       }
 
-      const testModel = model || 'deepseek-flash';
+      const candidateModels = [...new Set([model, 'deepseek-flash', 'deepseek-chat'].filter(Boolean))];
+      let testModel = candidateModels[0];
       const pinnedDispatcher = (urlCheck.hostname && Array.isArray(urlCheck.addresses) && urlCheck.addresses.length > 0)
         ? createPinnedDispatcher(urlCheck.hostname, urlCheck.addresses)
         : undefined;
 
-      const response = await undiciFetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        redirect: 'error',
-        ...(pinnedDispatcher ? { dispatcher: pinnedDispatcher } : {}),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept-Encoding': 'gzip, deflate, br',
-          'Authorization': `Bearer ${keyToUse}`
-        },
-        body: JSON.stringify({
-          model: testModel,
-          messages: [{ role: 'user', content: 'hi' }],
-          max_tokens: 5
-        }),
-        signal: AbortSignal.timeout(10000)
-      });
+      let response = null;
+      for (const candidate of candidateModels) {
+        testModel = candidate;
+        response = await undiciFetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          redirect: 'error',
+          ...(pinnedDispatcher ? { dispatcher: pinnedDispatcher } : {}),
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept-Encoding': 'gzip, deflate, br',
+            'Authorization': `Bearer ${keyToUse}`
+          },
+          body: JSON.stringify({
+            model: candidate,
+            messages: [{ role: 'user', content: 'hi' }],
+            max_tokens: 5
+          }),
+          signal: AbortSignal.timeout(10000)
+        });
+        if (response.ok || (response.status !== 400 && response.status !== 404)) {
+          break;
+        }
+      }
 
       const latencyMs = Date.now() - start;
 
@@ -571,13 +585,18 @@ router.post('/config/test-llm', async (req, res) => {
       });
 
     } else if (provider === 'gemini') {
-      const keyToUse = (userProvidedKey || (allowServerFallback && config.API_KEYS.length > 0 ? config.API_KEYS[0] : '')).trim();
+      const hasServerGeminiKey = config.API_KEYS.length > 0;
+      const keyToUse = (userProvidedKey || (allowServerFallback && hasServerGeminiKey ? config.API_KEYS[0] : '')).trim();
       if (!keyToUse) {
         return res.json({
           success: false,
           provider: 'gemini',
+          cloudManagedReady: hasServerGeminiKey,
+          model: config.CHAT_MODEL || 'gemini-3.8-flash',
           error: '缺少 Gemini API Key',
-          details: '请在上方输入您自己的 Google Gemini API 密钥后再诊断',
+          details: hasServerGeminiKey
+            ? `云端官方 Gemini 通道已在线就绪（默认主力：${config.CHAT_MODEL || 'gemini-3.8-flash'}），留空个人密钥即可直接对话使用；本诊断按钮仅用于检测您自行填写的个人 API Key。`
+            : '请在上方输入您自己的 Google Gemini API 密钥后再诊断',
           latencyMs: 0
         });
       }

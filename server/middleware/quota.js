@@ -81,11 +81,20 @@ function requireQuotaOrVip(featureName = 'ai', allowedByokHeaders = null) {
         ? sessionPrimaryPid
         : resolvedPid;
 
-      // 1. 校验有效 VIP 会员（同时检查当前档案与会话主档案）
-      const member = await sqliteDb.get(
-        `SELECT tier, expire_at FROM memberships WHERE profile_id IN (?, ?) ORDER BY expire_at DESC LIMIT 1`,
-        [profileId, resolvedPid]
-      );
+      // 1. 校验有效 VIP 会员（仅检查当前会话已授权的专属家庭档案集合，严禁将公共 'default' 混入查询导致跨设备白嫖）
+      const familyIsolatedPids = Array.isArray(req.auth?.allowedProfileIds)
+        ? req.auth.allowedProfileIds.filter(p => p && p !== 'default')
+        : [];
+      const vipQueryPids = Array.from(new Set(
+        [profileId, ...familyIsolatedPids].filter(p => p && (p !== 'default' || profileId === 'default'))
+      ));
+      const placeholders = vipQueryPids.map(() => '?').join(', ');
+      const member = vipQueryPids.length > 0
+        ? await sqliteDb.get(
+            `SELECT tier, expire_at FROM memberships WHERE profile_id IN (${placeholders}) ORDER BY expire_at DESC LIMIT 1`,
+            vipQueryPids
+          )
+        : null;
       if (member && member.tier && member.tier !== 'free' && member.expire_at) {
         const expireMs = new Date(member.expire_at).getTime();
         if (!Number.isNaN(expireMs) && expireMs > Date.now()) {

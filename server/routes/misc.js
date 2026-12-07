@@ -7,7 +7,7 @@ const { fetchWithKeyRotation, buildChatURL } = require('../services/embedding');
 const { NODE_ENV, API_KEYS, CHAT_MODEL, CHAT_LITE_MODEL } = require('../config');
 const logger = require('../services/logger');
 const { encryptField, decryptField, generateFtsIndexText } = require('../utils/crypto');
-const { formatGradeName, GRADE_ALIASES, getPromptGuidelines } = require('../prompts/guidelines');
+const { formatGradeName, GRADE_ALIASES, getPromptGuidelines, getCurriculumBoundaryRule } = require('../prompts/guidelines');
 const { sanitizeName } = require('../utils/sanitize');
 const { verifyMultipartIntegrity } = require('../middleware/signature');
 const { getTable } = require('../db/init');
@@ -122,14 +122,14 @@ router.get('/system/network-info', async (req, res) => {
 router.get('/system/version', (req, res) => {
   const pkg = require('../../package.json');
   res.json({
-    version: pkg.version || '1.8.0',
-    buildDate: '2026-12-05',
+    version: pkg.version || '1.8.1',
+    buildDate: '2026-12-07',
     appName: 'AI 智慧私教 (1-12年级)',
     minAppVersion: '1.0.0',
     hasUpdate: false,
     updateType: 'pwa_hot_update',
-    apkFileName: `AI_Tutor_v${pkg.version || '1.8.0'}.apk`,
-    releaseNotes: '2026.12 全平台新一代旗舰模型矩阵升级：默认主力跃迁至 Gemini 3.8 Flash，VIP 尊享 Gemini 4 Hydrogen 学霸深度推理，点亮 DeepSeek V4.1-Flash 原生多模态看图、Qwen3-VL 与 GLM-4.6V/5.3'
+    apkFileName: `AI_Tutor_v${pkg.version || '1.8.1'}.apk`,
+    releaseNotes: '2026.12 v1.8.1 全栈系统性根治版：全接口剥离 Gemini 思考块、消除首访 403 与 default 串档、整页秒批零白屏、拍照一键直发、四级学段防超纲模考与满分校准、公式宝典完美渲染、浅色模式全量高对比度及 390x844 手机端精修'
   });
 });
 
@@ -142,11 +142,17 @@ router.get('/chat-history', async (req, res) => {
     const authCheck = resolveAuthorizedProfileId(req, profile_id);
     if (!authCheck.ok) return res.status(authCheck.status || 403).json({ error: authCheck.error });
     const targetPid = authCheck.profileId;
-    // Pagination: default last 100 messages, clamped strictly to [1, 500]
-    const limit = clampInt(req.query.limit, 100, 1, 500);
+    // Pagination: 默认取最新 200 条再按时间升序返回，杜绝超过 100 条切换时回写抹除近期对话
+    const limit = clampInt(req.query.limit, 200, 1, 500);
     const offset = clampInt(req.query.offset, 0, 0, 100000);
     const rows = await sqliteDb.all(
-      'SELECT role, text FROM chat_history WHERE profile_id = ? AND grade = ? AND subject = ? ORDER BY timestamp ASC LIMIT ? OFFSET ?',
+      `SELECT role, text FROM (
+         SELECT id, role, text, timestamp
+         FROM chat_history
+         WHERE profile_id = ? AND grade = ? AND subject = ?
+         ORDER BY id DESC
+         LIMIT ? OFFSET ?
+       ) sub ORDER BY id ASC`,
       [targetPid, grade, subject, limit, offset]
     );
     const decryptedRows = rows.map(r => ({ ...r, text: decryptField(r.text) }));
@@ -381,10 +387,19 @@ router.get('/quota/status', async (req, res) => {
 
     if (sqliteDb) {
       try {
-        const member = await sqliteDb.get(
-          `SELECT tier, expire_at FROM memberships WHERE profile_id IN (?, ?) ORDER BY expire_at DESC LIMIT 1`,
-          [quotaPid, resolvedPid]
-        );
+        const familyIsolatedPids = Array.isArray(req.auth?.allowedProfileIds)
+          ? req.auth.allowedProfileIds.filter(p => p && p !== 'default')
+          : [];
+        const vipQueryPids = Array.from(new Set(
+          [quotaPid, ...familyIsolatedPids].filter(p => p && (p !== 'default' || quotaPid === 'default'))
+        ));
+        const placeholders = vipQueryPids.map(() => '?').join(', ');
+        const member = vipQueryPids.length > 0
+          ? await sqliteDb.get(
+              `SELECT tier, expire_at FROM memberships WHERE profile_id IN (${placeholders}) ORDER BY expire_at DESC LIMIT 1`,
+              vipQueryPids
+            )
+          : null;
         if (member && member.tier && member.tier !== 'free' && member.expire_at) {
           const expireMs = new Date(member.expire_at).getTime();
           if (!Number.isNaN(expireMs) && expireMs > Date.now()) {
@@ -602,7 +617,7 @@ router.post('/report/weekly', requireQuotaOrVip('weekly_report'), async (req, re
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.5,
-            maxOutputTokens: 1024,
+            maxOutputTokens: 2560,
             thinkingConfig: { thinkingBudget: 0 }
           }
         })
@@ -691,7 +706,7 @@ ${chaptersStr}
     }, 8, 90000);
 
     const data = await response.json();
-    const plan = data.candidates?.[0]?.content?.parts?.[0]?.text || "抱歉，无法生成规划。";
+    const plan = extractLlmText(data) || "抱歉，无法生成规划。";
     res.json({ plan });
   } catch (e) {
     logger.error("Active Plan Generation Error:", e);
@@ -710,15 +725,17 @@ router.post('/generate-variation', requireQuotaOrVip('variation'), async (req, r
     const safeAnswer = answer ? String(answer).slice(0, 1000) : '';
 
     const gradeStr = formatGradeName(grade);
+    const boundaryRule = getCurriculumBoundaryRule(grade, subject);
 
     const prompt = `你是一位专业的 AI 助教。学生在做以下题目时遇到困难并收录到了错题本：
 
 题目/问题：${safeQuery}
 原解析：${safeAnswer}
+${boundaryRule}
 
 为了检验学生（处于【${gradeStr}】阶段）是否真正掌握了该考点，请你"举一反三"，为他出 1 道同类型的变式题。
 要求：
-1. 难度与原题相当，或略微增加。
+1. 难度与原题相当，或略微增加，且严格遵守当前册次大纲边界绝不超纲。
 2. 题目要严谨，最好贴近生活或符合该年级的认知特点。
 3. 【极其重要】：请以严格的 JSON 格式返回，包含 "question" 和 "solution" 两个字段。不要返回任何其他内容。`;
 
@@ -728,12 +745,17 @@ router.post('/generate-variation', requireQuotaOrVip('variation'), async (req, r
       headers: { 'Content-Type': 'application/json', ...extractClientAiHeaders(req) },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.5 }
+        generationConfig: {
+          temperature: 0.4,
+          maxOutputTokens: 2560,
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingBudget: 0 }
+        }
       })
-    }, 8, 90000);
+    }, 4, 45000);
 
     const data = await response.json();
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    const text = extractLlmText(data);
     let resultObj = { question: "抱歉，生成变式题失败。", solution: "" };
     try {
       const jsonMatch = text.match(/\{[\s\S]*\}/);
@@ -790,7 +812,7 @@ router.post('/grade-variation', requireQuotaOrVip('grade_variation'), async (req
     }, 8, 90000);
 
     const data = await response.json();
-    const feedback = data.candidates?.[0]?.content?.parts?.[0]?.text || "抱歉，批改失败。";
+    const feedback = extractLlmText(data) || "抱歉，批改失败。";
     res.json({ feedback });
   } catch (e) {
     logger.error("Grade Error:", e);
@@ -879,7 +901,7 @@ router.post('/transcribe', requireQuotaOrVip('transcribe'), upload.single('audio
       logger.error(`[Speech to Text] API error: ${data.error.message || JSON.stringify(data.error)}`);
       return res.status(500).json({ error: '语音转录服务异常', details: NODE_ENV === 'development' ? data.error.message : undefined });
     }
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+    const text = extractLlmText(data).trim();
     logger.info(`[Speech to Text] Transcribed ${text.length} chars (detected mime: ${mimeType})`);
     res.json({ text });
   } catch (e) {

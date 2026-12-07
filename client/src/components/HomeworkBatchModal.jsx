@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
@@ -234,6 +234,8 @@ export default function HomeworkBatchModal({
       formData.append('grade', grade);
       formData.append('subject', subject);
       formData.append('student_name', studentName);
+      const preferredModel = localStorage.getItem('ai_tutor_chat_model') || '';
+      if (preferredModel.trim()) formData.append('chatModel', preferredModel.trim());
 
       const res = await authFetch('/api/homework/batch-grade', {
         method: 'POST',
@@ -915,7 +917,7 @@ export default function HomeworkBatchModal({
                       />
 
                       {/* Overlay Bounding Boxes (仅在模型返回真实有效 box_2d 坐标时绘制，严禁伪造均分横条错位红叉) */}
-                      {(batchResult.results || []).map((q) => {
+                      {(batchResult.results || []).map((q, idx) => {
                         const box = q.box_2d;
                         const hasValidBox = Array.isArray(box) && box.length === 4 &&
                           box.every(v => typeof v === 'number' && Number.isFinite(v)) &&

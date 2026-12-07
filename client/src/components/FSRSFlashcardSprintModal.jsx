@@ -51,9 +51,12 @@ export default function FSRSFlashcardSprintModal({
 
   const currentCard = cards[currentIndex];
 
+  const [submitError, setSubmitError] = useState('');
+
   const handleRate = async (rating) => {
     if (!currentCard || isSubmitting) return;
     setIsSubmitting(true);
+    setSubmitError('');
     triggerHaptic(rating >= 3 ? 'success' : 'light');
 
     try {
@@ -67,14 +70,15 @@ export default function FSRSFlashcardSprintModal({
         })
       });
 
-      const data = await res.json();
-      if (res.ok && data.success) {
-        onMistakeUpdated && onMistakeUpdated(currentCard.id, data);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        setSubmitError(data.error || `复习进度保存失败 (${res.status})，请重试`);
+        setIsSubmitting(false);
+        return;
       }
-    } catch (e) {
-      console.error('Failed to submit FSRS rating:', e);
-    } finally {
-      // Update statistics
+      onMistakeUpdated && onMistakeUpdated(currentCard.id, data);
+
+      // 仅在后端真实落库后推进统计与卡片，避免接口报错却展示虚假通关
       setStats(prev => {
         const key = rating === 1 ? 'again' : rating === 2 ? 'hard' : rating === 3 ? 'good' : 'easy';
         return { ...prev, [key]: prev[key] + 1 };
@@ -95,6 +99,10 @@ export default function FSRSFlashcardSprintModal({
       } else {
         setIsFinished(true);
       }
+    } catch (e) {
+      console.error('Failed to submit FSRS rating:', e);
+      setSubmitError('网络异常，未能保存本次 FSRS 记忆评估，请检查网络后重试。');
+      setIsSubmitting(false);
     }
   };
 
@@ -275,6 +283,15 @@ export default function FSRSFlashcardSprintModal({
                     >
                       {preprocessLatex(currentCard.query || '')}
                     </ReactMarkdown>
+                    {currentCard.image_url && /^(?:data:image\/(png|jpeg|jpg|webp|gif|bmp);base64,|https:\/\/)/i.test(String(currentCard.image_url).trim()) && (
+                      <div style={{ marginTop: '12px' }}>
+                        <img
+                          src={currentCard.image_url}
+                          alt="错题原图"
+                          style={{ maxWidth: '100%', maxHeight: '180px', borderRadius: '10px', border: '1px solid #e2e8f0', objectFit: 'contain' }}
+                        />
+                      </div>
+                    )}
                     {currentCard.reason && (
                       <div style={{ marginTop: '16px', fontSize: '0.85rem', color: '#b45309', background: '#fef3c7', padding: '6px 12px', borderRadius: '8px' }}>
                         ⚠️ 曾犯错因：{currentCard.reason}
@@ -303,6 +320,11 @@ export default function FSRSFlashcardSprintModal({
             </div>
 
             {/* FSRS Rating Buttons (Active only when flipped) */}
+            {submitError && (
+              <div style={{ padding: '8px 12px', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: '0.84rem', textAlign: 'center', fontWeight: 600 }}>
+                ⚠️ {submitError}
+              </div>
+            )}
             {isFlipped ? (
               <div>
                 <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#475569', marginBottom: '8px', textAlign: 'center' }}>

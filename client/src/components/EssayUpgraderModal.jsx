@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { authFetch } from '../store/useStore';
+import { compressImage } from '../utils/image';
 
 /**
  * EssayUpgraderModal
@@ -63,21 +64,34 @@ export default function EssayUpgraderModal({
 
   if (!isOpen) return null;
 
-  const handlePictureUpload = (e) => {
+  const handlePictureUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       setErrorMsg('请上传常见图片格式（JPG/PNG/WebP）');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPictureDataUrl(reader.result);
-        setErrorMsg('');
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      // 自动压缩大图至 <=1400px 保障体积 <300KB，避免触发服务端 JSON 请求体大小限制（HTTP 413）
+      const compressed = await compressImage(file, 1400, 1400, 0.82);
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setPictureDataUrl(reader.result);
+          setErrorMsg('');
+        }
+      };
+      reader.readAsDataURL(compressed || file);
+    } catch {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setPictureDataUrl(reader.result);
+          setErrorMsg('');
+        }
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   const handleLoadSample = () => {
@@ -121,12 +135,14 @@ export default function EssayUpgraderModal({
         })
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         setReport(data.data);
         setFallbackNotice(data.isFallback ? (data.fallbackNotice || '当前为本地基础维度参考评估，配置有效 AI 密钥后可开启名师深度精批。') : '');
+      } else if (res.status === 413) {
+        setErrorMsg('图片体积过大，请换一张清晰的裁剪图或缩小图片后重试。');
       } else {
-        setErrorMsg(data.error || '作文批阅失败，请稍后重试');
+        setErrorMsg(data.error || `作文批阅失败 (${res.status})，请稍后重试`);
       }
     } catch (e) {
       setErrorMsg('网络请求超时，请检查服务连接');

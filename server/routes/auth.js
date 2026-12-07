@@ -38,6 +38,13 @@ router.post('/auth/session', (req, res) => {
   let profiles;
   let activeProfileId;
 
+  const localProfiles = Array.isArray(req.body?.local_profiles)
+    ? req.body.local_profiles
+        .filter(p => typeof p === 'string' && /^p_\d{10,16}$/.test(p.trim()))
+        .map(p => p.trim())
+        .slice(0, 4)
+    : [];
+
   if (existing) {
     sessionId = existing.sid || `sid_${crypto.randomBytes(8).toString('hex')}`;
     const existingHasIsolated = existing.pids.some(p => p && p !== 'default');
@@ -45,6 +52,7 @@ router.post('/auth/session', (req, res) => {
     profiles = Array.from(new Set([
       ...(generatedFallbackPid ? [generatedFallbackPid] : []),
       ...existing.pids,
+      ...localProfiles,
       'default'
     ])).slice(0, MAX_PROFILES_PER_SESSION);
     const requestedPid = typeof req.body?.profile_id === 'string' ? req.body.profile_id.trim() : '';
@@ -60,7 +68,7 @@ router.post('/auth/session', (req, res) => {
     const generatedPid = `stu_${crypto.randomBytes(8).toString('hex')}`;
     // 始终为每个新设备签发独立主档案 ID，彻底杜绝全站匿名访客挤爆共享 default 每日免费额度桶
     activeProfileId = generatedPid;
-    profiles = Array.from(new Set([generatedPid, 'default'])).slice(0, MAX_PROFILES_PER_SESSION);
+    profiles = Array.from(new Set([generatedPid, ...localProfiles, 'default'])).slice(0, MAX_PROFILES_PER_SESSION);
   }
 
   const sessionToken = generateStudentSessionToken({
@@ -108,13 +116,22 @@ router.post('/auth/profiles', requireStudentSession, (req, res) => {
 
   if (action === 'switch') {
     const targetPid = typeof req.body?.profile_id === 'string' ? req.body.profile_id.trim() : '';
-    if (!targetPid || !req.auth.allowedProfileIds.includes(targetPid)) {
+    let nextProfiles = req.auth.allowedProfileIds;
+    const isOfflineLocalProfile = /^p_\d{10,16}$/.test(targetPid);
+    if (targetPid && !nextProfiles.includes(targetPid) && isOfflineLocalProfile && nextProfiles.length < MAX_PROFILES_PER_SESSION) {
+      // 允许恢复联网后将本设备离线创建的 p_<timestamp> 子档案无缝纳入当前会话白名单
+      nextProfiles = Array.from(new Set([...nextProfiles, targetPid]));
+    }
+    if (!targetPid || !nextProfiles.includes(targetPid)) {
       return res.status(403).json({ error: '无权切换到未授权的学习档案', code: 'ERR_FORBIDDEN' });
     }
+    const effectiveActive = (targetPid === 'default' && req.auth.activeProfileId && req.auth.activeProfileId !== 'default')
+      ? req.auth.activeProfileId
+      : targetPid;
     const updatedToken = generateStudentSessionToken({
       sessionId: req.auth.sessionId,
-      activeProfileId: targetPid,
-      profiles: req.auth.allowedProfileIds
+      activeProfileId: effectiveActive,
+      profiles: nextProfiles
     }, STUDENT_SESSION_TTL_SECONDS);
 
     appendSetCookie(
@@ -124,8 +141,38 @@ router.post('/auth/profiles', requireStudentSession, (req, res) => {
 
     return res.json({
       success: true,
-      profile_id: targetPid,
-      profiles: req.auth.allowedProfileIds,
+      profile_id: effectiveActive,
+      profiles: nextProfiles,
+      session_token: updatedToken,
+      expires_in_seconds: STUDENT_SESSION_TTL_SECONDS
+    });
+  }
+
+  if (action === 'delete') {
+    const targetPid = typeof req.body?.profile_id === 'string' ? req.body.profile_id.trim() : '';
+    if (!targetPid || targetPid === 'default' || !req.auth.allowedProfileIds.includes(targetPid)) {
+      return res.status(400).json({ error: '无法删除默认或未授权的学习档案' });
+    }
+    const remainingIsolated = req.auth.allowedProfileIds.filter(p => p !== targetPid && p !== 'default');
+    const nextProfiles = remainingIsolated.length > 0
+      ? Array.from(new Set([...remainingIsolated, 'default']))
+      : Array.from(new Set([`stu_${crypto.randomBytes(8).toString('hex')}`, 'default']));
+    const nextActive = nextProfiles.find(p => p !== 'default') || nextProfiles[0];
+    const updatedToken = generateStudentSessionToken({
+      sessionId: req.auth.sessionId,
+      activeProfileId: nextActive,
+      profiles: nextProfiles
+    }, STUDENT_SESSION_TTL_SECONDS);
+
+    appendSetCookie(
+      res,
+      buildCookieHeaderValue(STUDENT_SESSION_COOKIE, updatedToken, STUDENT_SESSION_TTL_SECONDS, '/api', req)
+    );
+
+    return res.json({
+      success: true,
+      profile_id: nextActive,
+      profiles: nextProfiles,
       session_token: updatedToken,
       expires_in_seconds: STUDENT_SESSION_TTL_SECONDS
     });

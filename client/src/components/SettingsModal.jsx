@@ -169,6 +169,12 @@ export default function SettingsModal({
       if (res.ok && data.success) {
         if (geminiKey.trim()) localStorage.setItem('ai_tutor_gemini_key', geminiKey.trim());
         setGeminiTestStatus({ testing: false, success: true, message: `⚡ ${data.message || 'Gemini 连通正常！'} (响应: ${data.latencyMs}ms)` });
+      } else if (!geminiKey.trim() && data.cloudManagedReady) {
+        setGeminiTestStatus({
+          testing: false,
+          success: true,
+          message: `✅ ${data.cloudManagedMessage || '已接入云端托管 Gemini 专线，留空即可直接使用！如需个人无限额度，请粘贴您的专属 Key。'}`
+        });
       } else {
         const detailText = data.details ? ` (${data.details})` : '';
         setGeminiTestStatus({ testing: false, success: false, message: `❌ 失败: ${data.error || '连通失败'}${detailText}` });
@@ -201,6 +207,12 @@ export default function SettingsModal({
         if (deepseekKey.trim()) localStorage.setItem('ai_tutor_deepseek_key', deepseekKey.trim());
         if (deepseekUrl.trim()) localStorage.setItem('ai_tutor_deepseek_url', deepseekUrl.trim());
         setDeepseekTestStatus({ testing: false, success: true, message: `⚡ ${data.message || 'DeepSeek 连通正常！'} (响应: ${data.latencyMs}ms)` });
+      } else if (!deepseekKey.trim() && data.cloudManagedReady) {
+        setDeepseekTestStatus({
+          testing: false,
+          success: true,
+          message: `✅ ${data.cloudManagedMessage || '云端已内置托管大模型专线，留空即可直接使用；如需启用 DeepSeek 专属通道，请粘贴您的个人 DeepSeek API Key。'}`
+        });
       } else {
         const detailText = data.details ? ` (${data.details})` : '';
         setDeepseekTestStatus({ testing: false, success: false, message: `❌ 失败: ${data.error || '连通失败'}${detailText}` });
@@ -631,7 +643,11 @@ export default function SettingsModal({
                         {(profiles || []).length > 1 && p.id !== 'default' && (
                           <button
                             type="button"
-                            onClick={() => handleDeleteProfile && handleDeleteProfile(p.id)}
+                            onClick={() => {
+                              if (window.confirm(`确定要移除学习档案「${p.name}」吗？移除后该设备将不再展示此子档案。`)) {
+                                handleDeleteProfile && handleDeleteProfile(p.id);
+                              }
+                            }}
                             title="删除此档案"
                             style={{ background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '0.78rem', padding: '0 2px' }}
                           >
@@ -1778,6 +1794,7 @@ export default function SettingsModal({
 
         {/* Footer */}
         <div
+          className="settings-modal-footer"
           style={{
             padding: '12px 18px',
             borderTop: '1px solid var(--border-color, rgba(255, 255, 255, 0.1))',
@@ -1790,8 +1807,8 @@ export default function SettingsModal({
             flexWrap: 'wrap'
           }}
         >
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary, #94a3b8)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span>AI 智慧私教 v1.8.0</span>
+          <div className="settings-footer-links" style={{ fontSize: '0.75rem', color: 'var(--text-secondary, #94a3b8)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <span>AI 智慧私教 v1.8.1</span>
             <span style={{ opacity: 0.75 }}>· 1-12年级全科全版本</span>
             {onOpenMembership && (
               <button
@@ -1834,12 +1851,13 @@ export default function SettingsModal({
             <button
               type="button"
               onClick={onClose}
+              className="settings-cancel-btn"
               style={{
                 padding: '9px 18px',
                 borderRadius: '10px',
-                border: '1px solid rgba(255, 255, 255, 0.18)',
-                background: 'rgba(255, 255, 255, 0.06)',
-                color: '#cbd5e1',
+                border: '1px solid var(--border-color, rgba(255, 255, 255, 0.22))',
+                background: 'var(--bg-tertiary, rgba(255, 255, 255, 0.08))',
+                color: 'var(--text-primary, #e2e8f0)',
                 fontWeight: 600,
                 fontSize: '0.88rem',
                 cursor: 'pointer',

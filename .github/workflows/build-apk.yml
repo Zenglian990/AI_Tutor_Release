@@ -11,7 +11,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    name: Build AI Tutor Android APK (v1.8.0)
+    name: Build AI Tutor Android APK (v1.8.1)
 
     steps:
       - name: Checkout repository
@@ -113,46 +113,52 @@ jobs:
 
       - name: Prepare APK release artifact
         run: |
-          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.8.0.apk
-          ls -lh ./AI_Tutor_v1.8.0.apk
+          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.8.1.apk
+          ls -lh ./AI_Tutor_v1.8.1.apk
 
       - name: Upload APK as Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AI_Tutor_v1.8.0
-          path: ./AI_Tutor_v1.8.0.apk
+          name: AI_Tutor_v1.8.1
+          path: ./AI_Tutor_v1.8.1.apk
           retention-days: 30
 
-      - name: Create or Update v1.8.0 Latest Release
+      - name: Create or Update v1.8.1 Latest Release
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         with:
-          tag_name: v1.8.0
-          name: "AI 智慧私教 (1-12年级) v1.8.0 - 2026全平台新一代旗舰模型跃迁：Gemini 3.8 Flash · Gemini 4 Hydrogen · DeepSeek V4.1多模态 · Qwen3-VL"
+          tag_name: v1.8.1
+          name: "AI 智慧私教 (1-12年级) v1.8.1 - 全栈系统性质量根治版：零 403 会话隔离 · 整页秒批与拍照直发 · 四级防超纲模考 · 浅色高对比度与手机精修"
           draft: false
           prerelease: false
           make_latest: true
           body: |
-            ## 🚀 AI 智慧私教（1-12年级全学段）v1.8.0 里程碑正式版
+            ## 🚀 AI 智慧私教（1-12年级全学段）v1.8.1 系统性质量根治正式版
 
-            - 🧠 **Google 云端三级智能模型矩阵全面换代**：
-              - **日常默认主力跃迁至 `Gemini 3.8 Flash`**：告别预览版 `gemini-3-flash-preview`，全量切换至 2026 最新正式版多模态主力引擎，数理几何看图、公式推导与全版本教材融合检索精度全面跃升；
-              - **轻量周边与极速备援升级至 `Gemini 3.5 Flash-Lite`**：整页拍图自动分题、实时麦克风语音转写与流式高可用灾备毫秒级响应；
-              - **VIP / 专属密钥尊享学霸旗舰 `Gemini 4 Hydrogen`**：解锁 Gemini 4 代际四档深度推理能力，专为中考压轴、新高考导数圆锥曲线与物理电磁综合大题打造，内置服务端阶梯防刷护栏。
-            - 🇨🇳 **国内全平台大模型矩阵跨代升级（2026 最新代际）**：
-              - **DeepSeek 开放平台**：重磅上架 **`DeepSeek V4.1-Flash` (`deepseek-flash`)**，首次点亮原生拍照看图多模态解题 + 1M 超长教材上下文；同步上架 **`DeepSeek V4-Pro` (`deepseek-v4-pro`)** 竞赛级推理模型；
-              - **通义千问（硅基流动 & 阿里百炼）**：全面升级至第三代 **`Qwen3-VL-235B-A22B-Instruct`**（235B MoE 视觉旗舰）、**`Qwen3-VL-30B-A3B-Instruct`**（极速视觉）与原厂 **`qwen3-vl-plus` / `qwen3.5-plus`**；
-              - **智谱 BigModel**：升级为新一代免费多模态 **`glm-4.6v-flash`** 与原生多模态 **`glm-5.3-flash`**。
-            - 🛡️ **网关零故障兼容与无感平滑迁移**：
-              - 网关内置 `adaptGeminiPayloadForModel` 自动将历史 `thinkingBudget` 无损映射为 Gemini 3.5+/3.8/4.x 标准 `thinkingLevel` 枚举，杜绝任何 `400 Bad Request`；
-              - 客户端本地旧模型缓存打开即自动无感跃迁至最新一代对应旗舰模型。
+            - 🧠 **大模型网关与思考块全链路根治**：
+              - 9 大业务路由统一改用 `extractLlmText` 剥离 Gemini 3.5+/3.8/4.x 思考块，彻底消除 JSON 解析误取草稿；
+              - 思考型模型自动扩充 `maxOutputTokens` 余量，根治学习周报与短 JSON 腰斩；
+              - 全局自动透传 `x-preferred-model`，15 个二级弹窗 100% 遵循用户在设置里选择的引擎；国产 Key 用户自动启用混合语音/检索通道。
+            - 🔐 **零 403 会话隔离与双锁彻底分家**：
+              - 新增 `sessionReady` 初始化门禁，首屏 0 个 403；后端将公共 `default` 透明映射至独立 `stu_*` 档案并隔离 VIP 查询，彻底杜绝跨设备串档；
+              - 管理员超管令牌与家庭防抄题锁令牌完全解耦，四端防抄题锁默认行为与服务端真值 100% 同步；放通普通家长家访便签 Webhook 推送。
+            - 📝 **四级学段防超纲模考与历史记录闭环**：
+              - 小学低段（1-3 年级）与高段（4-6 年级）专属 100 分制组卷，初二上严禁勾股定理与斜边中线，服务端精准校准总分并清洗试错草稿；
+              - 修复超过 100 条对话历史切换时丢弃近期对话的隐患；知识图谱新增八上「等腰三角形与轴对称」精准节点。
+            - 📸 **整页秒批零白屏 & 拍照一键直发**：
+              - 根治 `HomeworkBatchModal` 必现崩溃及 `SmartPhotoCropperModal` 手动 AI 分题失败；拍照裁剪主按钮默认一键直发讲题（保留「仅附图追问」副入口）；
+              - 全量懒加载组件升级 `lazyWithRetry`，部署发版后旧缓存遇 Chunk 404 自动安全刷新不白屏。
+            - 🎨 **公式宝典完美渲染 · 浅色模式高对比度 · 手机 `390x844` 精修**：
+              - 根治 `\ne` 误切为 `k e 0` 的公式断行缺陷并补齐小学必备公式；
+              - 修复浅色模式下输入框拍照/发送图标、公式名称、考点溯源、模考阅卷及设置弹窗的全部低对比度问题；
+              - 手机端顶栏胶囊单行流畅横滑不折行，保留主题切换与护眼番茄钟快捷入口，设置底栏紧凑不挤压视野。
 
             ---
             ### 📥 安装与使用
-            - **Android 端**：下载下方 **`AI_Tutor_v1.8.0.apk`**（`versionCode 35`，正式密钥签名）覆盖安装即可；
-            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.8.0.ipa`；
+            - **Android 端**：下载下方 **`AI_Tutor_v1.8.1.apk`**（`versionCode 36`，正式密钥签名）覆盖安装即可；
+            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.8.1.ipa`；
             - **Web / PC 端**：直达 [https://ai-tutor-79709693345.asia-east1.run.app](https://ai-tutor-79709693345.asia-east1.run.app)。
           files: |
-            ./AI_Tutor_v1.8.0.apk
+            ./AI_Tutor_v1.8.1.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -405,11 +405,11 @@ function A4PrintModalInner({
   };
 
   const handleSwitchToAnswers = () => {
-    let isAntiCheatLocked = true;
+    let isAntiCheatLocked = false;
     try {
-      isAntiCheatLocked = localStorage.getItem('parent_anti_cheat_locked') !== 'false';
+      isAntiCheatLocked = localStorage.getItem('parent_anti_cheat_locked') === 'true';
     } catch {
-      isAntiCheatLocked = true;
+      isAntiCheatLocked = false;
     }
     if (isAntiCheatLocked && printMode === 'blank_student') {
       setShowGate(true);

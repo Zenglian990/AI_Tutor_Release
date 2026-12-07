@@ -6,7 +6,8 @@ const { fetchWithKeyRotation, buildChatURL, isOpenAiVisionModel } = require('../
 const config = require('../config');
 const { encryptField } = require('../utils/crypto');
 const logger = require('../services/logger');
-const { extractAndParseJson } = require('../utils/jsonParser');
+const { extractAndParseJson, extractLlmText } = require('../utils/jsonParser');
+const { getCurriculumBoundaryRule } = require('../prompts/guidelines');
 const { sanitizeAndArbitrateHomeworkResults } = require('../services/homeworkValidator');
 const { createSafeUpload, withUploadGuard, detectImageFormat } = require('../utils/uploadMiddleware');
 const { requireQuotaOrVip, resolveTieredModel } = require('../middleware/quota');
@@ -47,9 +48,11 @@ router.post('/homework/batch-grade', requireQuotaOrVip('homework'), withUploadGu
 
     const base64Image = imageBuffer.toString('base64');
 
+    const boundaryRule = getCurriculumBoundaryRule(grade, subject);
     const prompt = `你是一位顶尖的中小学作业与试卷批阅特级教师。
 请仔细识别并批改图片中包含的【所有作业/试卷题目】（支持手写演算、填空、选择、解答大题）。
 学生姓名：【${student_name}】，学段年级：【${grade}】，学科：【${subject}】。
+${boundaryRule}
 
 【极其重要的核心批改准则】：
 1. 【原卷红笔批阅标记最高优先级】：
@@ -144,10 +147,11 @@ router.post('/homework/batch-grade', requireQuotaOrVip('homework'), withUploadGu
       'x-custom-api-url': getReqHeader('x-custom-api-url')
     };
 
-    // Auto-switch to vision model if requested model lacks vision capability (e.g. DeepSeek-V3, DeepSeek-R1)
-    const isVisionCapable = model && (
-      model.toLowerCase().includes('gemini') || 
-      isOpenAiVisionModel(model)
+    const reqPreferredModel = model || getReqHeader('x-preferred-model');
+    // Auto-switch to vision model if requested model lacks vision capability (e.g. DeepSeek-V3, DeepSeek-V4-Pro)
+    const isVisionCapable = reqPreferredModel && (
+      reqPreferredModel.toLowerCase().includes('gemini') ||
+      isOpenAiVisionModel(reqPreferredModel)
     );
 
     const sfKey = (clientHeaders['x-siliconflow-api-key'] || process.env.SILICONFLOW_API_KEY || '').trim();
@@ -166,7 +170,7 @@ router.post('/homework/batch-grade', requireQuotaOrVip('homework'), withUploadGu
       defaultVisionModel = 'deepseek-flash';
     }
 
-    const rawVisionModel = isVisionCapable ? model : defaultVisionModel;
+    const rawVisionModel = isVisionCapable ? reqPreferredModel : defaultVisionModel;
     const visionModel = resolveTieredModel(req, rawVisionModel, config.CHAT_MODEL || 'gemini-3.8-flash');
 
     const options = {
@@ -196,7 +200,7 @@ router.post('/homework/batch-grade', requireQuotaOrVip('homework'), withUploadGu
     }
 
     const aiData = await aiRes.json();
-    const replyText = aiData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const replyText = extractLlmText(aiData);
 
     // Extract JSON block with resilient multi-tier parser
     let parsedData = extractAndParseJson(replyText);

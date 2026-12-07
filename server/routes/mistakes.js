@@ -6,6 +6,8 @@ const logger = require('../services/logger');
 const { encryptField, decryptField } = require('../utils/crypto');
 const { fetchWithKeyRotation, buildChatURL } = require('../services/embedding');
 const { extractClientAiHeaders } = require('../utils/aiHeaders');
+const { extractLlmText } = require('../utils/jsonParser');
+const { getCurriculumBoundaryRule } = require('../prompts/guidelines');
 const { clampInt } = require('../utils/paramValidator');
 const { resolveAuthorizedProfileId } = require('../middleware/auth');
 const { requireQuotaOrVip } = require('../middleware/quota');
@@ -210,7 +212,7 @@ router.get('/mistakes/review-challenge', requireQuotaOrVip('mistake_review'), as
     }, 2, 90000);
 
     const data = await response.json();
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    const text = extractLlmText(data);
     res.json({ challenge: text, original_mistake_id: row.id });
   } catch (e) {
     logger.error("Review challenge error:", e);
@@ -429,10 +431,12 @@ router.post('/mistakes/generate-variants', requireQuotaOrVip('mistake_variants')
     }
 
     // ---- 1. 若题库无足量精准匹配题，优雅降级至特级名师 LLM 深度合成 ----
+    const boundaryRule = getCurriculumBoundaryRule(grade, subject);
     const prompt = `你是一位专注于 K-12 教学体系的中国特级教师。学生刚刚学习或答错了一道题目：
 【原题内容】：${question}
 ${answer ? `【原题解答/分析】：${answer.slice(0, 1000)}` : ''}
 【学生年级】：${grade}，【学科】：${subject}
+${boundaryRule}
 ${rootCauseDiagnosis && rootCauseDiagnosis.hasCrossGradeGap ? `【知识图谱深层根因洞察】：该题前置基石漏洞可能位于【${rootCauseDiagnosis.rootCauseNode.name}】(${rootCauseDiagnosis.rootCauseNode.grade})，请在思路点拨中融入对底层基石的启发。` : ''}
 
 为了帮助学生彻底掌握该题背后的考点与解题思想，实现“做一题、通一类”，请你根据题眼与认知规律，为学生量身定制 2 道【举一反三·变式题】：
@@ -472,12 +476,17 @@ ${rootCauseDiagnosis && rootCauseDiagnosis.hasCrossGradeGap ? `【知识图谱�
       headers: getClientAiHeaders(req),
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.6 }
+        generationConfig: {
+          temperature: 0.4,
+          maxOutputTokens: 4096,
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingBudget: 0 }
+        }
       })
-    }, 2, 90000);
+    }, 2, 45000);
 
     const data = await response.json();
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    const rawText = extractLlmText(data);
     const parsed = extractAndParseJson(rawText);
 
     if (parsed && Array.isArray(parsed.variants) && parsed.variants.length > 0) {
@@ -571,7 +580,7 @@ router.post('/mistakes/check-variant-answer', requireQuotaOrVip('check_variant')
     }, 2, 20000);
 
     const data = await response.json();
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    const rawText = extractLlmText(data);
     const parsed = extractAndParseJson(rawText);
 
     if (parsed && typeof parsed.is_correct === 'boolean') {

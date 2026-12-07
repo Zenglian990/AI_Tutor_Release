@@ -9,39 +9,58 @@ import WelcomeDashboard from './components/WelcomeDashboard';
 import PrivacyConsentModal, { CURRENT_PRIVACY_VERSION } from './components/PrivacyConsentModal';
 import OnboardingGuide from './components/OnboardingGuide';
 
+// 发版防白屏安全懒加载：遇到新版部署导致旧 Chunk 404 时执行一次性安全刷新，绝不把整页炸白
+function lazyWithRetry(importer) {
+  return lazy(() =>
+    importer().catch((err) => {
+      const msg = String(err?.message || err || '');
+      const isChunkError = /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk/i.test(msg);
+      if (isChunkError && typeof window !== 'undefined' && typeof sessionStorage !== 'undefined') {
+        const reloadedKey = 'ai_tutor_chunk_reload_once';
+        if (!sessionStorage.getItem(reloadedKey)) {
+          sessionStorage.setItem(reloadedKey, String(Date.now()));
+          window.location.reload();
+          return new Promise(() => {});
+        }
+      }
+      throw err;
+    })
+  );
+}
+
 // 按需懒加载 25+ 重型功能模态框，大幅压降首屏 JS 主包体积并消除 45ms 流式渲染冗余重绘
-const LearningMap = lazy(() => import('./components/LearningMap'));
-const ParentalGate = lazy(() => import('./components/ParentalGate'));
-const StatsDashboard = lazy(() => import('./components/StatsDashboard'));
-const MistakeNotebook = lazy(() => import('./components/MistakeNotebook'));
-const AddProfileModal = lazy(() => import('./components/AddProfileModal'));
-const SettingsModal = lazy(() => import('./components/SettingsModal'));
-const WeeklyReportModal = lazy(() => import('./components/WeeklyReportModal'));
-const KnowledgeTest = lazy(() => import('./components/KnowledgeTest'));
-const ScratchpadModal = lazy(() => import('./components/ScratchpadModal'));
-const VoiceDialogueOverlay = lazy(() => import('./components/VoiceDialogueOverlay'));
-const A4PrintModal = lazy(() => import('./components/A4PrintModal'));
-const CampaignRoadmapModal = lazy(() => import('./components/CampaignRoadmapModal'));
-const ParentMemoModal = lazy(() => import('./components/ParentMemoModal'));
-const HomeworkBatchModal = lazy(() => import('./components/HomeworkBatchModal'));
-const GamificationBadgeModal = lazy(() => import('./components/GamificationBadgeModal'));
-const ParentRemoteDashboard = lazy(() => import('./components/ParentRemoteDashboard'));
-const PrimaryVisualManipulatives = lazy(() => import('./components/PrimaryVisualManipulatives'));
-const DynamicGeometrySandbox = lazy(() => import('./components/DynamicGeometrySandbox'));
-const AdminConsoleModal = lazy(() => import('./components/AdminConsoleModal'));
-const SmartPhotoCropperModal = lazy(() => import('./components/SmartPhotoCropperModal'));
-const FormulaHandbookModal = lazy(() => import('./components/FormulaHandbookModal'));
-const DailyMentalMathModal = lazy(() => import('./components/DailyMentalMathModal'));
-const StepByStepMathScratchpad = lazy(() => import('./components/StepByStepMathScratchpad'));
-const PhysicsSimulatorsModal = lazy(() => import('./components/PhysicsSimulatorsModal'));
-const EssayUpgraderModal = lazy(() => import('./components/EssayUpgraderModal'));
-const ChemistryLabModal = lazy(() => import('./components/ChemistryLabModal'));
-const EnglishRolePlayModal = lazy(() => import('./components/EnglishRolePlayModal'));
-const DailyAchievementCardModal = lazy(() => import('./components/DailyAchievementCardModal'));
-const EyeCareTimerModal = lazy(() => import('./components/EyeCareTimerModal'));
-const PrerequisiteTraceModal = lazy(() => import('./components/PrerequisiteTraceModal'));
-const StreakModal = lazy(() => import('./components/StreakModal'));
-const MembershipModal = lazy(() => import('./components/MembershipModal'));
+const LearningMap = lazyWithRetry(() => import('./components/LearningMap'));
+const ParentalGate = lazyWithRetry(() => import('./components/ParentalGate'));
+const StatsDashboard = lazyWithRetry(() => import('./components/StatsDashboard'));
+const MistakeNotebook = lazyWithRetry(() => import('./components/MistakeNotebook'));
+const AddProfileModal = lazyWithRetry(() => import('./components/AddProfileModal'));
+const SettingsModal = lazyWithRetry(() => import('./components/SettingsModal'));
+const WeeklyReportModal = lazyWithRetry(() => import('./components/WeeklyReportModal'));
+const KnowledgeTest = lazyWithRetry(() => import('./components/KnowledgeTest'));
+const ScratchpadModal = lazyWithRetry(() => import('./components/ScratchpadModal'));
+const VoiceDialogueOverlay = lazyWithRetry(() => import('./components/VoiceDialogueOverlay'));
+const A4PrintModal = lazyWithRetry(() => import('./components/A4PrintModal'));
+const CampaignRoadmapModal = lazyWithRetry(() => import('./components/CampaignRoadmapModal'));
+const ParentMemoModal = lazyWithRetry(() => import('./components/ParentMemoModal'));
+const HomeworkBatchModal = lazyWithRetry(() => import('./components/HomeworkBatchModal'));
+const GamificationBadgeModal = lazyWithRetry(() => import('./components/GamificationBadgeModal'));
+const ParentRemoteDashboard = lazyWithRetry(() => import('./components/ParentRemoteDashboard'));
+const PrimaryVisualManipulatives = lazyWithRetry(() => import('./components/PrimaryVisualManipulatives'));
+const DynamicGeometrySandbox = lazyWithRetry(() => import('./components/DynamicGeometrySandbox'));
+const AdminConsoleModal = lazyWithRetry(() => import('./components/AdminConsoleModal'));
+const SmartPhotoCropperModal = lazyWithRetry(() => import('./components/SmartPhotoCropperModal'));
+const FormulaHandbookModal = lazyWithRetry(() => import('./components/FormulaHandbookModal'));
+const DailyMentalMathModal = lazyWithRetry(() => import('./components/DailyMentalMathModal'));
+const StepByStepMathScratchpad = lazyWithRetry(() => import('./components/StepByStepMathScratchpad'));
+const PhysicsSimulatorsModal = lazyWithRetry(() => import('./components/PhysicsSimulatorsModal'));
+const EssayUpgraderModal = lazyWithRetry(() => import('./components/EssayUpgraderModal'));
+const ChemistryLabModal = lazyWithRetry(() => import('./components/ChemistryLabModal'));
+const EnglishRolePlayModal = lazyWithRetry(() => import('./components/EnglishRolePlayModal'));
+const DailyAchievementCardModal = lazyWithRetry(() => import('./components/DailyAchievementCardModal'));
+const EyeCareTimerModal = lazyWithRetry(() => import('./components/EyeCareTimerModal'));
+const PrerequisiteTraceModal = lazyWithRetry(() => import('./components/PrerequisiteTraceModal'));
+const StreakModal = lazyWithRetry(() => import('./components/StreakModal'));
+const MembershipModal = lazyWithRetry(() => import('./components/MembershipModal'));
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
@@ -60,7 +79,7 @@ let hasInitializedTTS = false;
 function AppInner() {
   const store = useAppStore();
   const {
-    backendUrl, setBackendUrl, apiToken, setApiToken,
+    backendUrl, setBackendUrl, apiToken, setApiToken, sessionReady,
     profiles, currentProfileId, currentProfile,
     selectedSubject, setSelectedSubject, socraticLevel, setSocraticLevel,
     autoRead, setAutoRead, isLightMode, setIsLightMode,
@@ -179,9 +198,23 @@ function AppInner() {
     showToast('📖 已将公式填入输入框', 'info');
   }, [showToast]);
 
-  const handleAwardExp = useCallback((expAmount, reason) => {
-    showToast(`⚡ ${reason || '口算天天练'} 结算获得 +${expAmount} EXP！`, 'success');
-  }, [showToast]);
+  const handleAwardExp = useCallback(async (expAmount, reason) => {
+    const safeExp = Math.min(50, Math.max(1, Number(expAmount) || 15));
+    showToast(`⚡ ${reason || '口算天天练'} 结算获得 +${safeExp} EXP！`, 'success');
+    try {
+      await authFetch('/api/gamification/heartbeat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          profile_id: currentProfileId || 'default',
+          event_type: 'mental_math',
+          xp_gain: safeExp
+        })
+      });
+    } catch (e) {
+      console.warn('[Gamification] Failed to sync mental math EXP:', e?.message || e);
+    }
+  }, [currentProfileId, showToast]);
 
   const handleSelectMistakeReason = useCallback(async (mistakeId, reasonTag) => {
     try {
@@ -283,8 +316,12 @@ function AppInner() {
   }, [currentProfileId, currentProfile, selectedSubject, store?.settings?.parentName]);
 
   const handleSocraticModeChange = useCallback((level) => {
-    const isAntiCheatLocked = localStorage.getItem('parent_anti_cheat_locked') !== 'false';
-    if (level === 'direct' && isAntiCheatLocked) {
+    const isAntiCheatLocked = localStorage.getItem('parent_anti_cheat_locked') === 'true';
+    const isFamilyUnlocked = Boolean(
+      sessionStorage.getItem('admin_session_token') ||
+      sessionStorage.getItem('family_session_token')
+    );
+    if (level === 'direct' && isAntiCheatLocked && !isFamilyUnlocked) {
       setGateScope('family');
       setGateAction(() => () => setSocraticLevel('direct'));
       setGateReason('切换至【直接解答】模式（家庭家长防抄题监督锁已生效）');
@@ -459,8 +496,35 @@ function AppInner() {
     } catch (e) { console.error('Failed to sync messages:', e); }
   }, [currentProfileId, currentProfile?.grade, selectedSubject]);
 
+  // 切换档案/年级/科目时，清理残留的章节导航、待发预览题图和错因标签浮层，防止跨科串图/串章
+  useEffect(() => {
+    setActiveChapterData(null);
+    setMistakeTagPrompt(null);
+    setImageFile(null);
+    setPreviewImage(prev => {
+      if (prev && typeof prev === 'string' && prev.startsWith('blob:')) {
+        try { URL.revokeObjectURL(prev); } catch {}
+      }
+      return null;
+    });
+  }, [currentProfileId, currentProfile?.grade, selectedSubject]);
+
+  // Sync server-side anti-cheat lock status once session is ready so all 4 UI entries stay consistent
+  useEffect(() => {
+    if (!sessionReady) return;
+    authFetch('/api/admin/anti-cheat')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (typeof data?.locked === 'boolean') {
+          localStorage.setItem('parent_anti_cheat_locked', data.locked ? 'true' : 'false');
+        }
+      })
+      .catch(() => {});
+  }, [sessionReady]);
+
   // Load messages on profile/subject change with strict AbortController race-condition prevention
   useEffect(() => {
+    if (!sessionReady) return;
     let isCancelled = false;
     const controller = new AbortController();
     const activeProfileId = currentProfileId;
@@ -479,7 +543,19 @@ function AppInner() {
         if (res.ok) {
           const data = await res.json();
           if (!isCancelled) {
-            setMessages(data.history || []);
+            const loaded = Array.isArray(data.history) ? data.history : [];
+            // 为历史 AI 消息回填前序 user 题干，确保刷新页面后标记错题依然带有完整原题
+            const enriched = loaded.map((m, i) => {
+              if (m?.role === 'ai' && !m.originalQuestion && i > 0) {
+                for (let j = i - 1; j >= 0; j--) {
+                  if (loaded[j]?.role === 'user' && loaded[j]?.text) {
+                    return { ...m, originalQuestion: loaded[j].text };
+                  }
+                }
+              }
+              return m;
+            });
+            setMessages(enriched);
             return;
           }
         }
@@ -499,7 +575,7 @@ function AppInner() {
         syncMessages(messagesRef.current, activeGrade, activeSubject);
       }
     };
-  }, [currentProfileId, currentProfile?.grade, selectedSubject, syncMessages]);
+  }, [currentProfileId, currentProfile?.grade, selectedSubject, syncMessages, sessionReady]);
 
   // Profile change handler (catches ADD_NEW)
   const onProfileChange = useCallback((profileId) => {
@@ -507,9 +583,9 @@ function AppInner() {
     if (result === 'ADD_NEW') setShowAddProfile(true);
   }, [handleProfileChange]);
 
-  // Admin console gate handler (管理员控制台安全锁 — 严格校验服务端签发的 admin session_token，绝不与家庭锁/旧缓存混用)
+  // Admin console gate handler (管理员控制台安全锁 — 严格校验服务端签发的 admin_session_token，绝不与家庭锁/旧缓存混用)
   const handleOpenAdminConsole = useCallback(() => {
-    const adminSessionToken = sessionStorage.getItem('parent_session_token');
+    const adminSessionToken = sessionStorage.getItem('admin_session_token');
     if (adminSessionToken) {
       setShowAdminConsole(true);
     } else {
@@ -808,7 +884,13 @@ function AppInner() {
 
     } catch (err) {
       console.error('Mic recording error:', err);
-      showToast('无法启动麦克风录音，请在手机系统设置中授予【麦克风】权限 🎙️', 'error');
+      const isNative = typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform();
+      showToast(
+        isNative
+          ? '无法启动麦克风录音，请在手机系统设置中授予【麦克风】权限 🎙️'
+          : '无法启动麦克风录音，请在浏览器地址栏左侧允许【麦克风】权限，或直接打字提问 🎙️',
+        'error'
+      );
       setIsListening(false);
       isListeningRef.current = false;
       setVoiceDialogueOpen(false);
@@ -1283,19 +1365,28 @@ function AppInner() {
     if (fileInputRef.current) fileInputRef.current.value = '';
   }, []);
 
-  const handleCropperConfirm = useCallback((croppedFile, croppedDataUrl) => {
+  const handleCropperConfirm = useCallback((croppedFile, croppedDataUrl, options = { sendNow: true }) => {
     setShowCropper(false);
     setPhotoToCrop(null);
-    if (previewImage) URL.revokeObjectURL(previewImage);
-    setImageFile(croppedFile);
-    setPreviewImage(croppedDataUrl);
-
-    // 如果从首页“拍照讲题”入口触发，拍照裁剪后立即发起智能讲题，避免用户困惑“拍完照怎么没反应”
-    if (isDirectPhotoSolveRef.current) {
-      isDirectPhotoSolveRef.current = false;
-      handleSubmit(null, '老师，请帮我详细讲讲这道题。先点破核心题眼套路，给出草稿纸第一步动笔支架！', croppedFile);
+    if (previewImage && typeof previewImage === 'string' && previewImage.startsWith('blob:')) {
+      URL.revokeObjectURL(previewImage);
     }
-  }, [previewImage, handleSubmit]);
+    const shouldSendNow = options?.sendNow !== false || isDirectPhotoSolveRef.current;
+    isDirectPhotoSolveRef.current = false;
+
+    if (shouldSendNow) {
+      setImageFile(null);
+      setPreviewImage(null);
+      const customText = (input && input.trim())
+        ? input.trim()
+        : '老师，请帮我详细讲讲这道题。先点破核心题眼套路，给出草稿纸第一步动笔支架！';
+      handleSubmit(null, customText, croppedFile);
+    } else {
+      setImageFile(croppedFile);
+      setPreviewImage(croppedDataUrl);
+      showToast('📎 题目图片已附在输入框，可补充您的追问后点击发送', 'info');
+    }
+  }, [previewImage, input, handleSubmit, showToast]);
 
   const clearImage = useCallback(() => {
     if (previewImage) URL.revokeObjectURL(previewImage);
@@ -1320,25 +1411,38 @@ function AppInner() {
     try {
       const msgs = messagesRef.current;
       const idx = msgs.findIndex(m => m.id === msg.id);
-      let userQuery = '';
+      let userQuery = msg.originalQuestion || '';
+      let userImageUrl = '';
       if (idx !== -1) {
         for (let i = idx - 1; i >= 0; i--) {
           if (msgs[i].role === 'user') {
-            userQuery = msgs[i].text;
+            if (!userQuery) userQuery = msgs[i].text || '';
+            if (typeof msgs[i].image === 'string' && msgs[i].image.startsWith('data:image/') && msgs[i].image.length < 400000) {
+              userImageUrl = msgs[i].image;
+            }
             break;
           }
+        }
+      }
+      // 拍题场景若用户仅发了通用话术，则优先从 AI 回复的【原题精确还原】模块提取真实题干
+      const isGenericPhotoPrompt = !userQuery || /^(?:老师，?请帮我(?:详细)?讲讲这道题|请解答这道题|看看这道题|帮我看看这张图|\[题目图片\])/.test(userQuery.trim());
+      if (isGenericPhotoPrompt && typeof msg.text === 'string') {
+        const extractedMatch = msg.text.match(/(?:【[^】]*原题[^】]*】|原题(?:精确)?还原[：:]?)\s*\n+([\s\S]{6,420}?)(?:\n+#{2,3}\s|\n+【|\n+---|$)/);
+        if (extractedMatch && extractedMatch[1]?.trim()) {
+          userQuery = extractedMatch[1].replace(/\s+/g, ' ').trim();
         }
       }
       const res = await authFetch('/api/mistakes/mark', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          query: userQuery || '无明确问题',
+          query: userQuery || '拍题收录（详见下方名师解析）',
           answer: msg.text,
           grade: gradeRef.current,
           subject: subjectRef.current,
           profile_id: currentProfileId,
-          reason: customReason || '用户自主标记'
+          reason: customReason || '用户自主标记',
+          image_url: userImageUrl || undefined
         })
       });
       if (res.ok) {
@@ -1635,11 +1739,11 @@ function AppInner() {
       <AddProfileModal isOpen={showAddProfile} onClose={() => setShowAddProfile(false)} onConfirm={handleAddProfile} />
       {showClearConfirm && (
         <div className="modal-overlay" onClick={() => setShowClearConfirm(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '400px', width: '90%', textAlign: 'center', padding: '24px', borderRadius: '20px', background: 'var(--bg-secondary, #1e293b)', border: '1px solid rgba(255, 255, 255, 0.1)', color: 'white' }}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '400px', width: '90%', textAlign: 'center', padding: '24px', borderRadius: '20px', background: 'var(--bg-secondary, #1e293b)', border: '1px solid var(--border-color, rgba(255, 255, 255, 0.12))', color: 'var(--text-primary, #f8fafc)' }}>
             <div style={{ fontSize: '48px', marginBottom: '16px' }}>🧹</div>
-            <h2 style={{ marginBottom: '12px' }}>清空对话历史</h2>
+            <h2 style={{ marginBottom: '12px', color: 'var(--text-primary, #f8fafc)' }}>清空对话历史</h2>
             <p style={{ color: 'var(--text-secondary)', marginBottom: '24px' }}>
-              确定要清空当前的对话记录吗？此操作无法撤销。
+              确定要清空当前【{selectedSubject || '全部学科'}】的对话记录吗？此操作无法撤销。
             </p>
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
               <button 
@@ -2064,57 +2168,31 @@ function AppInner() {
             </button>
           </div>
           <div style={{ display: 'flex', gap: '6px', width: '100%', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={() => handleSelectMistakeReason(mistakeTagPrompt.id, '粗心看错/算错')}
-              style={{
-                flex: 1,
-                padding: '6px 8px',
-                borderRadius: '8px',
-                background: 'rgba(239, 68, 68, 0.15)',
-                border: '1px solid rgba(239, 68, 68, 0.35)',
-                color: '#fca5a5',
-                fontSize: '0.78rem',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
-              🤦‍♂️ 粗心看错
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectMistakeReason(mistakeTagPrompt.id, '公式概念生疏')}
-              style={{
-                flex: 1,
-                padding: '6px 8px',
-                borderRadius: '8px',
-                background: 'rgba(245, 158, 11, 0.15)',
-                border: '1px solid rgba(245, 158, 11, 0.35)',
-                color: '#fcd34d',
-                fontSize: '0.78rem',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
-              📐 公式生疏
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectMistakeReason(mistakeTagPrompt.id, '完全毫无思路')}
-              style={{
-                flex: 1,
-                padding: '6px 8px',
-                borderRadius: '8px',
-                background: 'rgba(139, 92, 246, 0.15)',
-                border: '1px solid rgba(139, 92, 246, 0.35)',
-                color: '#c4b5fd',
-                fontSize: '0.78rem',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
-              🤯 完全无思路
-            </button>
+            {[
+              { tag: '计算粗心', icon: '🟡', bg: 'rgba(245, 158, 11, 0.16)', border: 'rgba(245, 158, 11, 0.4)', color: '#fcd34d' },
+              { tag: '审题不清', icon: '🔵', bg: 'rgba(59, 130, 246, 0.16)', border: 'rgba(59, 130, 246, 0.4)', color: '#93c5fd' },
+              { tag: '公式遗忘', icon: '🟣', bg: 'rgba(139, 92, 246, 0.16)', border: 'rgba(139, 92, 246, 0.4)', color: '#c4b5fd' },
+              { tag: '概念盲区', icon: '🔴', bg: 'rgba(239, 68, 68, 0.16)', border: 'rgba(239, 68, 68, 0.4)', color: '#fca5a5' }
+            ].map((item) => (
+              <button
+                key={item.tag}
+                type="button"
+                onClick={() => handleSelectMistakeReason(mistakeTagPrompt.id, item.tag)}
+                style={{
+                  flex: '1 1 44%',
+                  padding: '6px 8px',
+                  borderRadius: '8px',
+                  background: item.bg,
+                  border: `1px solid ${item.border}`,
+                  color: item.color,
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                {item.icon} {item.tag}
+              </button>
+            ))}
           </div>
         </div>
       )}

@@ -162,6 +162,19 @@ function adaptGeminiPayloadForModel(bodyInput, modelName) {
         nextTc.includeThoughts = tc.includeThoughts;
       }
       parsed.generationConfig.thinkingConfig = nextTc;
+
+      // 防思考预算挤占 maxOutputTokens 导致短 JSON / 学习周报半途截断：
+      // Gemini 3.5+/3.8/4.x 的 maxOutputTokens 包含内部 thought tokens，开启 LOW/MEDIUM/HIGH 时必须自动补足思考余量
+      const curMax = Number(parsed.generationConfig.maxOutputTokens);
+      if (Number.isFinite(curMax) && curMax > 16) {
+        if (level === 'LOW' && curMax < 2560) {
+          parsed.generationConfig.maxOutputTokens = curMax <= 160 ? Math.max(curMax, 512) : Math.max(curMax + 1536, 2560);
+        } else if (level === 'MEDIUM' && curMax < 4096) {
+          parsed.generationConfig.maxOutputTokens = Math.max(curMax + 2048, 4096);
+        } else if (level === 'HIGH' && curMax < 8192) {
+          parsed.generationConfig.maxOutputTokens = Math.max(curMax + 3072, 8192);
+        }
+      }
     } else {
       delete parsed.generationConfig.thinkingConfig;
     }
@@ -545,6 +558,29 @@ async function fetchDeepSeek(urlType, originalOptions, modelName = null, timeout
     throw err;
   }
 
+  // DeepSeek 新老代际及第三方中转站双向兼容：若 deepseek-flash / deepseek-v4-pro 遇 400/404 自动平滑回退 deepseek-chat / deepseek-reasoner
+  if (
+    !response.ok &&
+    (response.status === 400 || response.status === 404) &&
+    providerName === 'DeepSeek' &&
+    /^deepseek-(?:flash|v4)/i.test(selectedModel)
+  ) {
+    const firstErrText = await response.text().catch(() => '');
+    const fallbackDsModel = /pro|reasoner/i.test(selectedModel) ? 'deepseek-reasoner' : 'deepseek-chat';
+    logger.warn(`[Gateway] DeepSeek model '${selectedModel}' returned ${response.status} (${firstErrText.slice(0, 120)}), retrying with '${fallbackDsModel}'...`);
+    const retryPayload = convertGeminiToDeepSeekPayload(geminiPayload, isStream, fallbackDsModel);
+    try {
+      const retryRes = await undici.fetch(url, {
+        ...fetchOptions,
+        body: JSON.stringify(retryPayload)
+      });
+      response = retryRes;
+    } catch (retryErr) {
+      if (pinnedDispatcher) pinnedDispatcher.close?.().catch(() => {});
+      throw retryErr;
+    }
+  }
+
   if (!response.ok) {
     const errorBody = await response.text();
     if (pinnedDispatcher) {
@@ -627,7 +663,18 @@ async function fetchDeepSeek(urlType, originalOptions, modelName = null, timeout
  *   2) 绝不将客户端 Key 写入全局 invalidKeys / keyCooldown / keyLastUsed
  */
 async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs = 30000, modelName = null, skipDeepSeek = false) {
-  let rawModel = modelName && modelName !== 'default' ? modelName : CHAT_MODEL;
+  const getClientHeader = (name) => {
+    const lower = name.toLowerCase();
+    for (const [k, v] of Object.entries(options?.headers || {})) {
+      if (k.toLowerCase() === lower && v) return String(v).trim();
+    }
+    return '';
+  };
+
+  const preferredHeaderModel = getClientHeader('x-preferred-model');
+  let rawModel = (modelName && modelName !== 'default')
+    ? modelName
+    : (preferredHeaderModel && preferredHeaderModel !== 'default' ? preferredHeaderModel : CHAT_MODEL);
   if (!/^[a-zA-Z0-9./_-]+$/.test(rawModel)) {
     logger.warn(`Invalid model name format provided: ${rawModel}, falling back to default`);
     rawModel = CHAT_MODEL;
@@ -635,6 +682,15 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
   const primaryGeminiModel = CHAT_MODEL || 'gemini-3.8-flash';
   const liteGeminiModel = process.env.CHAT_LITE_MODEL || CHAT_LITE_MODEL || 'gemini-3.5-flash-lite';
   const premiumGeminiModel = process.env.PREMIUM_GEMINI_MODEL || PREMIUM_GEMINI_MODEL || 'gemini-4-hydrogen';
+
+  // 若通过 x-preferred-model 全局透传了 gemini-4-*，同样执行服务端 VIP/Admin/BYOK 账单防刷护栏
+  if (/^gemini-4(?:-|\b|\.)/i.test(rawModel) && !modelName) {
+    const quotaEnforced = process.env.ENFORCE_QUOTA === 'true' || ((process.env.NODE_ENV || 'development') === 'production' && process.env.ENFORCE_QUOTA !== 'false');
+    const allowPremium = getClientHeader('x-internal-allow-premium') === '1' || Boolean(getClientHeader('x-gemini-api-key'));
+    if (quotaEnforced && !allowPremium) {
+      rawModel = primaryGeminiModel;
+    }
+  }
 
   if (
     rawModel === 'gemini' ||
@@ -657,14 +713,6 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
     rawModel = 'deepseek-chat';
   }
   let currentModel = rawModel;
-
-  const getClientHeader = (name) => {
-    const lower = name.toLowerCase();
-    for (const [k, v] of Object.entries(options?.headers || {})) {
-      if (k.toLowerCase() === lower && v) return String(v).trim();
-    }
-    return '';
-  };
 
   const clientGeminiKey = getClientHeader('x-gemini-api-key');
   const clientSfKey = getClientHeader('x-siliconflow-api-key');
@@ -731,14 +779,23 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
     else if (clientSfKey) currentModel = 'Qwen/Qwen3.5-35B-A3B';
     else if (clientDsKey) currentModel = 'qwen3.5-plus';
     else if (clientZpKey) currentModel = 'glm-5.3-flash';
+    else if (clientOpenaiKey) currentModel = process.env.OPENAI_CHAT_MODEL || 'gpt-4o-mini';
   }
 
   const fallbackModel = process.env.DEEPSEEK_CHAT_MODEL || DEEPSEEK_CHAT_MODEL || 'deepseek-flash';
   const fallbackCanSeeImage = isOpenAiVisionModel(fallbackModel);
   const effectiveSkipDeepSeek = skipDeepSeek || (hasImage && !fallbackCanSeeImage && !clientSfKey && !clientDsKey && !clientZpKey && !clientDeepseekKey);
 
+  let url = buildURL(currentModel);
+  const urlType = url.includes('streamGenerateContent') ? 'stream' : (url.includes('embedContent') ? 'embed' : 'chat');
+
+  // 国产文本 Key 无法服务于 768 维 Gemini Embedding 或 Gemini 音频转录（skipDeepSeek=true）：
+  // 此时若客户端未提供个人 Gemini Key，允许在配额门禁保护下使用服务端托管 Gemini 密钥池，避免误报 429 与 Embedding 耗尽假告警
+  const allowServerGeminiForUnsupportedDomesticCap =
+    (urlType === 'embed' || skipDeepSeek) && hasClientDomesticKey && !hasClientGeminiKey && !Boolean(clientCustomUrl);
+
   // 客户端隔离模式下，Gemini 可用密钥仅限请求自带的 clientGeminiKey（绝不回退服务端 API_KEYS）
-  const validKeys = isIsolatedClient
+  const validKeys = (isIsolatedClient && !allowServerGeminiForUnsupportedDomesticCap)
     ? (clientGeminiKey ? [clientGeminiKey] : [])
     : API_KEYS.filter(k => !invalidKeys.has(k));
 
@@ -756,10 +813,8 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
                              currentModel.toLowerCase().includes('step-') ||
                              currentModel.startsWith('Qwen/') ||
                              currentModel.startsWith('Pro/') ||
+                             currentModel.startsWith('gpt-') ||
                              (hasNonDefaultCustomUrl && !hasClientGeminiKey);
-
-  let url = buildURL(currentModel);
-  const urlType = url.includes('streamGenerateContent') ? 'stream' : (url.includes('embedContent') ? 'embed' : 'chat');
 
   if ((isOpenAiCompatible || (hasClientDomesticKey && !hasClientGeminiKey && !effectiveSkipDeepSeek)) && (urlType === 'chat' || urlType === 'stream')) {
     try {
@@ -882,7 +937,7 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
     const attemptTimeoutMs = urlType === 'stream'
       ? Math.min(timeoutMs, 14000)
       : urlType === 'chat'
-        ? Math.min(timeoutMs, 22000)
+        ? (timeoutMs >= 45000 ? Math.min(timeoutMs, 50000) : Math.min(timeoutMs, 22000))
         : timeoutMs;
     const timeoutId = setTimeout(() => {
       try { controller.abort(); } catch (err) { logger.warn('Failed to abort controller on timeout:', err); }
@@ -909,7 +964,20 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
 
     const cleanOutboundHeaders = {};
     for (const [k, v] of Object.entries(options?.headers || {})) {
-      if (k.toLowerCase() === 'x-internal-profile-id') continue;
+      const kl = k.toLowerCase();
+      // 严禁将内部标记头或用户的国产第三方 API Key 泄露给 Google 上游服务器
+      if (
+        kl.startsWith('x-internal-') ||
+        kl === 'x-preferred-model' ||
+        kl === 'x-deepseek-api-key' ||
+        kl === 'x-deepseek-api-url' ||
+        kl === 'x-siliconflow-api-key' ||
+        kl === 'x-dashscope-api-key' ||
+        kl === 'x-zhipu-api-key' ||
+        kl === 'x-openai-api-key' ||
+        kl === 'x-custom-api-url' ||
+        kl === 'x-gemini-api-key'
+      ) continue;
       cleanOutboundHeaders[k] = v;
     }
     const usageProfileId = options?.profileId || getClientHeader('x-internal-profile-id') || 'default';

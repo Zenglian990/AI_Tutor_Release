@@ -113,15 +113,16 @@ export default function StepByStepMathScratchpad({
 
   return (
     <div style={{
-      position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
+      position: 'fixed', top: 0, left: 0, width: '100vw', height: '100dvh',
       background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(8px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '10px', boxSizing: 'border-box'
+      display: 'flex', justifyContent: 'center', alignItems: 'flex-start', zIndex: 1200,
+      padding: 'max(16px, env(safe-area-inset-top)) 10px max(16px, env(safe-area-inset-bottom))',
+      boxSizing: 'border-box', overflowY: 'auto'
     }}>
       <div style={{
         background: '#ffffff', borderRadius: '20px', width: '100%', maxWidth: 'min(740px, calc(100vw - 20px))',
-        maxHeight: '92vh', overflowY: 'auto', overflowX: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.35)',
-        display: 'flex', flexDirection: 'column', boxSizing: 'border-box'
+        maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto', overflowX: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.35)',
+        display: 'flex', flexDirection: 'column', boxSizing: 'border-box', margin: 'auto 0'
       }}>
         {/* Header */}
         <div style={{

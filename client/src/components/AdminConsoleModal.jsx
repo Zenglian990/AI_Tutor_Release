@@ -27,7 +27,9 @@ function getAdminAuthHeaders(customToken) {
   if (tokenToUse && String(tokenToUse).trim()) {
     headers['Authorization'] = `Bearer ${String(tokenToUse).trim()}`;
   }
-  const parentSessionToken = sessionStorage.getItem('parent_session_token');
+  const parentSessionToken =
+    sessionStorage.getItem('admin_session_token') ||
+    sessionStorage.getItem('parent_session_token');
   if (parentSessionToken) {
     headers['x-parent-session-token'] = parentSessionToken;
   }
@@ -548,7 +550,19 @@ export default function AdminConsoleModal({
   // -------------------------------------------------------------
   // Tab 4: 安全防作弊与密码管理
   // -------------------------------------------------------------
-  const [antiCheatLocked, setAntiCheatLocked] = useState(() => localStorage.getItem('parent_anti_cheat_locked') !== 'false');
+  const [antiCheatLocked, setAntiCheatLocked] = useState(() => localStorage.getItem('parent_anti_cheat_locked') === 'true');
+  useEffect(() => {
+    if (!isOpen) return;
+    authFetch('/api/admin/anti-cheat')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (typeof data?.locked === 'boolean') {
+          setAntiCheatLocked(data.locked);
+          localStorage.setItem('parent_anti_cheat_locked', data.locked ? 'true' : 'false');
+        }
+      })
+      .catch(() => {});
+  }, [isOpen]);
   const [antiCheatMsg, setAntiCheatMsg] = useState('');
   const [showPinSetupGate, setShowPinSetupGate] = useState(false);
   const [pinChangeMsg, setPinChangeMsg] = useState('');

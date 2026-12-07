@@ -8,7 +8,7 @@ const logger = require('../services/logger');
 const { fetchWithKeyRotation, buildChatURL } = require('../services/embedding');
 const { extractClientAiHeaders } = require('../utils/aiHeaders');
 const { extractAndParseJson, extractLlmText } = require('../utils/jsonParser');
-const { formatGradeName } = require('../prompts/guidelines');
+const { formatGradeName, getCurriculumBoundaryRule } = require('../prompts/guidelines');
 
 // GET /api/chapters
 router.get('/chapters', async (req, res) => {
@@ -94,8 +94,10 @@ router.post('/chapters/quiz', async (req, res) => {
       ? '小学阶段（严禁出现初中/高中超纲概念，语言童趣直观）'
       : (gradeNum >= 10 ? '高中阶段（贴合新高考/必修选修核心考点与逻辑深度）' : '初中阶段（贴合人教版初中课标与中考要求）');
 
+    const boundaryRule = getCurriculumBoundaryRule(grade, subject);
     const prompt = `请为【${gradeLabel} · ${subject}】章节《${chapter_title}》出 3 道高质量、紧扣教材的 4 选 1 单选题用于单元通关测评。
 学段要求：${stageDesc}。
+${boundaryRule}
 严禁输出跨学段或与章节无关的题目！每题必须含 4 个清晰选项（不带 A./B. 前缀），correctIdx 为 0~3 整数，hint 为审题提示，explanation 为简明解析。
 严格返回纯 JSON 数组（禁止 Markdown 代码块）：
 [

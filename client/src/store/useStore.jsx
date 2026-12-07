@@ -177,20 +177,26 @@ async function authFetch(path, options = {}) {
       headers['x-student-session-token'] = studentSessionToken;
     }
 
-    const isAdminOrParentRoute =
+    const isSuperAdminRoute =
       relativePath.startsWith('/api/admin') ||
-      relativePath.startsWith('/api/config') ||
       relativePath.startsWith('/api/membership/admin') ||
-      relativePath.startsWith('/api/system') ||
-      relativePath.startsWith('/api/parent') ||
       relativePath.startsWith('/api/export') ||
       relativePath.startsWith('/api/import') ||
+      relativePath.startsWith('/api/system');
+
+    const isFamilyOrParentRoute =
+      relativePath.startsWith('/api/parent') ||
+      relativePath.startsWith('/api/family') ||
+      relativePath.startsWith('/api/config') ||
       relativePath.startsWith('/api/printer');
 
-    if (isAdminOrParentRoute) {
-      const parentSessionToken = sessionStorage.getItem('parent_session_token');
-      if (parentSessionToken) {
-        headers['x-parent-session-token'] = parentSessionToken;
+    if (isSuperAdminRoute) {
+      // 双锁严格分家：超管路由只读取 admin_session_token（向后兼容旧缓存 parent_session_token），绝不拿家庭 PIN 令牌去撞超管接口
+      const adminSessionToken =
+        sessionStorage.getItem('admin_session_token') ||
+        sessionStorage.getItem('parent_session_token');
+      if (adminSessionToken) {
+        headers['x-parent-session-token'] = adminSessionToken;
       }
 
       let parentPinHash = sessionStorage.getItem('parent_gate_verified_pin_hash');
@@ -201,6 +207,14 @@ async function authFetch(path, options = {}) {
       // Security hardening: Never inject weak default 888888 hash as a fallback header
       if (parentPinHash && parentPinHash !== '92925488b28ab12584ac8fcaa8a27a0f497b2c62940c8f4fbc8ef19ebc87c43e') {
         headers['x-parent-pin-hash'] = parentPinHash;
+      }
+    } else if (isFamilyOrParentRoute) {
+      const familyOrAdminToken =
+        sessionStorage.getItem('admin_session_token') ||
+        sessionStorage.getItem('family_session_token') ||
+        sessionStorage.getItem('parent_session_token');
+      if (familyOrAdminToken) {
+        headers['x-parent-session-token'] = familyOrAdminToken;
       }
     }
 
@@ -259,6 +273,12 @@ async function authFetch(path, options = {}) {
         if (customApiUrl && customApiUrl.trim()) {
           headers['x-custom-api-url'] = customApiUrl.trim();
         }
+      }
+
+      // 全站模型偏好透传：确保 15 个二级弹窗（整页秒批/模考/错题变式/费曼/周报等）100% 遵循用户在设置里选择的引擎
+      const preferredModel = localStorage.getItem('ai_tutor_chat_model');
+      if (preferredModel && preferredModel.trim() && !headers['x-preferred-model']) {
+        headers['x-preferred-model'] = preferredModel.trim();
       }
     }
 
@@ -358,12 +378,19 @@ function loadProfiles() {
     try {
       const parsed = JSON.parse(saved);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map(p => ({
-          ...p,
-          name: (!p.name || p.name === '默认用户' || (p.id === 'default' && p.name === '曾练')) ? '同学' : p.name,
-          grade: (!p.grade || p.grade === 'unknown') ? '7_up' : (migrateGrade(p.grade) || '7_up'),
-          edition: p.edition || '人教版'
-        }));
+        const seenIds = new Set();
+        const cleaned = [];
+        for (const p of parsed) {
+          if (!p || typeof p !== 'object' || !p.id || seenIds.has(p.id)) continue;
+          seenIds.add(p.id);
+          cleaned.push({
+            ...p,
+            name: (!p.name || p.name === '默认用户' || (p.id === 'default' && p.name === '曾练')) ? '同学' : p.name,
+            grade: (!p.grade || p.grade === 'unknown') ? '7_up' : (migrateGrade(p.grade) || '7_up'),
+            edition: p.edition || '人教版'
+          });
+        }
+        if (cleaned.length > 0) return cleaned;
       }
     } catch (e) { /* ignore */ }
   }
@@ -441,6 +468,9 @@ export function AppProvider({ children }) {
     localStorage.getItem('ai_tutor_active_profile') || 'default'
   );
   const currentProfileIdRef = useRef(currentProfileId);
+  const profilesRef = useRef(profiles);
+  profilesRef.current = profiles;
+  const [sessionReady, setSessionReady] = useState(false);
 
   const [selectedSubject, setSelectedSubjectState] = useState(() => {
     const initialId = localStorage.getItem('ai_tutor_active_profile') || 'default';
@@ -547,12 +577,15 @@ export function AppProvider({ children }) {
   }, []);
 
   const [isFeynmanMode, setIsFeynmanMode] = useState(() => {
-    return localStorage.getItem('ai_tutor_feynman_mode') === 'true';
+    const initialId = localStorage.getItem('ai_tutor_active_profile') || 'default';
+    return getProfilePref(initialId, 'feynman_mode', localStorage.getItem('ai_tutor_feynman_mode') || 'false') === 'true';
   });
 
   const toggleFeynmanMode = useCallback(() => {
     setIsFeynmanMode(prev => {
       const next = !prev;
+      const pid = currentProfileIdRef.current || 'default';
+      setProfilePref(pid, 'feynman_mode', String(next));
       localStorage.setItem('ai_tutor_feynman_mode', String(next));
       return next;
     });
@@ -566,7 +599,7 @@ export function AppProvider({ children }) {
 
   const checkMembership = useCallback(async () => {
     try {
-      const res = await authFetch(`/api/membership/status?profile_id=${currentProfileId}`);
+      const res = await authFetch(`/api/membership/status?profile_id=${encodeURIComponent(currentProfileId)}`);
       if (res.ok) {
         const data = await res.json();
         setMembershipStatus(data);
@@ -577,8 +610,9 @@ export function AppProvider({ children }) {
   }, [currentProfileId]);
 
   useEffect(() => {
+    if (!sessionReady) return;
     checkMembership();
-  }, [checkMembership]);
+  }, [checkMembership, sessionReady]);
 
   const t = useCallback((key) => getTranslation(language, key), [language]);
 
@@ -595,11 +629,13 @@ export function AppProvider({ children }) {
     const prefSocratic = getProfilePref(currentProfileId, 'socratic_level', def.socraticLevel);
     const prefPersona = getProfilePref(currentProfileId, 'persona', def.persona);
     const prefPinyin = getProfilePref(currentProfileId, 'pinyin_mode', String(def.pinyinMode)) === 'true';
+    const prefFeynman = getProfilePref(currentProfileId, 'feynman_mode', 'false') === 'true';
 
     setSelectedSubjectState(prefSubject);
     setSocraticLevelState(prefSocratic === 'socratic' ? 'guided' : prefSocratic);
     setTutorPersonaState(prefPersona);
     setPinyinModeState(prefPinyin);
+    setIsFeynmanMode(prefFeynman);
   }, [currentProfileId, profiles]);
   useEffect(() => {
     if (backendUrl && backendUrl !== getDefaultBackendUrl()) {
@@ -640,19 +676,23 @@ export function AppProvider({ children }) {
     setIsEinkMode(prev => !prev);
   }, []);
 
-  // 启动时主动向后端初始化/续期服务端签名的学生隔离会话（按设备持久化，彻底杜绝新访客共用 default 挤爆配额）
+  // 启动时主动向后端初始化/续期服务端签名的学生隔离会话（按设备持久化，彻底杜绝新访客共用 default 串档或首屏抢跑 403）
   useEffect(() => {
     let active = true;
     const initSession = async () => {
       try {
         const existingToken = sessionStorage.getItem('student_session_token') || localStorage.getItem('ai_tutor_student_session_token') || '';
+        const localOfflinePids = (profilesRef.current || [])
+          .map(p => p?.id)
+          .filter(id => typeof id === 'string' && /^p_\d{10,16}$/.test(id));
         const res = await authFetch('/api/auth/session', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             existing_token: existingToken || undefined,
             prefer_default: false,
-            profile_id: currentProfileIdRef.current !== 'default' ? currentProfileIdRef.current : undefined
+            profile_id: currentProfileIdRef.current !== 'default' ? currentProfileIdRef.current : undefined,
+            local_profiles: localOfflinePids.length > 0 ? localOfflinePids : undefined
           })
         });
         if (active && res.ok) {
@@ -661,9 +701,59 @@ export function AppProvider({ children }) {
             sessionStorage.setItem('student_session_token', data.session_token);
             localStorage.setItem('ai_tutor_student_session_token', data.session_token);
           }
+          const serverPid = typeof data?.profile_id === 'string' ? data.profile_id.trim() : '';
+          const allowedList = Array.isArray(data?.profiles) ? data.profiles : [];
+          if (serverPid && serverPid !== 'default') {
+            // 将本地 'default' 占位主档案升级绑定到服务端签发的独立 stu_* 档案，并清理无权访问的残留孤儿 stu_* 档案
+            setProfiles(prev => {
+              const migrated = [];
+              const seen = new Set();
+              let hasServerPid = false;
+              for (const item of prev) {
+                if (!item || !item.id) continue;
+                if (item.id === 'default') {
+                  // 迁移本地默认档案偏好至专属 stu_* ID
+                  ['subject', 'socratic_level', 'persona', 'pinyin_mode', 'feynman_mode'].forEach((k) => {
+                    const oldVal = localStorage.getItem(`ai_tutor_default_${k}`) || localStorage.getItem(`ai_tutor_${k}`);
+                    if (oldVal && !localStorage.getItem(`ai_tutor_${serverPid}_${k}`)) {
+                      localStorage.setItem(`ai_tutor_${serverPid}_${k}`, oldVal);
+                    }
+                  });
+                  if (!seen.has(serverPid)) {
+                    seen.add(serverPid);
+                    hasServerPid = true;
+                    migrated.push({ ...item, id: serverPid });
+                  }
+                  continue;
+                }
+                // 丢弃不在当前服务端授权列表里的过期/他人 stu_* 孤儿缓存（防首访/切档无限 403）
+                if (item.id.startsWith('stu_') && allowedList.length > 0 && !allowedList.includes(item.id)) {
+                  continue;
+                }
+                if (!seen.has(item.id)) {
+                  seen.add(item.id);
+                  if (item.id === serverPid) hasServerPid = true;
+                  migrated.push(item);
+                }
+              }
+              if (!hasServerPid) {
+                migrated.unshift({ id: serverPid, name: '同学', grade: '7_up', edition: '人教版' });
+              }
+              return migrated;
+            });
+
+            const curId = currentProfileIdRef.current;
+            if (!curId || curId === 'default' || (curId.startsWith('stu_') && allowedList.length > 0 && !allowedList.includes(curId))) {
+              currentProfileIdRef.current = serverPid;
+              localStorage.setItem('ai_tutor_active_profile', serverPid);
+              setCurrentProfileId(serverPid);
+            }
+          }
         }
       } catch (e) {
         console.warn('[AuthSession] 后端会话初始化降级（可能处于离线状态）:', e?.message || e);
+      } finally {
+        if (active) setSessionReady(true);
       }
     };
     initSession();
@@ -687,6 +777,7 @@ export function AppProvider({ children }) {
       .then(data => {
         if (data?.session_token) {
           sessionStorage.setItem('student_session_token', data.session_token);
+          localStorage.setItem('ai_tutor_student_session_token', data.session_token);
         }
       })
       .catch(() => {});
@@ -734,6 +825,7 @@ export function AppProvider({ children }) {
         }
         if (data?.session_token) {
           sessionStorage.setItem('student_session_token', data.session_token);
+          localStorage.setItem('ai_tutor_student_session_token', data.session_token);
         }
       }
     } catch (e) {
@@ -769,7 +861,23 @@ export function AppProvider({ children }) {
       localStorage.removeItem(`ai_tutor_${profileId}_socratic_level`);
       localStorage.removeItem(`ai_tutor_${profileId}_persona`);
       localStorage.removeItem(`ai_tutor_${profileId}_pinyin_mode`);
+      localStorage.removeItem(`ai_tutor_${profileId}_feynman_mode`);
     } catch {}
+    if (profileId && profileId !== 'default') {
+      authFetch('/api/auth/profiles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete', profile_id: profileId })
+      })
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (data?.session_token) {
+            sessionStorage.setItem('student_session_token', data.session_token);
+            localStorage.setItem('ai_tutor_student_session_token', data.session_token);
+          }
+        })
+        .catch(() => {});
+    }
     setProfiles(prev => {
       const remaining = prev.filter(p => p.id !== profileId);
       const nextId = remaining[0]?.id || 'default';
@@ -801,6 +909,7 @@ export function AppProvider({ children }) {
   const value = useMemo(() => ({
     backendUrl, setBackendUrl,
     apiToken, setApiToken,
+    sessionReady,
     profiles, currentProfileId, currentProfile,
     selectedGrade,
     setCurrentProfileId, handleProfileChange,
@@ -822,7 +931,7 @@ export function AppProvider({ children }) {
     pinyinMode, setPinyinMode,
     isFeynmanMode, setIsFeynmanMode, toggleFeynmanMode
   }), [
-    backendUrl, setBackendUrl, apiToken, setApiToken, profiles, currentProfileId, currentProfile, selectedGrade,
+    backendUrl, setBackendUrl, apiToken, setApiToken, sessionReady, profiles, currentProfileId, currentProfile, selectedGrade,
     setCurrentProfileId, handleProfileChange, handleAddProfile, handleDeleteProfile, handleRenameProfile,
     selectedSubject, setSelectedSubject, socraticLevel, setSocraticLevel, autoRead, setAutoRead,
     settings, setSettings, isLightMode, setIsLightMode, isEinkMode, setIsEinkMode, toggleEinkMode,
@@ -840,4 +949,4 @@ export function useAppStore() {
   return ctx;
 }
 
-export { getApiUrl, authFetch, getApiToken, GRADE_MAP, isNativeMobilePlatform, getDefaultBackendUrl };
+export { getApiUrl, authFetch, getApiToken, GRADE_MAP, isNativeMobilePlatform, getDefaultBackendUrl, AppContext };

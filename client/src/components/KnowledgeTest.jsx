@@ -934,6 +934,19 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
             </div>
 
             <div className="test-content-inner" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', paddingRight: '4px', display: 'flex', flexDirection: 'column', gap: '20px', minWidth: 0 }}>
+              {paper?.isFallback && (
+                <div style={{
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  background: 'rgba(245, 158, 11, 0.14)',
+                  border: '1px solid rgba(245, 158, 11, 0.45)',
+                  color: '#fde68a',
+                  fontSize: '12px',
+                  lineHeight: 1.5
+                }}>
+                  ⚡ 当前云端实时组卷繁忙，已自动为您切换为本学段权威真题库保底组卷（题目与分值均已校准），可放心作答，稍后也可重新生成 AI 定制新卷。
+                </div>
+              )}
 
               {questionBlocks.map((block, bIdx) => {
                 const getBlockTitle = (type) => {
@@ -959,7 +972,7 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                         <div key={q.id} style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '14px', borderRadius: '16px', border: '1px solid rgba(255, 255, 255, 0.08)', minWidth: 0, overflow: 'hidden' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
                             <span style={{ fontSize: '13px', color: '#f3f4f6', fontWeight: 'bold' }}>
-                              题 {q.id}.{isMulti ? '（多选）' : ''}
+                              第 {q.id} 题{isMulti ? '（多选）' : ''}
                             </span>
                             <span style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', padding: '2px 8px', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', flexShrink: 0 }}>
                               {parseQuestionScore(q) || 5} 分
@@ -1191,15 +1204,16 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                   
                   return (
                     <div key={r.id} style={{
-                      background: 'rgba(255,255,255,0.01)',
+                      background: '#1e293b',
                       padding: '16px',
                       borderRadius: '16px',
-                      border: '1px solid rgba(255,255,255,0.04)',
-                      position: 'relative'
+                      border: '1px solid #334155',
+                      position: 'relative',
+                      color: '#f1f5f9'
                     }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <span style={{ fontSize: '12px', color: '#9ca3af', fontWeight: 'bold' }}>
-                          第 {idx + 1} 题 ({r.type === 'choice' ? '选择题' : r.type === 'blank' ? '填空题' : '解答题'})
+                        <span style={{ fontSize: '12px', color: '#cbd5e1', fontWeight: 'bold' }}>
+                          第 {idx + 1} 题 ({r.type === 'choice' ? '选择题' : r.type === 'multi_choice' ? '多选题' : r.type === 'blank' ? '填空题' : '解答题'})
                         </span>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <span style={{
@@ -1302,9 +1316,9 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                       )}
 
                       {/* 详细解析 */}
-                      <div style={{ fontSize: '12px', color: '#d1d5db', background: 'rgba(255,255,255,0.02)', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.04)' }}>
+                      <div style={{ fontSize: '12px', color: '#e2e8f0', background: 'rgba(15, 23, 42, 0.72)', padding: '10px', borderRadius: '8px', border: '1px solid #334155' }}>
                         💡 <b>解题步骤及解析：</b>
-                        <div style={{ marginTop: '4px' }}>
+                        <div style={{ marginTop: '4px', color: '#e2e8f0' }}>
                           {renderQuestionText(r.explanation)}
                         </div>
                       </div>

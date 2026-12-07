@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { formatGrade, authFetch, getApiUrl } from '../store/useStore';
+import React, { useState, useEffect, useContext } from 'react';
+import { formatGrade, authFetch, getApiUrl, AppContext } from '../store/useStore';
 import { isFeatureVisible, getEssayFeatureConfig, getExamFeatureConfig } from '../utils/gradeFeatureGate';
 
 export default function WelcomeDashboard({
@@ -35,11 +35,14 @@ export default function WelcomeDashboard({
   onOpenMembership,
   onOpenPrerequisiteTrace
 }) {
+  const appCtx = useContext(AppContext);
+  const sessionReady = appCtx ? Boolean(appCtx.sessionReady) : true;
   const [briefing, setBriefing] = useState(null);
   const [loadingBriefing, setLoadingBriefing] = useState(false);
   const [quotaInfo, setQuotaInfo] = useState(null);
 
   useEffect(() => {
+    if (!sessionReady) return;
     let active = true;
     const pid = encodeURIComponent(currentProfile?.id || 'default');
     authFetch(`${getApiUrl()}/api/quota/status?profile_id=${pid}`)
@@ -49,7 +52,7 @@ export default function WelcomeDashboard({
       })
       .catch(() => {});
     return () => { active = false; };
-  }, [currentProfile?.id]);
+  }, [currentProfile?.id, sessionReady]);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -65,6 +68,7 @@ export default function WelcomeDashboard({
 
   // Fetch daily proactive briefing (immediately clear stale grade briefing on grade/subject switch)
   useEffect(() => {
+    if (!sessionReady) return;
     let isMounted = true;
     setBriefing(null);
     async function fetchDailyBriefing() {
@@ -84,7 +88,7 @@ export default function WelcomeDashboard({
     }
     fetchDailyBriefing();
     return () => { isMounted = false; };
-  }, [currentProfile?.id, selectedGrade, selectedSubject, studentName]);
+  }, [currentProfile?.id, selectedGrade, selectedSubject, studentName, sessionReady]);
 
   // Determine stage category
   const gradeStr = String(selectedGrade || '');
@@ -126,7 +130,7 @@ export default function WelcomeDashboard({
           <span>{briefing ? briefing.greetingHeadline : '专属名师已在案头备课完毕'}</span>
         </div>
         <h2 className="welcome-title">
-          {studentName}同学，{getGreeting()}！🎓
+          {studentName.endsWith('同学') ? studentName : `${studentName}同学`}，{getGreeting()}！🎓
         </h2>
         <p className="welcome-subtitle">
           当前辅导：<strong className="highlight-tag">{gradeLabel} · {subjectLabel}</strong>（{editionLabel}教材同步）

@@ -56,7 +56,9 @@ export default function SmartPhotoCropperModal({
 
   // 0. 自动分题识别 (先轻度压缩至 <=1024px 避免 4-12MB 手机原图堵死上行通道，且支持随时 abort 取消防抢占解题上传)
   const handleAutoDetectQuestions = useCallback(async (targetFile = null) => {
-    const fileToUse = targetFile || imageFile;
+    // 防御误传 React SyntheticEvent：仅当 targetFile 为合法 Blob/File 时采用，否则回退当前 imageFile
+    const validTarget = (typeof Blob !== 'undefined' && targetFile instanceof Blob) ? targetFile : null;
+    const fileToUse = validTarget || imageFile;
     if (!fileToUse || isDetecting) return;
     if (detectAbortRef.current) {
       try { detectAbortRef.current.abort(); } catch {}
@@ -386,7 +388,8 @@ export default function SmartPhotoCropperModal({
   };
 
   // 4. 确认执行智能矫正拉平并导出高清 File（立刻取消后台分题请求，限制导出最长边 <=1600px 保障秒传不掉线）
-  const handleConfirmCrop = async () => {
+  const handleConfirmCrop = async (sendNow = true) => {
+    const shouldSendNow = typeof sendNow === 'boolean' ? sendNow : true;
     const canvas = canvasRef.current;
     if (!canvas) return;
     if (detectAbortRef.current) {
@@ -452,7 +455,7 @@ export default function SmartPhotoCropperModal({
         });
         const dataUrl = exportCanvas.toDataURL(mimeType, 0.86);
         setProcessing(false);
-        onConfirm(croppedFile, dataUrl);
+        onConfirm(croppedFile, dataUrl, { sendNow: shouldSendNow });
       }, mimeType, 0.86);
 
     } catch (err) {
@@ -596,7 +599,7 @@ export default function SmartPhotoCropperModal({
         {/* 自动分题点选 */}
         <button
           type="button"
-          onClick={handleAutoDetectQuestions}
+          onClick={() => handleAutoDetectQuestions()}
           disabled={isDetecting}
           style={{
             flex: 1,
@@ -1078,7 +1081,14 @@ export default function SmartPhotoCropperModal({
         }}>
           <button
             type="button"
-            onClick={() => setRotation(r => (r + 90) % 360)}
+            onClick={() => {
+              setRotation(r => (r + 90) % 360);
+              // 旋转方向后清空旧坐标系的自动分题选框，避免坐标错位
+              setDetectedQuestions([]);
+              setSelectedQuestionId(null);
+              userModifiedCropRef.current = false;
+              setCrop({ x: 0.05, y: 0.08, width: 0.9, height: 0.84 });
+            }}
             style={{
               flex: 1,
               padding: '7px 4px',
@@ -1141,13 +1151,13 @@ export default function SmartPhotoCropperModal({
             type="button"
             onClick={onClose}
             style={{
-              width: '84px',
+              width: '68px',
               height: '46px',
               borderRadius: '12px',
               background: 'rgba(255, 255, 255, 0.08)',
               border: '1px solid rgba(255, 255, 255, 0.2)',
               color: '#cbd5e1',
-              fontSize: '0.92rem',
+              fontSize: '0.88rem',
               fontWeight: 600,
               cursor: 'pointer',
               display: 'flex',
@@ -1162,7 +1172,31 @@ export default function SmartPhotoCropperModal({
           <button
             type="button"
             disabled={processing}
-            onClick={handleConfirmCrop}
+            onClick={() => handleConfirmCrop(false)}
+            style={{
+              height: '46px',
+              padding: '0 12px',
+              borderRadius: '12px',
+              background: 'rgba(255, 255, 255, 0.1)',
+              border: '1px solid rgba(148, 163, 184, 0.35)',
+              color: '#e2e8f0',
+              fontSize: '0.84rem',
+              fontWeight: 600,
+              cursor: processing ? 'wait' : 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              whiteSpace: 'nowrap',
+              touchAction: 'manipulation'
+            }}
+          >
+            仅附图追问
+          </button>
+
+          <button
+            type="button"
+            disabled={processing}
+            onClick={() => handleConfirmCrop(true)}
             style={{
               flex: 1,
               height: '46px',
@@ -1171,19 +1205,19 @@ export default function SmartPhotoCropperModal({
               border: '1px solid rgba(56, 189, 248, 0.5)',
               color: '#ffffff',
               fontWeight: 'bold',
-              fontSize: '0.96rem',
+              fontSize: '0.94rem',
               letterSpacing: '0.5px',
               cursor: processing ? 'wait' : 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: '8px',
+              gap: '6px',
               boxShadow: '0 4px 16px rgba(37, 99, 235, 0.5)',
               touchAction: 'manipulation'
             }}
           >
-            <span style={{ fontSize: '1.15rem' }}>{cropMode === 'perspective' ? '📐' : '✂️'}</span>
-            <span>{processing ? '处理中...' : (cropMode === 'perspective' ? '透视拉平并立即讲题' : '确认取景并立即讲题')}</span>
+            <span style={{ fontSize: '1.1rem' }}>{cropMode === 'perspective' ? '📐' : '✂️'}</span>
+            <span>{processing ? '处理中...' : (cropMode === 'perspective' ? '拉平并立即讲题' : '确认并立即讲题')}</span>
           </button>
         </div>
       </div>

@@ -515,7 +515,7 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
                             #{tag}
                           </span>
                         )) : (
-                          <span style={{ color: 'rgba(255,255,255,0.3)', fontSize: '0.7rem', fontStyle: 'italic' }}>无标签</span>
+                          <span style={{ color: 'var(--text-secondary, #94a3b8)', fontSize: '0.72rem', fontStyle: 'italic' }}>无标签</span>
                         )}
                         <button
                           onClick={() => {
@@ -596,7 +596,7 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
                   <div className="mistake-answer">
                     <strong>解析：</strong>
                     <div className="md-content">
-                      <ReactMarkdown remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]} components={MISTAKE_MD_COMPONENTS}>{preprocessLatex(m.answer)}</ReactMarkdown>
+                      <ReactMarkdown remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]} components={MISTAKE_MD_COMPONENTS}>{preprocessLatex(String(m.answer || '').replace(/<br\s*\/?>/gi, '\n'))}</ReactMarkdown>
                     </div>
                   </div>
                 ) : (
@@ -656,7 +656,7 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
                       🔍 溯源先修断层
                     </button>
                     {variations[m.id] && (
-                      <div className="mistake-variation" style={{ marginTop: '24px', padding: '24px', background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.7), rgba(15, 23, 42, 0.8))', border: '1px solid rgba(96, 165, 250, 0.2)', borderLeft: '5px solid #3b82f6', borderRadius: '16px', boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.3)', backdropFilter: 'blur(10px)' }}>
+                      <div className="mistake-variation" style={{ marginTop: '24px', padding: '24px', background: 'linear-gradient(135deg, #1e293b, #0f172a)', color: '#f1f5f9', border: '1px solid rgba(96, 165, 250, 0.3)', borderLeft: '5px solid #3b82f6', borderRadius: '16px', boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.25)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 'bold', marginBottom: '14px', color: '#60a5fa', fontSize: '1.05rem', textShadow: '0 0 10px rgba(96,165,250,0.2)' }}>🎯 变式提优挑战</div>
                         <div className="md-content">
                           <ReactMarkdown remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}>{preprocessLatex(variations[m.id])}</ReactMarkdown>
@@ -723,7 +723,7 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
             score: 10,
             standardAnswer: m.answer,
             keyInsight: '考点巩固：注意题干关键字提取、审题防坑与规范书写。',
-            mistakeReason: m.mistake_reason || '',
+            mistakeReason: m.reason || m.mistake_reason || '',
             status: 'wrong',
             imageUrl: m.image_url || null,
             variant: m.variant || (Array.isArray(m.variants) && m.variants[0]) || null,

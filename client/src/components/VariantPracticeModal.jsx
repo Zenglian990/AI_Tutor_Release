@@ -98,9 +98,11 @@ export default function VariantPracticeModal({
     : (data?.variants?.[safeStep] || data?.variants?.[0] || null);
 
   // 2. 提交作答并即时批改 (含 CAS 神经符号快速验算)
+  const [gradeError, setGradeError] = useState('');
   const handleSubmitAnswer = async () => {
     if (!studentInput.trim() || !currentVariant || submitting) return;
     setSubmitting(true);
+    setGradeError('');
     const isFoundation = currentStep === -1;
     try {
       const res = await authFetch('/api/mistakes/check-variant-answer', {
@@ -114,7 +116,7 @@ export default function VariantPracticeModal({
           is_foundation: isFoundation
         })
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (res.ok && json.success && json.feedback) {
         setFeedback(json.feedback);
         setShowAnalysis(true);
@@ -125,9 +127,12 @@ export default function VariantPracticeModal({
             onRewardExp(json.feedback.score_earned);
           }
         }
+      } else {
+        setGradeError(json.error || `智能判卷失败 (${res.status})，请重试`);
       }
     } catch (e) {
       console.warn('Check variant failed:', e);
+      setGradeError('网络连接异常，判卷请求未能完成，请重试。');
     } finally {
       setSubmitting(false);
     }
@@ -308,7 +313,12 @@ export default function VariantPracticeModal({
                     }}
                   >
                     <span>{completedSteps[-1] ? '✅' : '🌱'}</span>
-                    <span>基石溯源：{rootCause.rootCauseNode.name.slice(0, 6)}</span>
+                    <span title={rootCause?.rootCauseNode?.name || '前置基石'}>
+                      基石溯源：{(() => {
+                        const rawName = String(rootCause?.rootCauseNode?.name || '前置基石');
+                        return rawName.length > 8 ? `${rawName.slice(0, 8)}…` : rawName;
+                      })()}
+                    </span>
                   </button>
                 )}
 
@@ -362,41 +372,43 @@ export default function VariantPracticeModal({
                   gap: '14px'
                 }}>
                   {/* 1. 知识链路拓扑条 */}
-                  <div>
-                    <div style={{ fontSize: '0.78rem', color: '#6ee7b7', fontWeight: 'bold', marginBottom: '8px' }}>
-                      🔗 跨学期认知链路拓扑（知识树向下溯源）：
+                  {Array.isArray(rootCause.chainPath) && rootCause.chainPath.length > 0 && (
+                    <div>
+                      <div style={{ fontSize: '0.78rem', color: '#6ee7b7', fontWeight: 'bold', marginBottom: '8px' }}>
+                        🔗 跨学期认知链路拓扑（知识树向下溯源）：
+                      </div>
+                      <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        overflowX: 'auto',
+                        padding: '8px 12px',
+                        background: 'rgba(0, 0, 0, 0.3)',
+                        borderRadius: '8px'
+                      }}>
+                        {rootCause.chainPath.map((node, i) => (
+                          <React.Fragment key={node?.id || i}>
+                            <div style={{
+                              padding: '6px 12px',
+                              borderRadius: '8px',
+                              background: node?.isRoot ? 'rgba(16, 185, 129, 0.25)' : (node?.isCurrent ? 'rgba(56, 189, 248, 0.2)' : 'rgba(148, 163, 184, 0.1)'),
+                              border: node?.isRoot ? '1px solid #10b981' : (node?.isCurrent ? '1px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.1)'),
+                              color: node?.isRoot ? '#6ee7b7' : (node?.isCurrent ? '#7dd3fc' : '#cbd5e1'),
+                              fontSize: '0.8rem',
+                              fontWeight: '600',
+                              whiteSpace: 'nowrap'
+                            }}>
+                              <span>{node?.tag || ''}</span>
+                              <div style={{ fontSize: '0.72rem', opacity: 0.85 }}>{node?.name || '前置概念'}</div>
+                            </div>
+                            {i < rootCause.chainPath.length - 1 && (
+                              <span style={{ color: '#64748b', fontSize: '1rem' }}>➔</span>
+                            )}
+                          </React.Fragment>
+                        ))}
+                      </div>
                     </div>
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      overflowX: 'auto',
-                      padding: '8px 12px',
-                      background: 'rgba(0, 0, 0, 0.3)',
-                      borderRadius: '8px'
-                    }}>
-                      {rootCause.chainPath.map((node, i) => (
-                        <React.Fragment key={node.id}>
-                          <div style={{
-                            padding: '6px 12px',
-                            borderRadius: '8px',
-                            background: node.isRoot ? 'rgba(16, 185, 129, 0.25)' : (node.isCurrent ? 'rgba(56, 189, 248, 0.2)' : 'rgba(148, 163, 184, 0.1)'),
-                            border: node.isRoot ? '1px solid #10b981' : (node.isCurrent ? '1px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.1)'),
-                            color: node.isRoot ? '#6ee7b7' : (node.isCurrent ? '#7dd3fc' : '#cbd5e1'),
-                            fontSize: '0.8rem',
-                            fontWeight: '600',
-                            whiteSpace: 'nowrap'
-                          }}>
-                            <span>{node.tag}</span>
-                            <div style={{ fontSize: '0.72rem', opacity: 0.85 }}>{node.name}</div>
-                          </div>
-                          {i < rootCause.chainPath.length - 1 && (
-                            <span style={{ color: '#64748b', fontSize: '1rem' }}>➔</span>
-                          )}
-                        </React.Fragment>
-                      ))}
-                    </div>
-                  </div>
+                  )}
 
                   {/* 2. 名师一针见血诊断理由 */}
                   <div style={{
@@ -551,6 +563,18 @@ export default function VariantPracticeModal({
 
               {/* 学生作答区 */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {gradeError && (
+                  <div style={{
+                    padding: '8px 12px',
+                    borderRadius: '8px',
+                    background: 'rgba(239, 68, 68, 0.15)',
+                    border: '1px solid rgba(239, 68, 68, 0.4)',
+                    color: '#fca5a5',
+                    fontSize: '0.84rem'
+                  }}>
+                    ⚠️ {gradeError}
+                  </div>
+                )}
                 <label style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
                   ✍️ 请写出你的答案或推导结论（支持代数式、数值或步骤，CAS 自动验算等价性）：
                 </label>

@@ -198,7 +198,13 @@ export default function ParentalGate({
       }
     }
     if (sessionToken) {
-      sessionStorage.setItem('parent_session_token', sessionToken);
+      // 双锁严格分家：管理员控制台令牌写入 admin_session_token，家庭家长防抄题锁写入 family_session_token，互不覆盖污染
+      if (isAdminScope) {
+        sessionStorage.setItem('admin_session_token', sessionToken);
+        sessionStorage.setItem('parent_session_token', sessionToken);
+      } else {
+        sessionStorage.setItem('family_session_token', sessionToken);
+      }
     }
     setTimeout(() => {
       onVerify && onVerify();

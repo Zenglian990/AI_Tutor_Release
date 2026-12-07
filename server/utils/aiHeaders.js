@@ -8,7 +8,8 @@ const CLIENT_AI_HEADER_NAMES = [
   'x-dashscope-api-key',
   'x-zhipu-api-key',
   'x-openai-api-key',
-  'x-custom-api-url'
+  'x-custom-api-url',
+  'x-preferred-model'
 ];
 
 /**
@@ -31,6 +32,9 @@ function extractClientAiHeaders(reqOrHeaders) {
     if (lowerMap[name]) {
       extracted[name] = lowerMap[name];
     }
+  }
+  if (reqOrHeaders && (reqOrHeaders.auth || typeof reqOrHeaders.hasPremiumModelAccess === 'boolean')) {
+    extracted['x-internal-allow-premium'] = (reqOrHeaders.hasPremiumModelAccess || reqOrHeaders.auth?.isAdmin) ? '1' : '0';
   }
   return extracted;
 }
