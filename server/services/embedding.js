@@ -867,20 +867,19 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
   const totalBudgetMs = Number(options?.totalBudgetMs) > 0 ? Number(options.totalBudgetMs) : 0;
   const triedGeminiModels = new Set([currentModel]);
 
-  const stableGeminiModel = 'gemini-3.6-flash';
   const pickNextGeminiFallback = (curr) => {
     const chain = [];
     if (/^gemini-4-(?:neon|carbon)/i.test(curr)) {
       chain.push(premiumGeminiModel);
     }
-    chain.push(primaryGeminiModel, stableGeminiModel, liteGeminiModel);
+    chain.push(primaryGeminiModel, liteGeminiModel);
     for (const candidate of chain) {
       if (candidate && candidate !== curr && !triedGeminiModels.has(candidate)) {
         triedGeminiModels.add(candidate);
         return candidate;
       }
     }
-    return curr === liteGeminiModel ? stableGeminiModel : liteGeminiModel;
+    return curr === liteGeminiModel ? primaryGeminiModel : liteGeminiModel;
   };
 
   for (let attempt = 0; attempt < loopLimit; attempt++) {

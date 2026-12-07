@@ -162,14 +162,15 @@ test('v1.8.0 Gate-5: 前端模型矩阵、旧缓存无感迁移与 v1.8.0 (versi
   assert.ok(settingsText.includes(`AI 智慧私教 v${rootPkg.version}`), `SettingsModal must display v${rootPkg.version}`);
 });
 
-test('v1.8.0 Gate-6: 14s 流式首包快速熔断与 gemini-4 -> 3.8-flash -> 3.6-flash -> 3.5-flash-lite 超时切模容灾', () => {
+test('v1.8.0 Gate-6: 14s 流式首包快速熔断与 gemini-4 -> 3.8-flash -> 3.5-flash-lite 直连切模容灾（剔除挂死中间层）', () => {
   const rootDir = path.join(__dirname, '..');
   const embCode = fs.readFileSync(path.join(rootDir, 'server/services/embedding.js'), 'utf8');
   const streamCode = fs.readFileSync(path.join(rootDir, 'server/services/stream.js'), 'utf8');
 
-  assert.match(embCode, /const stableGeminiModel = 'gemini-3\.6-flash'/);
+  assert.match(embCode, /chain\.push\(primaryGeminiModel,\s*liteGeminiModel\)/);
+  assert.ok(!embCode.includes("stableGeminiModel = 'gemini-3.6-flash'"));
   assert.match(embCode, /Math\.min\(timeoutMs,\s*14000\)/);
   assert.match(embCode, /model=\$\{prevFailedModel\} -> next=\$\{currentModel\}/);
-  assert.match(streamCode, /const stableFallbackModel = 'gemini-3\.6-flash'/);
+  assert.ok(!streamCode.includes("stableFallbackModel = 'gemini-3.6-flash'"));
   assert.match(streamCode, /8,\s*14000,\s*targetModel/);
 });
