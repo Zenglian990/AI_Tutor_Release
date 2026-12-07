@@ -122,14 +122,14 @@ router.get('/system/network-info', async (req, res) => {
 router.get('/system/version', (req, res) => {
   const pkg = require('../../package.json');
   res.json({
-    version: pkg.version || '1.8.1',
+    version: pkg.version || '1.8.2',
     buildDate: '2026-12-07',
     appName: 'AI 智慧私教 (1-12年级)',
     minAppVersion: '1.0.0',
     hasUpdate: false,
     updateType: 'pwa_hot_update',
-    apkFileName: `AI_Tutor_v${pkg.version || '1.8.1'}.apk`,
-    releaseNotes: '2026.12 v1.8.1 全栈系统性根治版：全接口剥离 Gemini 思考块、消除首访 403 与 default 串档、整页秒批零白屏、拍照一键直发、四级学段防超纲模考与满分校准、公式宝典完美渲染、浅色模式全量高对比度及 390x844 手机端精修'
+    apkFileName: `AI_Tutor_v${pkg.version || '1.8.2'}.apk`,
+    releaseNotes: '2026.12 v1.8.2 全栈系统性根治版：全接口剥离 Gemini 思考块、消除首访 403 与 default 串档、整页秒批零白屏、拍照一键直发、四级学段防超纲模考与满分校准、公式宝典完美渲染、浅色模式全量高对比度及 390x844 手机端精修'
   });
 });
 
@@ -621,7 +621,7 @@ router.post('/report/weekly', requireQuotaOrVip('weekly_report'), async (req, re
             thinkingConfig: { thinkingBudget: 0 }
           }
         })
-      }, 4, 30000);
+      }, 2, 25000);
 
       const data = await response.json();
       text = extractLlmText(data);
@@ -703,7 +703,7 @@ ${chaptersStr}
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.3 }
       })
-    }, 8, 90000);
+    }, 2, 28000);
 
     const data = await response.json();
     const plan = extractLlmText(data) || "抱歉，无法生成规划。";
@@ -752,7 +752,7 @@ ${boundaryRule}
           thinkingConfig: { thinkingBudget: 0 }
         }
       })
-    }, 4, 45000);
+    }, 2, 25000);
 
     const data = await response.json();
     const text = extractLlmText(data);
@@ -809,7 +809,7 @@ router.post('/grade-variation', requireQuotaOrVip('grade_variation'), async (req
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.2 }
       })
-    }, 8, 90000);
+    }, 2, 25000);
 
     const data = await response.json();
     const feedback = extractLlmText(data) || "抱歉，批改失败。";
@@ -894,7 +894,7 @@ router.post('/transcribe', requireQuotaOrVip('transcribe'), upload.single('audio
           thinkingConfig: { thinkingBudget: 0 }
         }
       })
-    }, 8, 30000, CHAT_LITE_MODEL || CHAT_MODEL || 'gemini-3.5-flash-lite', true); // skipDeepSeek = true, ultra-fast STT
+    }, 2, 18000, CHAT_LITE_MODEL || CHAT_MODEL || 'gemini-3.5-flash-lite', true); // skipDeepSeek = true, ultra-fast STT
 
     const data = await response.json();
     if (data.error) {

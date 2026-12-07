@@ -163,11 +163,11 @@ test('v1.8.1 Gate-6: 全端版本号 v1.8.1 (Android versionCode 36) 与 CI 发�
   const apkWf = fs.readFileSync(path.join(rootDir, '.github/workflows/build-apk.yml'), 'utf8');
   const iosWf = fs.readFileSync(path.join(rootDir, '.github/workflows/build-ios.yml'), 'utf8');
 
-  assert.equal(rootPkg.version, '1.8.1');
-  assert.equal(clientPkg.version, '1.8.1');
-  assert.match(gradle, /versionCode\s+36/);
-  assert.match(gradle, /versionName\s+"1\.8\.1"/);
-  assert.ok(settings.includes('AI 智慧私教 v1.8.1'));
-  assert.ok(apkWf.includes('AI_Tutor_v1.8.1.apk'));
-  assert.ok(iosWf.includes('AI_Tutor_v1.8.1.ipa'));
+  assert.equal(rootPkg.version, '1.8.2');
+  assert.equal(clientPkg.version, '1.8.2');
+  assert.match(gradle, /versionCode\s+37/);
+  assert.match(gradle, /versionName\s+"1\.8\.2"/);
+  assert.ok(settings.includes('AI 智慧私教 v1.8.2'));
+  assert.ok(apkWf.includes('AI_Tutor_v1.8.2.apk'));
+  assert.ok(iosWf.includes('AI_Tutor_v1.8.2.ipa'));
 });

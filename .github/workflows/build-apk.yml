@@ -11,7 +11,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    name: Build AI Tutor Android APK (v1.8.1)
+    name: Build AI Tutor Android APK (v1.8.2)
 
     steps:
       - name: Checkout repository
@@ -113,27 +113,27 @@ jobs:
 
       - name: Prepare APK release artifact
         run: |
-          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.8.1.apk
-          ls -lh ./AI_Tutor_v1.8.1.apk
+          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.8.2.apk
+          ls -lh ./AI_Tutor_v1.8.2.apk
 
       - name: Upload APK as Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AI_Tutor_v1.8.1
-          path: ./AI_Tutor_v1.8.1.apk
+          name: AI_Tutor_v1.8.2
+          path: ./AI_Tutor_v1.8.2.apk
           retention-days: 30
 
-      - name: Create or Update v1.8.1 Latest Release
+      - name: Create or Update v1.8.2 Latest Release
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         with:
-          tag_name: v1.8.1
-          name: "AI 智慧私教 (1-12年级) v1.8.1 - 全栈系统性质量根治版：零 403 会话隔离 · 整页秒批与拍照直发 · 四级防超纲模考 · 浅色高对比度与手机精修"
+          tag_name: v1.8.2
+          name: "AI 智慧私教 (1-12年级) v1.8.2 - 全栈系统性质量根治版：零 403 会话隔离 · 整页秒批与拍照直发 · 四级防超纲模考 · 浅色高对比度与手机精修"
           draft: false
           prerelease: false
           make_latest: true
           body: |
-            ## 🚀 AI 智慧私教（1-12年级全学段）v1.8.1 系统性质量根治正式版
+            ## 🚀 AI 智慧私教（1-12年级全学段）v1.8.2 系统性质量根治正式版
 
             - 🧠 **大模型网关与思考块全链路根治**：
               - 9 大业务路由统一改用 `extractLlmText` 剥离 Gemini 3.5+/3.8/4.x 思考块，彻底消除 JSON 解析误取草稿；
@@ -155,10 +155,10 @@ jobs:
 
             ---
             ### 📥 安装与使用
-            - **Android 端**：下载下方 **`AI_Tutor_v1.8.1.apk`**（`versionCode 36`，正式密钥签名）覆盖安装即可；
-            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.8.1.ipa`；
+            - **Android 端**：下载下方 **`AI_Tutor_v1.8.2.apk`**（`versionCode 37`，正式密钥签名）覆盖安装即可；
+            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.8.2.ipa`；
             - **Web / PC 端**：直达 [https://ai-tutor-79709693345.asia-east1.run.app](https://ai-tutor-79709693345.asia-east1.run.app)。
           files: |
-            ./AI_Tutor_v1.8.1.apk
+            ./AI_Tutor_v1.8.2.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

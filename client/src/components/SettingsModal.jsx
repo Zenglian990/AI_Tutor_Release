@@ -469,7 +469,7 @@ export default function SettingsModal({
           borderRadius: '20px',
           overflow: 'hidden',
           background: '#1e293b',
-          color: '#f8fafc',
+          color: 'var(--text-primary, #f8fafc)',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.65)',
           border: '1px solid rgba(255, 255, 255, 0.14)',
           boxSizing: 'border-box'
@@ -675,15 +675,15 @@ export default function SettingsModal({
                     width: '100%',
                     padding: '12px 14px',
                     borderRadius: '10px',
-                    background: 'rgba(0, 0, 0, 0.3)',
-                    border: '1px solid rgba(255, 255, 255, 0.15)',
-                    color: 'white',
+                    background: 'var(--bg-tertiary, rgba(0, 0, 0, 0.3))',
+                    border: '1px solid var(--border-color, rgba(255, 255, 255, 0.15))',
+                    color: 'var(--text-primary, #f8fafc)',
                     fontSize: '0.95rem',
                     outline: 'none'
                   }}
                 >
                   {EDITIONS.map(ed => (
-                    <option key={ed.value} value={ed.value} style={{ background: '#1e293b', color: 'white' }}>
+                    <option key={ed.value} value={ed.value} style={{ background: 'var(--bg-secondary, #1e293b)', color: 'var(--text-primary, #f8fafc)' }}>
                       {ed.label}
                     </option>
                   ))}
@@ -1057,7 +1057,7 @@ export default function SettingsModal({
                 }}
               >
                 <span style={{ fontSize: '1.4rem', marginTop: '-2px' }}>🔑</span>
-                <div style={{ fontSize: '0.82rem', color: '#e2e8f0', lineHeight: 1.5 }}>
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-primary, #e2e8f0)', lineHeight: 1.5 }}>
                   <strong style={{ color: '#c084fc' }}>大模型密钥与系统通信令牌配置中心</strong>
                   <div style={{ color: '#94a3b8', marginTop: '2px' }}>
                     在此配置的模型密钥仅保存在您当前设备的浏览器本地，在智能问答、拍照解题和试卷分析中立即生效。若当前服务端已配置托管密钥，留空即可直接体验；若提示未检测到 API Key，请在此填入您的 Gemini 或 DeepSeek 个人密钥。
@@ -1106,9 +1106,9 @@ export default function SettingsModal({
                     style={{
                       padding: '6px 12px',
                       borderRadius: '8px',
-                      border: chatModel.includes('gemini') ? '1.5px solid #a855f7' : '1px solid rgba(255,255,255,0.15)',
-                      background: chatModel.includes('gemini') ? 'rgba(168,85,247,0.3)' : 'rgba(255,255,255,0.05)',
-                      color: chatModel.includes('gemini') ? '#e9d5ff' : 'var(--text-secondary, #94a3b8)',
+                      border: chatModel.includes('gemini') ? '1.5px solid #8b5cf6' : '1px solid var(--border-color, rgba(255,255,255,0.15))',
+                      background: chatModel.includes('gemini') ? 'linear-gradient(135deg, #7c3aed, #6366f1)' : 'var(--bg-tertiary, rgba(255,255,255,0.05))',
+                      color: chatModel.includes('gemini') ? '#ffffff' : 'var(--text-secondary, #94a3b8)',
                       fontSize: '0.8rem',
                       fontWeight: 600,
                       cursor: 'pointer'
@@ -1125,9 +1125,9 @@ export default function SettingsModal({
                     style={{
                       padding: '6px 12px',
                       borderRadius: '8px',
-                      border: chatModel.includes('deepseek') ? '1.5px solid #38bdf8' : '1px solid rgba(255,255,255,0.15)',
-                      background: chatModel.includes('deepseek') ? 'rgba(56,189,248,0.3)' : 'rgba(255,255,255,0.05)',
-                      color: chatModel.includes('deepseek') ? '#bae6fd' : 'var(--text-secondary, #94a3b8)',
+                      border: chatModel.includes('deepseek') ? '1.5px solid #0284c7' : '1px solid var(--border-color, rgba(255,255,255,0.15))',
+                      background: chatModel.includes('deepseek') ? 'linear-gradient(135deg, #0284c7, #2563eb)' : 'var(--bg-tertiary, rgba(255,255,255,0.05))',
+                      color: chatModel.includes('deepseek') ? '#ffffff' : 'var(--text-secondary, #94a3b8)',
                       fontSize: '0.8rem',
                       fontWeight: 600,
                       cursor: 'pointer'
@@ -1172,7 +1172,7 @@ export default function SettingsModal({
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',
                       border: '1px solid rgba(255, 255, 255, 0.15)',
-                      color: '#f8fafc',
+                      color: 'var(--text-primary, #f8fafc)',
                       fontSize: '0.85rem',
                       fontFamily: 'monospace',
                       outline: 'none',
@@ -1185,9 +1185,9 @@ export default function SettingsModal({
                     style={{
                       padding: '8px 12px',
                       borderRadius: '8px',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      color: '#cbd5e1',
+                      border: '1px solid var(--border-color, rgba(255, 255, 255, 0.15))',
+                      background: 'var(--bg-tertiary, rgba(255, 255, 255, 0.06))',
+                      color: 'var(--text-primary, #cbd5e1)',
                       fontSize: '0.8rem',
                       cursor: 'pointer',
                       whiteSpace: 'nowrap'
@@ -1267,7 +1267,7 @@ export default function SettingsModal({
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',
                       border: '1px solid rgba(255, 255, 255, 0.15)',
-                      color: '#f8fafc',
+                      color: 'var(--text-primary, #f8fafc)',
                       fontSize: '0.85rem',
                       fontFamily: 'monospace',
                       outline: 'none',
@@ -1280,9 +1280,9 @@ export default function SettingsModal({
                     style={{
                       padding: '8px 12px',
                       borderRadius: '8px',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      color: '#cbd5e1',
+                      border: '1px solid var(--border-color, rgba(255, 255, 255, 0.15))',
+                      background: 'var(--bg-tertiary, rgba(255, 255, 255, 0.06))',
+                      color: 'var(--text-primary, #cbd5e1)',
                       fontSize: '0.8rem',
                       cursor: 'pointer',
                       whiteSpace: 'nowrap'
@@ -1362,7 +1362,7 @@ export default function SettingsModal({
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',
                       border: '1px solid rgba(255, 255, 255, 0.15)',
-                      color: '#f8fafc',
+                      color: 'var(--text-primary, #f8fafc)',
                       fontSize: '0.85rem',
                       fontFamily: 'monospace',
                       outline: 'none',
@@ -1375,9 +1375,9 @@ export default function SettingsModal({
                     style={{
                       padding: '8px 12px',
                       borderRadius: '8px',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      color: '#cbd5e1',
+                      border: '1px solid var(--border-color, rgba(255, 255, 255, 0.15))',
+                      background: 'var(--bg-tertiary, rgba(255, 255, 255, 0.06))',
+                      color: 'var(--text-primary, #cbd5e1)',
                       fontSize: '0.8rem',
                       cursor: 'pointer',
                       whiteSpace: 'nowrap'
@@ -1457,7 +1457,7 @@ export default function SettingsModal({
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',
                       border: '1px solid rgba(255, 255, 255, 0.15)',
-                      color: '#f8fafc',
+                      color: 'var(--text-primary, #f8fafc)',
                       fontSize: '0.85rem',
                       fontFamily: 'monospace',
                       outline: 'none',
@@ -1470,9 +1470,9 @@ export default function SettingsModal({
                     style={{
                       padding: '8px 12px',
                       borderRadius: '8px',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      color: '#cbd5e1',
+                      border: '1px solid var(--border-color, rgba(255, 255, 255, 0.15))',
+                      background: 'var(--bg-tertiary, rgba(255, 255, 255, 0.06))',
+                      color: 'var(--text-primary, #cbd5e1)',
                       fontSize: '0.8rem',
                       cursor: 'pointer',
                       whiteSpace: 'nowrap'
@@ -1552,7 +1552,7 @@ export default function SettingsModal({
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',
                       border: '1px solid rgba(255, 255, 255, 0.15)',
-                      color: '#f8fafc',
+                      color: 'var(--text-primary, #f8fafc)',
                       fontSize: '0.85rem',
                       fontFamily: 'monospace',
                       outline: 'none',
@@ -1565,9 +1565,9 @@ export default function SettingsModal({
                     style={{
                       padding: '8px 12px',
                       borderRadius: '8px',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      color: '#cbd5e1',
+                      border: '1px solid var(--border-color, rgba(255, 255, 255, 0.15))',
+                      background: 'var(--bg-tertiary, rgba(255, 255, 255, 0.06))',
+                      color: 'var(--text-primary, #cbd5e1)',
                       fontSize: '0.8rem',
                       cursor: 'pointer',
                       whiteSpace: 'nowrap'
@@ -1665,7 +1665,7 @@ export default function SettingsModal({
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',
                       border: '1px solid rgba(255, 255, 255, 0.15)',
-                      color: '#f8fafc',
+                      color: 'var(--text-primary, #f8fafc)',
                       fontSize: '0.85rem',
                       fontFamily: 'monospace',
                       outline: 'none',
@@ -1678,9 +1678,9 @@ export default function SettingsModal({
                     style={{
                       padding: '8px 12px',
                       borderRadius: '8px',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      color: '#cbd5e1',
+                      border: '1px solid var(--border-color, rgba(255, 255, 255, 0.15))',
+                      background: 'var(--bg-tertiary, rgba(255, 255, 255, 0.06))',
+                      color: 'var(--text-primary, #cbd5e1)',
                       fontSize: '0.8rem',
                       cursor: 'pointer',
                       whiteSpace: 'nowrap'
@@ -1743,7 +1743,7 @@ export default function SettingsModal({
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',
                       border: '1px solid rgba(255, 255, 255, 0.15)',
-                      color: '#f8fafc',
+                      color: 'var(--text-primary, #f8fafc)',
                       fontSize: '0.85rem',
                       fontFamily: 'monospace',
                       outline: 'none',
@@ -1808,7 +1808,7 @@ export default function SettingsModal({
           }}
         >
           <div className="settings-footer-links" style={{ fontSize: '0.75rem', color: 'var(--text-secondary, #94a3b8)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span>AI 智慧私教 v1.8.1</span>
+            <span>AI 智慧私教 v1.8.2</span>
             <span style={{ opacity: 0.75 }}>· 1-12年级全科全版本</span>
             {onOpenMembership && (
               <button

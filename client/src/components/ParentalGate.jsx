@@ -114,16 +114,10 @@ export default function ParentalGate({
         const hasPin = Boolean(data.has_pin && !data.needs_setup);
         setBackendHasPin(hasPin);
         setBackendHasSec(Boolean(data.has_security_question));
-        const hasActiveAdminSession = (() => {
-          try {
-            const raw = sessionStorage.getItem('ai_tutor_parent_session');
-            if (!raw) return false;
-            const parsed = JSON.parse(raw);
-            return Boolean(parsed?.token && (!parsed.expiresAt || parsed.expiresAt > Date.now()));
-          } catch {
-            return false;
-          }
-        })();
+        const hasActiveAdminSession = Boolean(
+          sessionStorage.getItem('admin_session_token') ||
+          sessionStorage.getItem('parent_session_token')
+        );
         setRequiresSetupSecret(Boolean(isAdminScope && data.requires_setup_secret && !(forceSetup && hasActiveAdminSession)));
         if (data.question_id && SECURITY_QUESTIONS.some(q => q.id === data.question_id)) {
           setSelectedQuestion(data.question_id);
@@ -344,13 +338,12 @@ export default function ParentalGate({
         if (setupSecret.trim()) {
           headers['x-setup-secret'] = setupSecret.trim();
         }
-        try {
-          const rawSess = sessionStorage.getItem('ai_tutor_parent_session');
-          const parsedSess = rawSess ? JSON.parse(rawSess) : null;
-          if (parsedSess?.token) {
-            headers['X-Parent-Session-Token'] = parsedSess.token;
-          }
-        } catch {}
+        const activeAdminToken =
+          sessionStorage.getItem('admin_session_token') ||
+          sessionStorage.getItem('parent_session_token');
+        if (activeAdminToken) {
+          headers['X-Parent-Session-Token'] = activeAdminToken;
+        }
       }
 
       const payload = isAdminScope

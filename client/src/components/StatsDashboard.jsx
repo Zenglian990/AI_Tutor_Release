@@ -143,7 +143,7 @@ export default function StatsDashboard({ currentProfileId, profiles, onClose }) 
               <img src={shareImageUrl} alt="伴读周报" style={{ width: '100%', height: 'auto', display: 'block' }} />
             </div>
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
-              <button onClick={() => setShareImageUrl(null)} style={{ padding: '8px 20px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)', background: 'transparent', color: 'white', cursor: 'pointer' }}>关闭</button>
+              <button onClick={() => setShareImageUrl(null)} style={{ padding: '8px 20px', borderRadius: '8px', border: '1px solid var(--border-color, rgba(255,255,255,0.18))', background: 'var(--bg-tertiary, transparent)', color: 'var(--text-primary, #f8fafc)', cursor: 'pointer' }}>关闭</button>
               <button
                 type="button"
                 onClick={() => {

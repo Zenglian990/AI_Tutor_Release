@@ -11,6 +11,7 @@ const { decryptField } = require('../utils/crypto');
 const { resolveAuthorizedProfileId } = require('../middleware/auth');
 const { isVerifiedAdminRequest } = require('../utils/adminAuth');
 const logger = require('../services/logger');
+const { formatStudentSalutation } = require('../utils/studentName');
 
 // Cryptographic signing secret dedicated to parent view tokens (domain-separated from general API_TOKEN)
 const PARENT_HMAC_SECRET = process.env.PARENT_VIEW_SECRET || PARENT_VIEW_SECRET || crypto.createHmac('sha256', API_TOKEN).update('parent_remote_view_subsystem_v1').digest('hex');
@@ -363,15 +364,16 @@ router.get('/parent/daily-memo', async (req, res) => {
       ? `${Math.min(99, 70 + Math.min(todayChatCount * 4 + todayMistakesSolved * 5, 29))} (今日已真实伴学)`
       : '暂无学习记录';
 
+    const studentCall = formatStudentSalutation(resolvedName, '同学');
     const memoTitle = `家长您好，这是【${resolvedName}】今日专属学情家访便签 💌`;
     const memoContent = todayChatCount > 0 || todayMistakesSolved > 0
       ? [
-          `🌟 今日伴学概况：${resolvedName} 同学今天在【${gradeLabel} · ${subject}】真实互动探讨 ${todayChatCount} 轮（近7天累计 ${weekChatCount} 轮），专注学习约 ${activeMinutes} 分钟。`,
+          `🌟 今日伴学概况：${studentCall}今天在【${gradeLabel} · ${subject}】真实互动探讨 ${todayChatCount} 轮（近7天累计 ${weekChatCount} 轮），专注学习约 ${activeMinutes} 分钟。`,
           `🎯 能力与考点追踪：${memory.topWeakTags?.length ? `今日重点聚焦【${memory.topWeakTags.join('、')}】薄弱考点。` : '今日推导过程平稳，暂无新增高频薄弱标签。'}`,
           `💡 督学跟进建议：${todayMistakesSolved > 0 ? `今天顺利复盘了 ${todayMistakesSolved} 道错题（累计彻底消灭 ${masteredMistakes}/${totalMistakes} 题），抗遗忘巩固效果良好！` : `当前累计收录 ${totalMistakes} 道错题（已消灭 ${masteredMistakes} 题），建议晚间安排 10 分钟错题复盘后适度放松。`}`
         ]
       : [
-          `🌟 今日伴学概况：${resolvedName} 同学今天在【${gradeLabel} · ${subject}】尚无有效对话或错题复盘记录（近7天累计互动 ${weekChatCount} 轮）。`,
+          `🌟 今日伴学概况：${studentCall}今天在【${gradeLabel} · ${subject}】尚无有效对话或错题复盘记录（近7天累计互动 ${weekChatCount} 轮）。`,
           `🎯 能力与考点追踪：待孩子开始答疑、拍题批改或闪卡复习后，系统将基于真实作答生成薄弱点分析。`,
           `💡 督学跟进建议：建议晚间陪孩子一起打开 10 分钟趣味答疑、口算天天练或周末错题清零卷，轻松开启今日节奏。`
         ];

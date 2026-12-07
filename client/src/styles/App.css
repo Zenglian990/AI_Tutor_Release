@@ -1457,41 +1457,25 @@ body.eink-mode .action-card-cta {
   color: #000000 !important;
 }
 
-/* ☀️ 浅色护眼模式全局弹窗适配：消除 8+ 重型模态框强锁暗黑底色的主题割裂 */
+/* ☀️ 浅色护眼模式弹窗适配：仅对已全量接入 CSS 主题变量的表单/阅读型弹窗切换白底，
+   保留星图溯源/全真模考/连胜星火/战役沙盘/作文雷达/超管大盘的原生深色高反差太空舱配色，杜绝“白外壳+内联白字”撕裂！ */
 body.light-mode .modal-overlay,
 body.light-mode .mistake-overlay {
   background: rgba(15, 23, 42, 0.45) !important;
 }
 
 body.light-mode .theme-adaptive-modal,
-body.light-mode .knowledge-test-modal,
 body.light-mode .settings-modal,
-body.light-mode .roadmap-modal-card,
-body.light-mode .streak-modal-card,
-body.light-mode .trace-modal-card,
-body.light-mode .formula-modal-card,
-body.light-mode .essay-modal-card,
-body.light-mode .admin-modal-card {
+body.light-mode .formula-modal-card {
   background: #ffffff !important;
   color: #0f172a !important;
   border-color: #cbd5e1 !important;
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.16) !important;
 }
 
-body.light-mode .knowledge-test-modal h1,
-body.light-mode .knowledge-test-modal h2,
-body.light-mode .knowledge-test-modal h3,
-body.light-mode .knowledge-test-modal label,
-body.light-mode .knowledge-test-modal p,
 body.light-mode .settings-modal h2,
 body.light-mode .settings-modal h3,
 body.light-mode .settings-modal label,
-body.light-mode .roadmap-modal-card h2,
-body.light-mode .roadmap-modal-card h3,
-body.light-mode .streak-modal-card h2,
-body.light-mode .streak-modal-card h3,
-body.light-mode .trace-modal-card h2,
-body.light-mode .trace-modal-card h3,
 body.light-mode .formula-modal-card h2,
 body.light-mode .formula-modal-card h3 {
   color: #0f172a !important;
@@ -1568,46 +1552,6 @@ body.light-mode .formula-item-name {
 body.light-mode .formula-item-card button {
   color: #1e293b !important;
   border-color: #cbd5e1 !important;
-}
-
-body.light-mode .trace-modal-card .trace-modal-header {
-  background: linear-gradient(135deg, #f5f3ff, #eff6ff) !important;
-  border-bottom-color: #e2e8f0 !important;
-}
-
-body.light-mode .trace-modal-card input,
-body.light-mode .trace-modal-card select {
-  background: #f8fafc !important;
-  color: #0f172a !important;
-  border-color: #cbd5e1 !important;
-}
-
-body.light-mode .trace-modal-card p,
-body.light-mode .trace-modal-card div {
-  color: #1e293b;
-}
-
-body.light-mode .trace-modal-card button:not([style*="linear-gradient"]) {
-  color: #334155 !important;
-  border-color: #cbd5e1 !important;
-}
-
-body.light-mode .trace-modal-card button[style*="linear-gradient"] {
-  color: #ffffff !important;
-}
-
-body.light-mode .knowledge-test-modal {
-  background: #0f172a !important;
-  color: #f8fafc !important;
-  border-color: #334155 !important;
-}
-
-body.light-mode .knowledge-test-modal h1,
-body.light-mode .knowledge-test-modal h2,
-body.light-mode .knowledge-test-modal h3,
-body.light-mode .knowledge-test-modal label,
-body.light-mode .knowledge-test-modal p {
-  color: #f8fafc !important;
 }
 
 body.light-mode .settings-modal .settings-cancel-btn {

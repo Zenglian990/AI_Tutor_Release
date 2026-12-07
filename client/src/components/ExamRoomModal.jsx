@@ -423,7 +423,7 @@ export default function ExamRoomModal({
                             rehypePlugins={[[rehypeKatex, { strict: false, throwOnError: false }]]}
                             components={{ p: ({ children }) => <span style={{ margin: 0 }}>{children}</span> }}
                           >
-                            {preprocessLatex(sanitizeBrokenLatex(opt))}
+                            {preprocessLatex(sanitizeBrokenLatex(String(opt || '').replace(/^\s*[A-Da-d]\s*[.、．:：)\）]\s*/, '')))}
                           </ReactMarkdown>
                         </div>
                       </div>

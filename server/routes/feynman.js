@@ -6,6 +6,7 @@ const { extractClientAiHeaders } = require('../utils/aiHeaders');
 const { extractAndParseJson, extractLlmText } = require('../utils/jsonParser');
 const { requireQuotaOrVip } = require('../middleware/quota');
 const { formatGradeName } = require('../prompts/guidelines');
+const { formatStudentSalutation } = require('../utils/studentName');
 
 /**
  * 费曼以教代学评估服务 (Feynman Technique Reverse Tutoring Engine)
@@ -45,13 +46,14 @@ const DOMAIN_TERMS = {
 
 function evaluateFeynmanExplanation({ question = '', explanation = '', studentName = '同学', subject = '数学' }) {
   const text = (explanation || '').trim();
+  const teacherCall = formatStudentSalutation(studentName, '老师');
 
   // 1. 长度过短防御
   if (text.length < 8) {
     return {
       mastery_score: 55,
       stars: 2,
-      peer_reply: `小明挠了挠头：“${studentName}老师，我刚才有点走神没听明白，你能从第一步开始，详细讲讲是怎么想到的吗？”`,
+      peer_reply: `小明挠了挠头：“${teacherCall}，我刚才有点走神没听明白，你能从第一步开始，详细讲讲是怎么想到的吗？”`,
       follow_up_question: '你能先告诉我题目里哪个条件是最关键的突破口吗？',
       key_points_covered: [],
       praise: '万事开头难，大胆开口就是好样的！试着像给同桌讲悄悄话一样说出来吧！',
@@ -85,20 +87,20 @@ function evaluateFeynmanExplanation({ question = '', explanation = '', studentNa
   let followUp = '';
 
   if (text.includes('变号') || text.includes('移项')) {
-    peerReply = `小明恍然大悟：“哇！${studentName}老师，原来要把常数移到等号另一边！你讲得比黑板上清楚多了！”`;
+    peerReply = `小明恍然大悟：“哇！${teacherCall}，原来要把常数移到等号另一边！你讲得比黑板上清楚多了！”`;
     followUp = '但我有个小迷糊：为什么移过等号就要变号呢？如果不变号会发生什么可怕的事？';
   } else if (text.includes('全等') || text.includes('中点') || text.includes('辅助线')) {
-    peerReply = `小明连连点头：“天哪！${studentName}老师，这条辅助线加得太神了！两边三角形一下子就一模一样了！”`;
+    peerReply = `小明连连点头：“天哪！${teacherCall}，这条辅助线加得太神了！两边三角形一下子就一模一样了！”`;
     followUp = '那如果题目里的中点变成了角平分线，还能用这个倍长的方法吗？';
   } else if (text.includes('平均') || text.includes('余数') || text.includes('乘') || text.includes('除')) {
     peerReply = `小明拍手笑道：“我懂啦！就像分糖果一样，每人拿一样多才叫平均分！”`;
     followUp = '那如果最后剩下的糖果不够每人分一个，剩下的应该放在哪里呀？';
   } else if (detectedTerms.length > 0) {
     const term = detectedTerms[0];
-    peerReply = `小明记笔记道：“原来这里的关键是【${term}】！${studentName}老师讲得条理太清晰了！”`;
+    peerReply = `小明记笔记道：“原来这里的关键是【${term}】！${teacherCall}讲得条理太清晰了！”`;
     followUp = `你能再用一句最简单的话告诉我，为什么必须用到【${term}】吗？`;
   } else {
-    peerReply = `小明听得很投入：“哇，听${studentName}老师这么一梳理，我感觉自己摸到门道了！”`;
+    peerReply = `小明听得很投入：“哇，听${teacherCall}这么一梳理，我感觉自己摸到门道了！”`;
     followUp = '这道题如果让你出一道变式题考倒我，你会把哪个数字或者条件改掉？';
   }
 
@@ -150,7 +152,8 @@ router.post('/feynman/evaluate', requireQuotaOrVip('feynman'), async (req, res) 
       return res.json({ success: true, engine: 'quick-check', data: quickEval });
     }
 
-    const prompt = `你是“费曼以教代学”模式里好奇又爱钻研的虚拟同桌“小明”。当前你的“小老师”是${gradeLabel}的${student_name}同学，学科：${subject}。
+    const studentLabel = formatStudentSalutation(student_name, '同学');
+    const prompt = `你是“费曼以教代学”模式里好奇又爱钻研的虚拟同桌“小明”。当前你的“小老师”是${gradeLabel}的${studentLabel}，学科：${subject}。
 【原题/知识点】：${cleanQuestion || '学生自选知识点讲解'}
 【小老师刚才的讲解】：${cleanExplanation}
 

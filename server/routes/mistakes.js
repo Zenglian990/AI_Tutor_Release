@@ -209,7 +209,7 @@ router.get('/mistakes/review-challenge', requireQuotaOrVip('mistake_review'), as
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.7 }
       })
-    }, 2, 90000);
+    }, 2, 28000);
 
     const data = await response.json();
     const text = extractLlmText(data);
@@ -483,7 +483,7 @@ ${rootCauseDiagnosis && rootCauseDiagnosis.hasCrossGradeGap ? `【知识图谱�
           thinkingConfig: { thinkingBudget: 0 }
         }
       })
-    }, 2, 45000);
+    }, 2, 30000);
 
     const data = await response.json();
     const rawText = extractLlmText(data);

@@ -937,7 +937,7 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
     const attemptTimeoutMs = urlType === 'stream'
       ? Math.min(timeoutMs, 14000)
       : urlType === 'chat'
-        ? (timeoutMs >= 45000 ? Math.min(timeoutMs, 50000) : Math.min(timeoutMs, 22000))
+        ? (timeoutMs >= 35000 ? Math.min(timeoutMs, 40000) : Math.min(timeoutMs, 22000))
         : timeoutMs;
     const timeoutId = setTimeout(() => {
       try { controller.abort(); } catch (err) { logger.warn('Failed to abort controller on timeout:', err); }

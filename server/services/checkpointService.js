@@ -112,9 +112,12 @@ async function getStudyCheckpoint(db, profileId = 'default', subject = '') {
 /**
  * Formats natural reconnect greeting when student logs in or sends initial greeting.
  */
+const { formatStudentSalutation } = require('../utils/studentName');
+
 function formatResumeGreeting(checkpoint, studentName = '同学') {
+  const salutation = formatStudentSalutation(studentName, '同学');
   if (!checkpoint) {
-    return `${studentName}同学，欢迎来到课堂！今天咱们从哪个考点开始攻克？随时把题目发给我！`;
+    return `${salutation}，欢迎来到课堂！今天咱们从哪个考点开始攻克？随时把题目发给我！`;
   }
 
   const topic = checkpoint.concept_name || checkpoint.chapter_name || `${checkpoint.subject}核心模块`;
@@ -122,10 +125,10 @@ function formatResumeGreeting(checkpoint, studentName = '同学') {
   
   if (checkpoint.unresolved_question || checkpoint.last_query_snippet) {
     const hint = checkpoint.unresolved_question || checkpoint.last_query_snippet;
-    return `${studentName}同学，欢迎回来！咱们上次在【${topic}】${pctStr}探讨到题目“${hint}”。今天咱们不用从头复述，直接接上这里的思维断点继续攻破，准备好动笔了吗？`;
+    return `${salutation}，欢迎回来！咱们上次在【${topic}】${pctStr}探讨到题目“${hint}”。今天咱们不用从头复述，直接接上这里的思维断点继续攻破，准备好动笔了吗？`;
   }
 
-  return `${studentName}同学，欢迎回来！咱们上次学到了【${topic}】${pctStr}。今天直接从这里往下推进，准备好草稿纸了吗？`;
+  return `${salutation}，欢迎回来！咱们上次学到了【${topic}】${pctStr}。今天直接从这里往下推进，准备好草稿纸了吗？`;
 }
 
 /**

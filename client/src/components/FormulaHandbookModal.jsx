@@ -421,7 +421,7 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
         justifyContent: 'center',
         padding: '12px',
         paddingBottom: 'max(env(safe-area-inset-bottom, 24px), 36px)',
-        color: '#ffffff',
+        color: 'var(--text-primary, #f8fafc)',
         boxSizing: 'border-box'
       }}
     >
@@ -441,20 +441,20 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
         {/* Header */}
         <div style={{
           padding: '14px 18px',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+          borderBottom: '1px solid var(--border-color, rgba(255, 255, 255, 0.1))',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          background: 'rgba(15, 23, 42, 0.6)',
+          background: 'var(--bg-secondary, rgba(15, 23, 42, 0.6))',
           gap: '8px'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
             <span style={{ fontSize: '1.3rem', flexShrink: 0 }}>📖</span>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 'bold', fontSize: '1rem', color: '#60a5fa' }}>
-                中高考数理化必备公式与定理速查（初高中分学段）
+              <div style={{ fontWeight: 'bold', fontSize: '1rem', color: 'var(--accent-color, #60a5fa)' }}>
+                中高考数理化必备公式与定理速查（全学段分流）
               </div>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary, #94a3b8)' }}>
                 按学段精准过滤，避免超纲干扰，点击公式一键复制
               </div>
             </div>
@@ -464,9 +464,9 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
             onClick={onClose}
             aria-label="关闭公式宝典"
             style={{
-              background: 'rgba(255, 255, 255, 0.08)',
-              border: 'none',
-              color: '#e2e8f0',
+              background: 'var(--bg-tertiary, rgba(255, 255, 255, 0.08))',
+              border: '1px solid var(--border-color, transparent)',
+              color: 'var(--text-primary, #e2e8f0)',
               fontSize: '1.2rem',
               cursor: 'pointer',
               padding: '4px 10px',
@@ -479,7 +479,7 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
         </div>
 
         {/* Search Bar, Stage Filter & Subject Tabs */}
-        <div style={{ padding: '12px 16px', background: 'rgba(0, 0, 0, 0.25)', borderBottom: '1px solid rgba(255, 255, 255, 0.06)' }}>
+        <div style={{ padding: '12px 16px', background: 'var(--bg-tertiary, rgba(0, 0, 0, 0.25))', borderBottom: '1px solid var(--border-color, rgba(255, 255, 255, 0.06))' }}>
           {/* 学段分流栏 */}
           <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
             {[
@@ -495,9 +495,9 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
                   flex: 1,
                   padding: '5px 8px',
                   borderRadius: '8px',
-                  border: stageFilter === st.id ? '1px solid #a855f7' : '1px solid rgba(255,255,255,0.1)',
-                  background: stageFilter === st.id ? 'rgba(139, 92, 246, 0.28)' : 'rgba(255,255,255,0.04)',
-                  color: stageFilter === st.id ? '#f5f3ff' : '#94a3b8',
+                  border: stageFilter === st.id ? '1px solid #8b5cf6' : '1px solid var(--border-color, rgba(255,255,255,0.1))',
+                  background: stageFilter === st.id ? 'linear-gradient(135deg, #7c3aed, #6366f1)' : 'var(--bg-secondary, rgba(255,255,255,0.04))',
+                  color: stageFilter === st.id ? '#ffffff' : 'var(--text-secondary, #94a3b8)',
                   fontSize: '0.78rem',
                   fontWeight: 700,
                   cursor: 'pointer'
@@ -572,9 +572,9 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
                 width: '100%',
                 padding: '8px 14px',
                 borderRadius: '10px',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                background: 'rgba(15, 23, 42, 0.8)',
-                color: '#ffffff',
+                border: '1px solid var(--border-color, rgba(255, 255, 255, 0.15))',
+                background: 'var(--bg-secondary, rgba(15, 23, 42, 0.8))',
+                color: 'var(--text-primary, #f8fafc)',
                 fontSize: '0.84rem',
                 outline: 'none',
                 boxSizing: 'border-box'
@@ -639,7 +639,7 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                        <span className="formula-item-name" style={{ fontWeight: 600, fontSize: '0.88rem', color: '#f8fafc' }}>
+                        <span className="formula-item-name" style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary, #f8fafc)' }}>
                           {item.name}
                         </span>
                         <div style={{ display: 'flex', gap: '6px' }}>
@@ -696,13 +696,13 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
         {/* Footer */}
         <div style={{
           padding: '12px 18px',
-          background: 'rgba(15, 23, 42, 0.8)',
-          borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+          background: 'var(--bg-secondary, rgba(15, 23, 42, 0.8))',
+          borderTop: '1px solid var(--border-color, rgba(255, 255, 255, 0.08))',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           fontSize: '0.78rem',
-          color: '#64748b',
+          color: 'var(--text-secondary, #64748b)',
           flexShrink: 0
         }}>
           <span>按 ESC 键或点击右上角可快速关闭</span>
@@ -713,9 +713,9 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
               padding: '6px 16px',
               minHeight: '40px',
               borderRadius: '8px',
-              background: 'rgba(255, 255, 255, 0.1)',
-              color: '#ffffff',
-              border: '1px solid rgba(255, 255, 255, 0.2)',
+              background: 'var(--bg-tertiary, rgba(255, 255, 255, 0.1))',
+              color: 'var(--text-primary, #f8fafc)',
+              border: '1px solid var(--border-color, rgba(255, 255, 255, 0.2))',
               cursor: 'pointer',
               fontWeight: 600,
               touchAction: 'manipulation'

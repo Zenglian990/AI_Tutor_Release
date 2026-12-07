@@ -364,7 +364,7 @@ ${content}
     })
   };
 
-  const response = await fetchWithKeyRotation(buildChatURL, options, 3, 40000);
+  const response = await fetchWithKeyRotation(buildChatURL, options, 2, 32000);
   if (!response.ok) {
     const err = new Error(`LLM upstream returned status ${response.status}`);
     err.statusCode = response.status;

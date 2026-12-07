@@ -191,7 +191,7 @@ ${boundaryRule}
     };
 
     logger.info(`[HomeworkBatch] Calling vision model '${visionModel}' for student ${student_name}, profile ${targetPid}...`);
-    const aiRes = await fetchWithKeyRotation(buildChatURL, options, 4, 60000, visionModel, false);
+    const aiRes = await fetchWithKeyRotation(buildChatURL, options, 2, 35000, visionModel, false);
     
     if (!aiRes.ok) {
       const errText = await aiRes.text();

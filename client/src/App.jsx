@@ -2129,7 +2129,9 @@ function AppInner() {
           fontWeight: 600,
           pointerEvents: 'none'
         }}>
-          <span>{toast.type === 'error' ? '❌' : toast.type === 'success' ? '✅' : '💡'}</span>
+          {!/^\s*[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(String(toast.message || '')) && (
+            <span>{toast.type === 'error' ? '❌' : toast.type === 'success' ? '✅' : '💡'}</span>
+          )}
           <span>{toast.message}</span>
         </div>
       )}

@@ -24,6 +24,7 @@ const { sendToNetworkPrinter, formatExamForPrinter } = require('../services/prin
 const { isVerifiedAdminRequest } = require('../utils/adminAuth');
 const { resolveAuthorizedProfileId } = require('../middleware/auth');
 const { parseGradeNumber } = require('../utils/gradeParser');
+const { formatStudentSalutation } = require('../utils/studentName');
 
 
 
@@ -275,8 +276,8 @@ ${examStructure}
 2. 关于阅读大题/材料大题的拆分与合并：
    - 像**语文、英语**这种，大纲明确规定了“阅读理解占第13-21题”的，说明**每一个小问都有自己独立的题号**（13, 14...），所以**绝对不允许把它们合并**！必须为 13、14、15 各自生成独立的 JSON 对象！第一道小题放阅读材料，后面的小题直接写具体问题。
    - 像**历史、生物、物理**这种，大纲规定“第16题（14分）包含连环小问”的，说明这道大题只有一个总题号（16）。这种情况下，你**必须把所有小问 (1)xxx (2)xxx 合并在这一个 JSON 对象里**。但是在 \`question\` 文本里，**千万千万不要挤成一团**，必须使用 Markdown 的优美换行符（\\n\\n），把材料和下面的各个小问分段排版得清清楚楚！
-3. 【🚨 严禁“如图”却无图】：如果题目没有内嵌 \`\`\`mermaid 图形块，**绝对禁止**在题干中写“如图”、“如图所示”、“如图1”！无图题目必须用完整、无歧义的纯文字描述点、线、角和位置关系。
-4. 【🚨 严禁解析泄露自言自语试错草稿】：请在内部思考阶段完成全部数字验算，确保每道题条件充分、结果唯一且绝不超纲。输出的 \`question\`、\`answer\`、\`explanation\` 必须是定稿出版级文本，**绝对禁止**出现“不对、等一下、让我改一下条件、这样算出来无解”等草稿试错文字！
+3. 【🚨 严禁“如图”却无图 & 严禁命题人括号免责注记】：如果题目没有内嵌 \`\`\`mermaid 图形块，**绝对禁止**在题干中写“如图”、“如图所示”、“如图1”！无图题目必须直接用干净正式的几何题干语言给出条件，**绝对禁止**在 \`question\` 题干里附带任何诸如“（注：此处按常规位置处理）”、“（注：无需配图）”之类的命题人解释注记！
+4. 【🚨 严禁解析泄露试错草稿 & 保持解析精炼】：每道题的 \`explanation\` 请控制在 40-110 字的核心解题步骤与公式代入，清晰精炼，**绝对禁止**输出任何试错草稿或“不对、等一下、改一下条件”等自言自语！
 
 【Mermaid 几何图形支持】
 对于需要图形辅助理解的题目（如：平行线、相交线、三角形、坐标系平移、或者条形/扇形统计图），你必须在 question 文本中内嵌标准的 \`\`\`mermaid 代码块，这样前端能自动渲染出高水准的几何线段图或图表。
@@ -997,12 +998,12 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.25,
-            maxOutputTokens: 10240,
+            maxOutputTokens: 8192,
             responseMimeType: 'application/json',
-            thinkingConfig: { thinkingLevel: 'MEDIUM' }
+            thinkingConfig: { thinkingLevel: 'LOW' }
           }
         })
-      }, 3, 55000);
+      }, 2, 36000);
 
       const data = await response.json();
       const text = extractLlmText(data);
@@ -1026,8 +1027,11 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
 
       const cleanDraftMonologue = (txt) => {
         const s = String(txt || '').trim();
-        // 移除偶发的内部试错草稿口头禅，避免泄露给学生
-        return s.replace(/(?:等等|不对[，,]|让我(?:重新)?改一下(?:题目|条件)|这样算不出来|重算一下)[^\n。！？]*[。\n]?/g, '').trim() || s;
+        // 移除偶发的内部试错草稿口头禅与命题人自我免责括号注记，避免泄露给学生
+        return s
+          .replace(/[（(]\s*注[：:][^）)]{3,90}(?:处理|不提供图|无图|略)[^）)]*[）)]/g, '')
+          .replace(/(?:等等|不对[，,]|让我(?:重新)?改一下(?:题目|条件)|这样算不出来|重算一下)[^\n。！？]*[。\n]?/g, '')
+          .trim() || s;
       };
 
       paperObj.duration = paperObj.duration || getExamDuration(grade);
@@ -1035,7 +1039,7 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
       paperObj.isFallback = false;
       paperObj.questions = paperObj.questions.map((q, idx) => {
         const rawAns = String(q.answer || '').trim();
-        const rawQuestion = String(q.question || '');
+        const rawQuestion = cleanDraftMonologue(q.question || '');
         let normalizedType = q.type || 'choice';
         if (
           normalizedType === 'choice' &&
@@ -1048,6 +1052,7 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
         return {
           ...q,
           id: q.id ?? (idx + 1),
+          question: rawQuestion,
           type: normalizedType,
           explanation: cleanDraftMonologue(q.explanation || ''),
           score: Number.isFinite(parsedScore) && parsedScore > 0 ? parsedScore : defaultScore
@@ -1287,9 +1292,10 @@ router.post('/test-paper/grade', requireQuotaOrVip('test_paper_grade'), async (r
     const reportPrompt = getOverallReportPrompt(studentName, totalScore, questionsReport, maxTotalScore);
     
     const pendingReviewCount = results.filter(r => r.needsManualReview).length;
+    const salutation = formatStudentSalutation(studentName, '同学');
     let overallComment = pendingReviewCount > 0
-      ? `${studentName}同学，本次已批改得分 ${totalScore} / ${maxTotalScore} 分（另有 ${pendingReviewCount} 道主观题因云端批改繁忙暂标为【待复核】，请对照标准解析自查加分）。`
-      : `${studentName}同学，你本次获得了 ${totalScore} / ${maxTotalScore} 分。请对照错题解析查漏补缺，继续加油！`;
+      ? `${salutation}，本次已批改得分 ${totalScore} / ${maxTotalScore} 分（另有 ${pendingReviewCount} 道主观题因云端批改繁忙暂标为【待复核】，请对照标准解析自查加分）。`
+      : `${salutation}，你本次获得了 ${totalScore} / ${maxTotalScore} 分。请对照错题解析查漏补缺，继续加油！`;
     try {
       const reportResponse = await fetchWithKeyRotation(buildChatURL, {
         method: 'POST',
@@ -1521,7 +1527,7 @@ ${canonicalSummary}
           thinkingConfig: { thinkingBudget: 0 }
         }
       })
-    }, 4, 45000);
+    }, 2, 32000);
 
     const data = await response.json();
     const rawText = extractLlmText(data);

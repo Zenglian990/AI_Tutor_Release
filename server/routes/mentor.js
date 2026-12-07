@@ -8,6 +8,7 @@ const { formatGradeName } = require('../prompts/guidelines');
 const { resolveAuthorizedProfileId } = require('../middleware/auth');
 const { NODE_ENV } = require('../config');
 const logger = require('../services/logger');
+const { formatStudentSalutation } = require('../utils/studentName');
 
 /**
  * GET /api/mentor/daily-briefing
@@ -78,7 +79,8 @@ router.get('/mentor/daily-briefing', async (req, res) => {
     }
 
     const gradeLabel = formatGradeName(grade);
-    let greetingHeadline = `${resolvedName}同学，名师今日备课便签已就绪！`;
+    const salutation = formatStudentSalutation(resolvedName, '同学');
+    let greetingHeadline = `${salutation}，名师今日备课便签已就绪！`;
     let suggestedMission = null;
 
     if (dueMistakes.length > 0) {
@@ -94,7 +96,7 @@ router.get('/mentor/daily-briefing', async (req, res) => {
         mistakeId: topMistake.id,
         actionLabel: '立即开启靶向微测'
       };
-      greetingHeadline = `${resolvedName}同学，昨日有 ${dueMistakes.length} 道错题已进入艾宾浩斯复习窗口！`;
+      greetingHeadline = `${salutation}，昨日有 ${dueMistakes.length} 道错题已进入艾宾浩斯复习窗口！`;
     } else {
       suggestedMission = {
         type: 'concept_breakthrough',
@@ -151,7 +153,7 @@ router.post('/mentor/hint', async (req, res) => {
 
     res.json({
       success: true,
-      hint: `${student_name}同学别着急，老师给你一个破题支架：\n${randomHint}\n拿起笔在草稿纸上画出第一笔试一试！`
+      hint: `${formatStudentSalutation(student_name, '同学')}别着急，老师给你一个破题支架：\n${randomHint}\n拿起笔在草稿纸上画出第一笔试一试！`
     });
   } catch (err) {
     logger.error('[MentorHint] Error providing hint:', err);

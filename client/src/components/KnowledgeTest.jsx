@@ -368,7 +368,8 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
     setReport(null);
     const controller = new AbortController();
     generateAbortRef.current = controller;
-    const timer = setTimeout(() => controller.abort(), 90000);
+    // 严格高于后端组卷最大预算 (2x36s=72s) + 保底装配余量，确保后端权威保底卷始终能送达而不被前端提前掐断
+    const timer = setTimeout(() => controller.abort(), 105000);
     try {
       const res = await authFetch('/api/test-paper/generate', {
         method: 'POST',
@@ -409,8 +410,9 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
       const wasUserCancel = generateAbortRef.current === null;
       generateAbortRef.current = null;
       if (!wasUserCancel) {
-        const msg = e.name === 'AbortError' ? '组卷请求超时，请重试' : e.message;
-        alert(`❌ 出卷失败：${msg}。请重试。`);
+        const rawMsg = e.name === 'AbortError' ? '组卷请求超时' : String(e.message || '网络请求异常').replace(/[。！!]+$/, '');
+        const suffix = rawMsg.includes('请重试') ? '' : '，请重试';
+        alert(`❌ 出卷失败：${rawMsg}${suffix}。`);
       }
       setStage('setup');
     }
@@ -475,8 +477,9 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
       setStage('report');
     } catch (e) {
       clearTimeout(timer);
-      const msg = e.name === 'AbortError' ? '批改超时，请重试' : e.message;
-      alert(`❌ 批改失败：${msg}。请重试。`);
+      const rawMsg = e.name === 'AbortError' ? '批改请求超时' : String(e.message || '网络请求异常').replace(/[。！!]+$/, '');
+      const suffix = rawMsg.includes('请重试') ? '' : '，请重试';
+      alert(`❌ 批改失败：${rawMsg}${suffix}。`);
       setStage('testing');
     }
   };
