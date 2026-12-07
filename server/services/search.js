@@ -75,39 +75,25 @@ async function searchCanonicalQuestions(query, grade, subject, limit = 2) {
   const db = getSqliteDb();
   if (!db) return [];
   try {
-    let gradeCondition = 'grade LIKE ?';
-    let gradeParams = ['%'];
-    if (grade) {
-      const gStr = String(grade).trim();
-      const numMatch = gStr.match(/^(1[0-2]|[1-9])(?:_|$)/);
-      const parsedNum = numMatch ? parseInt(numMatch[1], 10) : null;
+    const {
+      buildCanonicalGradeSql,
+      isCleanInScopeCanonicalQuestion
+    } = require('./canonicalQuestions');
+    const cleanSubj = subject ? subject.replace(/[\s\-_]/g, '') : '数学';
 
-      if (parsedNum === 10 || gStr.includes('高一') || gStr.includes('10_')) {
-        gradeCondition = "(grade LIKE '10%' OR grade LIKE '%高一%' OR grade LIKE '%高中%' OR grade LIKE '%高考%')";
-        gradeParams = [];
-      } else if (parsedNum === 11 || gStr.includes('高二') || gStr.includes('11_')) {
-        gradeCondition = "(grade LIKE '11%' OR grade LIKE '%高二%' OR grade LIKE '%高中%' OR grade LIKE '%高考%')";
-        gradeParams = [];
-      } else if (parsedNum === 12 || gStr.includes('高三') || gStr.includes('12_') || gStr.includes('senior') || gStr.includes('高考')) {
-        gradeCondition = "(grade LIKE '12%' OR grade LIKE '%高三%' OR grade LIKE '%高中%' OR grade LIKE '%高考%')";
-        gradeParams = [];
-      } else if (parsedNum === 7 || gStr.includes('初一')) {
-        gradeCondition = "(grade LIKE '7%' OR grade LIKE '%七年级%' OR grade LIKE '%初一%')";
-        gradeParams = [];
-      } else if (parsedNum === 8 || gStr.includes('初二')) {
-        gradeCondition = "(grade LIKE '8%' OR grade LIKE '%八年级%' OR grade LIKE '%初二%')";
-        gradeParams = [];
-      } else if (parsedNum === 9 || gStr.includes('初三')) {
-        gradeCondition = "(grade LIKE '9%' OR grade LIKE '%九年级%' OR grade LIKE '%初三%')";
-        gradeParams = [];
-      } else if (parsedNum && parsedNum >= 1 && parsedNum <= 6) {
-        // 严格限定开头为 1-6 且排除 10/11/12，绝不串入高中或跨年级题目
-        gradeCondition = "(grade = ? OR grade LIKE ? OR grade LIKE ?)";
-        gradeParams = [String(parsedNum), `${parsedNum}_%`, `%${parsedNum}年级%`];
-      }
+    let normalizedGrade = String(grade || '').trim();
+    if (normalizedGrade) {
+      if (normalizedGrade.includes('高一')) normalizedGrade = normalizedGrade.includes('下') ? '10_down' : '10_up';
+      else if (normalizedGrade.includes('高二')) normalizedGrade = normalizedGrade.includes('下') ? '11_down' : '11_up';
+      else if (normalizedGrade.includes('高三') || normalizedGrade.includes('高考') || normalizedGrade === 'senior') normalizedGrade = '12_up';
+      else if (normalizedGrade.includes('初一') || normalizedGrade.includes('七年级')) normalizedGrade = normalizedGrade.includes('下') ? '7_down' : '7_up';
+      else if (normalizedGrade.includes('初二') || normalizedGrade.includes('八年级')) normalizedGrade = normalizedGrade.includes('下') ? '8_down' : '8_up';
+      else if (normalizedGrade.includes('初三') || normalizedGrade.includes('九年级')) normalizedGrade = normalizedGrade.includes('下') ? '9_down' : '9_up';
     }
 
-    const cleanSubj = subject ? subject.replace(/[\s\-_]/g, '') : '数学';
+    const { sql: gradeCondition, params: gradeParams } = normalizedGrade
+      ? buildCanonicalGradeSql(normalizedGrade, cleanSubj)
+      : { sql: '1=1', params: [] };
 
     // 高优先级提取核心学科概念词，避免“函数/区间/求”这种泛词落空或用单字“函数”拉出无关的逻辑命题/集合题
     const coreConceptMatches = (query || '').match(/导数|导函数|极值|最值|最大值|最小值|单调递增|单调递减|单调|切线|零点|对称轴|周期性|椭圆|双曲线|抛物线|圆锥曲线|离心率|数列|等差|等比|向量|三角|正弦|余弦|概率|二项式|排列组合|立体几何|空间向量|不等式|对数|指数|复数|集合|一元二次|因式分解|勾股|相似|全等|一次函数|反比例|鸡兔同笼|周长|面积|分数|小数|牛顿|欧姆|洛伦兹|电场|磁场|功和能|原电池|电解池|化学平衡|勒夏特列|守恒|物质的量|光合作用|呼吸作用|减数分裂|基因|文言|古诗|修辞|议论文/g) || [];
@@ -137,16 +123,18 @@ async function searchCanonicalQuestions(query, grade, subject, limit = 2) {
         topKw.forEach(k => params.push(`%${k}%`, `%${k}%`, `%${k}%`));
       }
       sql += ' ORDER BY match_score DESC, id ASC LIMIT ?';
-      params.push(limit);
-      rows = await db.all(sql, params);
+      params.push(Math.max(limit * 10, 30));
+      const rawRows = await db.all(sql, params);
+      rows = rawRows.filter(r => isCleanInScopeCanonicalQuestion(r, normalizedGrade, cleanSubj)).slice(0, limit);
     }
 
     // 仅在无具体关键词的泛问场景才回落精选典例；有明确知识点关键词却未命中时绝不硬塞不相关的集合题张冠李戴
     if (rows.length === 0 && keywords.length === 0) {
-      rows = await db.all(
+      const rawFallback = await db.all(
         `SELECT id, question, analysis, key_insight, chapter, source, standard_answer FROM canonical_questions WHERE ${gradeCondition} AND subject LIKE ? ORDER BY id ASC LIMIT ?`,
-        [...gradeParams, `%${cleanSubj}%`, limit]
+        [...gradeParams, `%${cleanSubj}%`, Math.max(limit * 10, 30)]
       );
+      rows = rawFallback.filter(r => isCleanInScopeCanonicalQuestion(r, normalizedGrade, cleanSubj)).slice(0, limit);
     }
 
     return rows.map(r => ({

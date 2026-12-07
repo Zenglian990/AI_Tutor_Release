@@ -244,7 +244,7 @@ test('v1.8.3 Static Gate-5: 真实 39,114 种子题库上下册严格隔离且 1
       assert.equal(q.grade, '8_up');
       const allText = `${q.question} ${q.chapter || ''} ${q.analysis || ''}`;
       assert.ok(
-        !/勾股|平行四边形|▱|一次函数|二次根式|方差|标准差|中位数|众数|实数根|一元二次|相似|锐角三角函数/.test(allText),
+        !/勾股|平行四边形|▱|一次函数|二次根式|(?<!平)方差|标准差|中位数|众数|实数根|一元二次|相似|锐角三角函数/.test(allText),
         `Leaked out-of-syllabus question into 8_up: id=${q.id} ${q.chapter} ${q.question}`
       );
       assert.match(

@@ -431,11 +431,11 @@ test('Remediation G2: Knowledge graph roadmap filters nodes by subject', async (
   assert.ok(physicsRoadmap.totalNodesCount >= 2);
 });
 
-test('Remediation M6: LaTeX math delimiters replace \\( with $ and \\) with $', () => {
+test('Remediation M6: LaTeX math delimiters replace \\( with tight $...$ compatible with remark-math', () => {
   const { preprocessLatex } = require('../client/src/utils/math');
   const input = '已知 \\( x = 1 \\) 和 \\[ y = 2 \\]';
   const res = preprocessLatex(input);
-  assert.ok(res.includes('$ x = 1 $'));
-  assert.ok(!res.includes('$$ x = 1 $$'));
+  assert.ok(res.includes('$x = 1$'));
+  assert.ok(!res.includes('$$x = 1$$'));
 });
 
