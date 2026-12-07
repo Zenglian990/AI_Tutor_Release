@@ -2,7 +2,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+const zlib = require('node:zlib');
+const sqlite3 = require('sqlite3');
 const { formatStudentSalutation } = require('../server/utils/studentName');
+const {
+  buildCanonicalGradeSql,
+  isCleanInScopeCanonicalQuestion
+} = require('../server/services/canonicalQuestions');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -109,9 +116,14 @@ test('v1.8.2 Static Gate-3: 后端路由全部 fetchWithKeyRotation 总耗时预
         if (m) {
           const retries = parseInt(m[1], 10);
           const timeoutMs = parseInt(m[2], 10);
-          const effectivePerAttempt = Math.min(timeoutMs, 40000);
-          const worstTotalMs = retries * effectivePerAttempt;
-          if (retries > 4 || timeoutMs > 45000 || worstTotalMs > 85000) {
+          const hasLongGen = /allowLongGeneration\s*:\s*true/.test(block);
+          const budgetMatch = block.match(/totalBudgetMs\s*:\s*(\d+)/);
+          const explicitBudget = budgetMatch ? parseInt(budgetMatch[1], 10) : 0;
+          const maxCap = hasLongGen ? 68000 : 40000;
+          const effectivePerAttempt = Math.min(timeoutMs, maxCap);
+          const worstTotalMs = explicitBudget > 0 ? explicitBudget : (retries * effectivePerAttempt);
+          const maxAllowedTimeout = hasLongGen ? 68000 : 45000;
+          if (retries > 4 || timeoutMs > maxAllowedTimeout || worstTotalMs > 85000) {
             violations.push(`${path.basename(f)}:${i + 1} retries=${retries}, timeoutMs=${timeoutMs}, worstTotalMs=${worstTotalMs}`);
           }
         }
@@ -149,4 +161,75 @@ test('v1.8.2 Static Gate-4: Toast 自动去重前置 Emoji、考场选项剥离�
     !gateCode.includes('ai_tutor_parent_session'),
     'ParentalGate must NOT read non-existent orphan key ai_tutor_parent_session'
   );
+});
+
+test('v1.8.3 Static Gate-5: 真实 39,114 种子题库上下册严格隔离且 100% 拦截错标勾股定理/平行四边形及无图“如图”残题', async () => {
+  const g8Up = buildCanonicalGradeSql('8_up');
+  assert.equal(g8Up.sql, 'grade = ?');
+  assert.deepEqual(g8Up.params, ['8_up']);
+
+  const g8Down = buildCanonicalGradeSql('8_down');
+  assert.equal(g8Down.sql, '(grade = ? OR grade = ?)');
+  assert.deepEqual(g8Down.params, ['8_down', '8_up']);
+
+  // 显式回归：拦截外部题库标为 8_up 但实际属于八下/九年级的超纲题与无图“如图”残题
+  assert.equal(
+    isCleanInScopeCanonicalQuestion(
+      { question: '在直角三角形ABC中，∠C=90°，AC=6，BC=8，则斜边AB的长是（ ）。', chapter: '勾股定理', analysis: '由勾股定理得10' },
+      '8_up',
+      '数学'
+    ),
+    false
+  );
+  assert.equal(
+    isCleanInScopeCanonicalQuestion(
+      { question: '如图，在▱ABCD中，∠BAD=60°，AB=4，求对角线长。', chapter: '四边形(特殊平行四边形)', analysis: '' },
+      '8_up',
+      '数学'
+    ),
+    false
+  );
+  assert.equal(
+    isCleanInScopeCanonicalQuestion(
+      { question: '测试新题：圆的半径为 2 cm，其面积是（ ）cm²。', chapter: '', analysis: '' },
+      '6_up',
+      '数学'
+    ),
+    false
+  );
+
+  // 对仓库真实 data/canonical_questions.db.gz 执行端到端 SQL + 过滤器实测验证
+  const gzPath = path.join(ROOT, 'data/canonical_questions.db.gz');
+  assert.ok(fs.existsSync(gzPath), 'canonical_questions.db.gz must exist');
+  const tmpDbPath = path.join(os.tmpdir(), `gate5_cq_${process.pid}_${Date.now()}.db`);
+  fs.writeFileSync(tmpDbPath, zlib.gunzipSync(fs.readFileSync(gzPath)));
+
+  try {
+    const rows = await new Promise((resolve, reject) => {
+      const db = new sqlite3.Database(tmpDbPath);
+      db.all(
+        `SELECT * FROM canonical_questions WHERE subject = ? AND ${g8Up.sql} ORDER BY id ASC LIMIT 80`,
+        ['数学', ...g8Up.params],
+        (err, res) => {
+          db.close(() => (err ? reject(err) : resolve(res)));
+        }
+      );
+    });
+
+    const clean8Up = rows.filter(r => isCleanInScopeCanonicalQuestion(r, '8_up', '数学'));
+    assert.ok(clean8Up.length > 0, 'Should retain clean authentic 8_up questions from 39,114 seed DB');
+    for (const q of clean8Up) {
+      assert.equal(q.grade, '8_up');
+      const allText = `${q.question} ${q.chapter || ''} ${q.analysis || ''}`;
+      assert.ok(
+        !/勾股|平行四边形|▱|一次函数|二次根式|一元二次|相似|锐角三角函数/.test(allText),
+        `Leaked out-of-syllabus question into 8_up: id=${q.id} ${q.chapter} ${q.question}`
+      );
+      if (/如图|下图|图中/.test(q.question)) {
+        assert.ok(q.question.includes('```mermaid'), `Leaked missing-figure question: id=${q.id}`);
+      }
+    }
+  } finally {
+    try { fs.unlinkSync(tmpDbPath); } catch (_) {}
+  }
 });

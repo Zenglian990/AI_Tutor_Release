@@ -863,6 +863,8 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
   let lastError = null;
   const loopLimit = hasClientGeminiKey ? Math.min(maxRetries, 3) : Math.min(maxRetries, 6);
   let consecutiveErrors = 0;
+  const rotationStartedAt = Date.now();
+  const totalBudgetMs = Number(options?.totalBudgetMs) > 0 ? Number(options.totalBudgetMs) : 0;
   const triedGeminiModels = new Set([currentModel]);
 
   const stableGeminiModel = 'gemini-3.6-flash';
@@ -885,6 +887,13 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
     if (consecutiveErrors >= 4) {
       logger.warn('[KeyPool] Circuit breaker triggered after 4 consecutive network/API failures.');
       break;
+    }
+    if (totalBudgetMs > 0 && attempt > 0) {
+      const remainingMs = totalBudgetMs - (Date.now() - rotationStartedAt);
+      if (remainingMs < 12000) {
+        logger.warn(`[Gateway] Total time budget nearly exhausted (remaining=${remainingMs}ms < 12000ms), stopping retry loop cleanly.`);
+        break;
+      }
     }
 
     if (options.signal && options.signal.aborted) {
@@ -934,11 +943,16 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
     }
 
     const controller = new AbortController();
-    const attemptTimeoutMs = urlType === 'stream'
+    const maxChatAttemptMs = options?.allowLongGeneration ? 68000 : 40000;
+    let attemptTimeoutMs = urlType === 'stream'
       ? Math.min(timeoutMs, 14000)
       : urlType === 'chat'
-        ? (timeoutMs >= 35000 ? Math.min(timeoutMs, 40000) : Math.min(timeoutMs, 22000))
+        ? (timeoutMs >= 35000 ? Math.min(timeoutMs, maxChatAttemptMs) : Math.min(timeoutMs, 22000))
         : timeoutMs;
+    if (totalBudgetMs > 0) {
+      const remainingMs = Math.max(4000, totalBudgetMs - (Date.now() - rotationStartedAt));
+      attemptTimeoutMs = Math.min(attemptTimeoutMs, remainingMs);
+    }
     const timeoutId = setTimeout(() => {
       try { controller.abort(); } catch (err) { logger.warn('Failed to abort controller on timeout:', err); }
     }, attemptTimeoutMs);
@@ -1098,9 +1112,12 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
   const canFallbackDomestic = (urlType === 'chat' || urlType === 'stream') && !effectiveSkipDeepSeek &&
     ((!isIsolatedClient && hasAnyServerDomesticKey) || hasClientDomesticKey || hasClientUrl);
 
-  if (canFallbackDomestic) {
+  const remainingForDomestic = totalBudgetMs > 0
+    ? (totalBudgetMs - (Date.now() - rotationStartedAt))
+    : timeoutMs;
+  if (canFallbackDomestic && remainingForDomestic >= 15000) {
     try {
-      return await fetchDeepSeek(urlType, options, null, timeoutMs);
+      return await fetchDeepSeek(urlType, options, null, Math.min(timeoutMs, remainingForDomestic));
     } catch (fallbackErr) {
       logger.error(`[Gateway] Fallback DeepSeek failed as well: ${fallbackErr.message}`);
       throw lastError || fallbackErr;

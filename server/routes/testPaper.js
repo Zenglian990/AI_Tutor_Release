@@ -18,7 +18,11 @@ const { getChapters } = require('../utils/dataLoader');
 const { GRADE_ALIASES, getCurriculumBoundaryRule } = require('../prompts/guidelines');
 const { decryptField } = require('../utils/crypto');
 const { diagnosePrerequisiteKnowledge, formatGraphRAGPromptSection } = require('../services/knowledgeGraph');
-const { lookupCanonicalQuestion } = require('../services/canonicalQuestions');
+const {
+  lookupCanonicalQuestion,
+  buildCanonicalGradeSql,
+  isCleanInScopeCanonicalQuestion
+} = require('../services/canonicalQuestions');
 const { extractAndParseJson, extractLlmText } = require('../utils/jsonParser');
 const { sendToNetworkPrinter, formatExamForPrinter } = require('../services/printerService');
 const { isVerifiedAdminRequest } = require('../utils/adminAuth');
@@ -80,7 +84,14 @@ function getGeneratePrompt(grade, subject, type, chapterName, chapterDesc, sylla
   } else if (type === 'real_exam') {
     const reg = region || (isHighSchool ? '新高考名校示范大卷' : '全国百强重点名校');
     const yr = examYear || '2025-2026';
-    scopeStr = `当前测试范围为【${reg}·${yr}学年${isHighSchool ? '高考' : '中考'}/期末全真模拟示范大卷】。请严格对标${isHighSchool ? '新高考' : '中考'}与各省名校统考试卷的命题结构与难度阶梯，既包含基础巩固考点，又包含综合创新与压轴思维题。`;
+    const examStageTitle = isHighSchool
+      ? (rawGrade === '12' ? '高考/高三全真模拟示范大卷' : `${friendlyGrade}名校期末统考全真模拟示范大卷`)
+      : (rawGrade === '9'
+          ? '中考/九年级全真模拟示范大卷'
+          : (isPrimarySchool
+              ? `${friendlyGrade}重点小学期末统考全真模拟示范大卷`
+              : `${friendlyGrade}重点中学期末统考全真模拟示范大卷`));
+    scopeStr = `当前测试范围为【${reg}·${yr}学年${examStageTitle}】。请严格对标各省名校${friendlyGrade}统考试卷的命题结构与难度阶梯，严格限定在【${friendlyGrade}】及以前已学章节内（严禁超前引入尚未学习的下册或高年级超纲考点！），既包含基础巩固考点，又包含本册综合创新与压轴思维题。`;
   } else if (type === 'unit' && chapterName) {
     scopeStr = `当前测试范围为特定单元章节：《${chapterName}》（章节描述：${chapterDesc}）。
 【重中之重】虽然这是单元测试，但你必须**严格保持下方规定的大考题量和总分（绝不允许删减题数！）**。如果本单元缺少某种题型的素材（例如本单元没有古诗文或文言文），请你引入相关的课外拓展素材，或者将其他考点的题量翻倍填补，务必凑齐规定的总题目数和总分值，保证试卷的体量足够庞大和严肃！`;
@@ -574,7 +585,13 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
         { type: 'blank', score: 20, question: '用所给词的适当形式填空：Look! The students ______ (read) English aloud in the classroom.', answer: 'are reading', explanation: 'Look 提示现在进行时，主语复数用 are reading。' },
         { type: 'essay', score: isPrimarySchool ? 40 : 90, question: '【书面表达】请用英语写一篇短文介绍你最喜欢的学科及原因（My Favorite Subject）。', answer: '要点完整，时态一致，句型正确。', explanation: '注意主谓一致与连词 because / so 的正确使用。' }
       ],
-      '物理': [
+      '物理': grade === '8_up' ? [
+        { type: 'choice', score: 15, question: '一个实心铜球质量为 $890\\text{g}$，铜的密度为 $8.9\\text{g/cm}^3$，则其体积为（　　）', options: ['A. $10\\text{cm}^3$', 'B. $100\\text{cm}^3$', 'C. $1000\\text{cm}^3$', 'D. $89\\text{cm}^3$'], answer: 'B', explanation: '由 $V = \\frac{m}{\\rho} = \\frac{890}{8.9} = 100\\text{cm}^3$。' },
+        { type: 'choice', score: 15, question: '焦距为 $10\\text{cm}$ 的凸透镜，当物体放在距透镜 $25\\text{cm}$ 处时，在光屏上成清晰的像的性质是（　　）', options: ['A. 倒立、缩小的实像', 'B. 倒立、放大的实像', 'C. 正立、放大的虚像', 'D. 等大、倒立的实像'], answer: 'A', explanation: '物距 $u = 25\\text{cm} > 2f (20\\text{cm})$，成倒立、缩小的实像（照相机原理）。' },
+        { type: 'blank', score: 15, question: '一列高铁在平直轨道上匀速行驶，$5\\text{min}$ 内通过的路程为 $25\\text{km}$，则该高铁的速度为 ______ $\\text{km/h}$。', answer: '300', explanation: '$t = 5\\text{min} = \\frac{1}{12}\\text{h}$，$v = \\frac{s}{t} = 25 \\times 12 = 300\\text{km/h}$。' },
+        { type: 'blank', score: 15, question: '标准大气压下，纯水的沸点为 ______ $^{\\circ}\\text{C}$。', answer: '100', explanation: '标准大气压下水的沸点是 $100^\\circ\\text{C}$。' },
+        { type: 'essay', score: 40, question: '【质量与密度综合实验计算】一只空瓶质量为 $200\\text{g}$，装满水后总质量为 $700\\text{g}$；若倒掉水擦干后装满某种液体，总质量为 $600\\text{g}$（$\\rho_{\\text{水}} = 1.0\\text{g/cm}^3$）。求：(1) 瓶子的容积；(2) 该未知液体的密度。', answer: '(1) $500\\text{cm}^3$；(2) $0.8\\text{g/cm}^3$。', explanation: '水的质量 $m_{\\text{水}} = 500\\text{g}$，容积 $V = 500\\text{cm}^3$；液体质量 $m_{\\text{液}} = 400\\text{g}$，密度 $\\rho = 400 / 500 = 0.8\\text{g/cm}^3$。' }
+      ] : [
         { type: 'choice', score: 15, question: isHighSchool ? '一质量为 $m$、电荷量为 $q$ 的带电粒子以速度 $v$ 垂直射入磁感应强度为 $B$ 的匀强磁场中，其做匀速圆周运动的半径 $R$ 为（　　）' : '一个实心铜球质量为 $890\\text{g}$，铜的密度为 $8.9\\text{g/cm}^3$，则其体积为（　　）', options: isHighSchool ? ['A. $\\frac{mv}{qB}$', 'B. $\\frac{qB}{mv}$', 'C. $\\frac{mv^2}{qB}$', 'D. $\\frac{2\\pi m}{qB}$'] : ['A. $10\\text{cm}^3$', 'B. $100\\text{cm}^3$', 'C. $1000\\text{cm}^3$', 'D. $89\\text{cm}^3$'], answer: isHighSchool ? 'A' : 'B', explanation: isHighSchool ? '由 $qvB = m\\frac{v^2}{R}$ 解得 $R = \\frac{mv}{qB}$。' : '由 $V = \\frac{m}{\\rho} = \\frac{890}{8.9} = 100\\text{cm}^3$。' },
         { type: 'choice', score: 15, question: isHighSchool ? '关于牛顿运动定律，下列说法正确的是（　　）' : '在串联电路中，若电源电压不变，滑动变阻器阻值增大，则电路总电流（　　）', options: isHighSchool ? ['A. 物体的速度越大，惯性越大', 'B. 合外力为零时，物体一定处于静止状态', 'C. 作用力与反作用力总是大小相等、方向相反且作用在不同物体上', 'D. 力是维持物体运动的原因'] : ['A. 变大', 'B. 变小', 'C. 不变', 'D. 先变大后变小'], answer: isHighSchool ? 'C' : 'B', explanation: isHighSchool ? '惯性只与质量有关；合外力为零可静止或匀速直线运动；C 为牛顿第三定律。' : '由欧姆定律 $I = U/R$，总电阻增大则电流变小。' },
         { type: 'blank', score: 15, question: isHighSchool ? '质量为 $2\\text{kg}$ 的物体在 $10\\text{N}$ 的恒定合外力作用下由静止开始运动，$3\\text{s}$ 末的速度大小为 ______ $\\text{m/s}$。' : '一个电阻为 $10\\Omega$ 的定值电阻两端电压为 $6\\text{V}$，通过它的电流为 ______ $\\text{A}$。', answer: isHighSchool ? '15' : '0.6', explanation: isHighSchool ? '$a = F/m = 5\\text{m/s}^2$，$v = at = 15\\text{m/s}$。' : '$I = U/R = 6/10 = 0.6\\text{A}$。' },
@@ -653,25 +670,15 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
   try {
     const db = getSqliteDb();
     if (db) {
-      let gradeSql = "grade = ? OR grade LIKE ?";
-      let gradeParams = [grade || 'all', rawGrade ? `${rawGrade}_%` : '%'];
-      if (isHighSchool) {
-        gradeSql = "(grade LIKE '10%' OR grade LIKE '11%' OR grade LIKE '12%' OR grade LIKE '%高%' OR grade LIKE '%高考%')";
-        gradeParams = [];
-      } else if (isPrimarySchool) {
-        gradeSql = "(grade = ? OR grade LIKE ?)";
-        gradeParams = [rawGrade, `${rawGrade}_%`];
-      } else if (rawGrade) {
-        gradeSql = "(grade = ? OR grade LIKE ?)";
-        gradeParams = [rawGrade, `${rawGrade}_%`];
-      }
+      const { sql: gradeSql, params: gradeParams } = buildCanonicalGradeSql(grade);
 
       const choiceRows = await db.all(
         `SELECT * FROM canonical_questions WHERE subject = ? AND ${gradeSql} AND options IS NOT NULL AND length(trim(options)) > 3 ORDER BY id ASC LIMIT ?`,
-        [subject, ...gradeParams, targetChoices * 2]
+        [subject, ...gradeParams, 60]
       );
       for (const r of choiceRows) {
         if (questions.filter(q => q.type === 'choice').length >= targetChoices) break;
+        if (!isCleanInScopeCanonicalQuestion(r, grade, subject)) continue;
         let opts = [];
         try {
           if (r.options.startsWith('[')) {
@@ -695,10 +702,11 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
 
       const blankRows = await db.all(
         `SELECT * FROM canonical_questions WHERE subject = ? AND ${gradeSql} AND (options IS NULL OR length(trim(options)) <= 3) ORDER BY id ASC LIMIT ?`,
-        [subject, ...gradeParams, targetBlanks * 2]
+        [subject, ...gradeParams, 60]
       );
       for (const r of blankRows) {
         if (questions.filter(q => q.type === 'blank').length >= targetBlanks) break;
+        if (!isCleanInScopeCanonicalQuestion(r, grade, subject)) continue;
         pushUnique({
           type: 'blank',
           question: r.question.includes('____') ? r.question : `${r.question} ______。`,
@@ -909,7 +917,7 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
     { type: 'essay', score: 18, question: '【几何推理与角平分线】已知点 $O$ 在直线 $AB$ 上，$\\angle AOC = 60^\\circ$，$OD$ 平分 $\\angle AOC$，$OE$ 平分 $\\angle BOC$。\n(1) 求 $\\angle DOE$ 的度数；\n(2) 若射线 $OC$ 绕点 $O$ 在上半平面旋转，$\\angle DOE$ 是否改变？说明理由。', answer: '(1) $90^\\circ$；(2) 不改变，恒为 $90^\\circ$。', explanation: '$\\angle DOE = \\frac{1}{2}(\\angle AOC + \\angle BOC) = 90^\\circ$。' },
     { type: 'essay', score: 20, question: '【实际应用建模】某校组织初中学生研学，若单独租用 $45$ 座客车刚好坐满；若单独租用 $60$ 座客车，可少租 $1$ 辆且空出 $15$ 个座位。求参加研学的学生总人数。', answer: '225 人。', explanation: '设 $45$ 座车 $x$ 辆，$45x = 60(x-1)-15 \\Rightarrow x=5$，共 $225$ 人。' },
     { type: 'essay', score: 22, question: '【数轴动点综合】数轴上点 $A$ 表示 $-10$，点 $B$ 表示 $6$。点 $P$ 从 $A$ 以 $3$ 单位/秒向右运动，点 $Q$ 从 $B$ 以 $2$ 单位/秒向左运动，时间为 $t$ 秒。\n(1) 求相遇时的 $t$ 值；\n(2) 当 $t$ 为何值时 $P, Q$ 相距 $2$？', answer: '(1) $t = \\frac{16}{5}$ 秒；(2) $t = \\frac{14}{5}$ 秒或 $\\frac{18}{5}$ 秒。', explanation: '(1) $5t=16$；(2) $|5t-16|=2$。' },
-    { type: 'essay', score: 26, question: '【函数与方案优化】文具店优惠：方案一全场打八折；方案二满 $200$ 元减 $50$ 元。计划购买单价 $25$ 元的钢笔 $x$ 支（$x \\ge 8$）。\n(1) 写出两种方案花费的代数式；\n(2) 讨论不同购买数量下哪种方案更划算。', answer: '(1) 方案一 $20x$，方案二 $25x - 50$；(2) $x=10$ 相同，$x>10$ 方案一划算，$8\\le x<10$ 方案二划算。', explanation: '比较 $20x$ 与 $25x-50$ 的大小关系即可。' }
+    { type: 'essay', score: 26, question: '【代数式与方案优选】文具店优惠：方案一全场打八折；方案二满 $200$ 元减 $50$ 元。计划购买单价 $25$ 元的钢笔 $x$ 支（$x \\ge 8$）。\n(1) 写出两种方案花费的代数式；\n(2) 讨论不同购买数量下哪种方案更划算。', answer: '(1) 方案一 $20x$，方案二 $25x - 50$；(2) $x=10$ 相同，$x>10$ 方案一划算，$8\\le x<10$ 方案二划算。', explanation: '比较 $20x$ 与 $25x-50$ 的大小关系即可。' }
   ];
 
   const essayTemplates = isHighSchool ? highSchoolEssayTemplates : (isPrimarySchool ? primaryEssayTemplates : secondaryEssayTemplates);
@@ -993,17 +1001,19 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
       const response = await fetchWithKeyRotation(buildChatURL, {
         method: 'POST',
         profileId: req.auth?.activeProfileId || 'default',
+        allowLongGeneration: true,
+        totalBudgetMs: 74000,
         headers: getClientAiHeaders(req),
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.25,
-            maxOutputTokens: 8192,
+            maxOutputTokens: 12288,
             responseMimeType: 'application/json',
             thinkingConfig: { thinkingLevel: 'LOW' }
           }
         })
-      }, 2, 36000);
+      }, 2, 66000);
 
       const data = await response.json();
       const text = extractLlmText(data);

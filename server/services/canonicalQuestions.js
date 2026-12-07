@@ -630,10 +630,103 @@ async function lookupCanonicalQuestion(querySnippet, grade, subject, db) {
   }
 }
 
+/**
+ * 构建严格区分学段与上下册的 canonical_questions SQL 过滤子句
+ * 杜绝 grade='8_up' 通过 LIKE '8_%' 误捞出 grade='8_down' 的下册超纲真题
+ */
+function buildCanonicalGradeSql(grade) {
+  const gStr = String(grade || '').trim();
+  if (!gStr || gStr === 'all') {
+    return { sql: '1=1', params: [] };
+  }
+  const parts = gStr.split('_');
+  const rawNum = parseInt(parts[0], 10);
+  const vol = parts[1] || '';
+
+  if (gStr === 'senior' || (rawNum >= 10 && rawNum <= 12)) {
+    return {
+      sql: "(grade IN ('senior', '10_up', '10_down', '11_up', '11_down', '12_up', '12_down') OR grade LIKE '10%' OR grade LIKE '11%' OR grade LIKE '12%' OR grade LIKE '%高%')",
+      params: []
+    };
+  }
+
+  if (rawNum >= 1 && rawNum <= 9) {
+    if (vol === 'up') {
+      return { sql: 'grade = ?', params: [`${rawNum}_up`] };
+    }
+    if (vol === 'down') {
+      return { sql: '(grade = ? OR grade = ?)', params: [`${rawNum}_down`, `${rawNum}_up`] };
+    }
+    return {
+      sql: '(grade = ? OR grade = ? OR grade = ?)',
+      params: [String(rawNum), `${rawNum}_up`, `${rawNum}_down`]
+    };
+  }
+
+  return { sql: 'grade = ?', params: [gStr] };
+}
+
+/**
+ * 校验外部导入的 canonical_questions 记录是否：
+ * 1) 不含“如图/下图/图中”却缺失 Mermaid 图表的无图残缺题；
+ * 2) 不含测试脏数据；
+ * 3) 严格处于当前人教版年级与上下册教学大纲红线之内（拦截外部题库错标为 8_up 的勾股定理/平行四边形/相似等超纲题）。
+ */
+function isCleanInScopeCanonicalQuestion(row, grade, subject = '数学') {
+  if (!row || typeof row.question !== 'string' || row.question.trim().length < 6) {
+    return false;
+  }
+  const qText = row.question;
+  if (/测试新题/.test(qText)) {
+    return false;
+  }
+  if (
+    /(?:如图|下图|右图|左图|图中|下面图形|行驶路线图|路线图|点子图|竖式计算方框)/.test(qText) &&
+    !qText.includes('```mermaid')
+  ) {
+    return false;
+  }
+
+  const gStr = String(grade || '').trim();
+  const parts = gStr.split('_');
+  const num = parseInt(parts[0], 10);
+  const vol = parts[1] || '';
+  if (!num || Number.isNaN(num)) return true;
+
+  const combined = `${qText} ${row.chapter || ''} ${row.analysis || ''} ${row.key_insight || ''}`;
+  const subj = String(subject || row.subject || '').trim();
+
+  if (!subj || subj === '数学') {
+    if (num <= 3) {
+      if (/方程|负数|勾股|一次函数|二次函数|有理数|全等|相似|圆周率|百分数|比例尺|不等式|因式分解/.test(combined)) return false;
+    } else if (num <= 6) {
+      if (/有理数|不等式|二元一次|一元二次|因式分解|全等三角形|勾股|一次函数|反比例|二次函数|抛物线|相似|锐角三角函数|导数|向量/.test(combined)) return false;
+    } else if (num === 7 && vol === 'up') {
+      if (/二元一次|不等式|平面直角坐标系|平方根|立方根|实数|全等|轴对称|因式分解|分式|勾股|二次根式|平行四边形|▱|矩形|菱形|一次函数|一元二次|二次函数|抛物线|反比例|相似|圆周角|锐角三角函数|解直角三角形/.test(combined)) return false;
+    } else if (num === 7) {
+      if (/全等|因式分解|分式|勾股|二次根式|平行四边形|▱|矩形|菱形|一次函数|一元二次|二次函数|抛物线|反比例|相似|圆周角|锐角三角函数|解直角三角形/.test(combined)) return false;
+    } else if (num === 8 && vol === 'up') {
+      if (/勾股|斜边上的中线|二次根式|平行四边形|▱|矩形|菱形|正方形的性质|中位线|一次函数|正比例函数|一元二次|二次函数|抛物线|旋转|圆周角|切线|反比例|相似|位似|锐角三角函数|解直角三角形/.test(combined)) return false;
+    } else if (num === 8) {
+      if (/一元二次|二次函数|抛物线|旋转|圆周角|切线|反比例|相似|位似|锐角三角函数|解直角三角形/.test(combined)) return false;
+    } else if (num === 9 && vol === 'up') {
+      if (/反比例|相似|位似|锐角三角函数|解直角三角形|导数|椭圆|双曲线/.test(combined)) return false;
+    } else if (num === 10 && vol === 'up') {
+      if (/导数|求导|切线斜率|椭圆|双曲线|离心率|等差数列|等比数列|二项式|排列组合|空间向量|复数/.test(combined)) return false;
+    }
+  } else if (subj === '物理' && num === 8 && vol === 'up') {
+    if (/浮力|阿基米德|压强|滑轮|机械效率|功和功率|杠杆|欧姆定律|电功率|焦耳定律|串联电路|并联电路|电阻|电磁/.test(combined)) return false;
+  }
+
+  return true;
+}
+
 module.exports = {
   computeQuestionFingerprint,
   initCanonicalQuestionsTable,
   seedCanonicalQuestionsIfEmpty,
   lookupCanonicalQuestion,
+  buildCanonicalGradeSql,
+  isCleanInScopeCanonicalQuestion,
   BENCHMARK_CANONICAL_QUESTIONS
 };

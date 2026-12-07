@@ -343,10 +343,14 @@ router.post('/mistakes/generate-variants', requireQuotaOrVip('mistake_variants')
 
     const { extractAndParseJson } = require('../utils/jsonParser');
     const { getCrossGradeRootCause } = require('../services/knowledgeGraph');
-    const { lookupCanonicalQuestion } = require('../services/canonicalQuestions');
+    const {
+      lookupCanonicalQuestion,
+      buildCanonicalGradeSql,
+      isCleanInScopeCanonicalQuestion
+    } = require('../services/canonicalQuestions');
     const rootCauseDiagnosis = getCrossGradeRootCause(question, subject, grade);
 
-    // ---- 0. 优先检索 39,114 权威真题与教材母题库 (0 幻觉确定性锚定) ----
+    // ---- 0. 优先检索 39,114 权威真题与教材母题库 (0 幻觉确定性锚定 + 严格学段分册隔离) ----
     const sqliteDb = getSqliteDb();
     if (sqliteDb) {
       try {
@@ -354,15 +358,17 @@ router.post('/mistakes/generate-variants', requireQuotaOrVip('mistake_variants')
         const excludeId = matchedCanonical?.canonical?.id || 0;
         const targetChapter = matchedCanonical?.canonical?.chapter || '';
         const conceptName = rootCauseDiagnosis?.currentNode?.name || '';
+        const { sql: gradeSql, params: gradeParams } = buildCanonicalGradeSql(grade);
 
         let candidates = [];
         if (targetChapter) {
-          candidates = await sqliteDb.all(
+          const byChapter = await sqliteDb.all(
             `SELECT * FROM canonical_questions 
-             WHERE id != ? AND subject = ? AND chapter = ? 
-             ORDER BY id ASC LIMIT 5`,
-            [excludeId, subject, targetChapter]
+             WHERE id != ? AND subject = ? AND ${gradeSql} AND chapter = ? 
+             ORDER BY id ASC LIMIT 12`,
+            [excludeId, subject, ...gradeParams, targetChapter]
           );
+          candidates = byChapter.filter(c => isCleanInScopeCanonicalQuestion(c, grade, subject));
         }
 
         if (candidates.length < 2 && conceptName) {
@@ -370,11 +376,13 @@ router.post('/mistakes/generate-variants', requireQuotaOrVip('mistake_variants')
           if (cleanConcept.length >= 2) {
             const moreByConcept = await sqliteDb.all(
               `SELECT * FROM canonical_questions 
-               WHERE id != ? AND subject = ? AND (question LIKE ? OR chapter LIKE ? OR key_insight LIKE ?) 
-               LIMIT 5`,
-              [excludeId, subject, `%${cleanConcept}%`, `%${cleanConcept}%`, `%${cleanConcept}%`]
+               WHERE id != ? AND subject = ? AND ${gradeSql} AND (question LIKE ? OR chapter LIKE ? OR key_insight LIKE ?) 
+               LIMIT 12`,
+              [excludeId, subject, ...gradeParams, `%${cleanConcept}%`, `%${cleanConcept}%`, `%${cleanConcept}%`]
             );
-            candidates = candidates.concat(moreByConcept.filter(c => !candidates.some(existing => existing.id === c.id)));
+            candidates = candidates.concat(
+              moreByConcept.filter(c => isCleanInScopeCanonicalQuestion(c, grade, subject) && !candidates.some(existing => existing.id === c.id))
+            );
           }
         }
 
@@ -384,11 +392,12 @@ router.post('/mistakes/generate-variants', requireQuotaOrVip('mistake_variants')
             if (candidates.length >= 2) break;
             const moreByTerm = await sqliteDb.all(
               `SELECT * FROM canonical_questions 
-               WHERE id != ? AND subject = ? AND question LIKE ? 
-               LIMIT 5`,
-              [excludeId, subject, `%${term}%`]
+               WHERE id != ? AND subject = ? AND ${gradeSql} AND question LIKE ? 
+               LIMIT 12`,
+              [excludeId, subject, ...gradeParams, `%${term}%`]
             );
             for (const m of moreByTerm) {
+              if (!isCleanInScopeCanonicalQuestion(m, grade, subject)) continue;
               if (!candidates.some(c => c.id === m.id)) {
                 candidates.push(m);
                 if (candidates.length >= 2) break;

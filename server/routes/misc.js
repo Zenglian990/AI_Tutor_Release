@@ -122,14 +122,14 @@ router.get('/system/network-info', async (req, res) => {
 router.get('/system/version', (req, res) => {
   const pkg = require('../../package.json');
   res.json({
-    version: pkg.version || '1.8.2',
+    version: pkg.version || '1.8.3',
     buildDate: '2026-12-07',
     appName: 'AI 智慧私教 (1-12年级)',
     minAppVersion: '1.0.0',
     hasUpdate: false,
     updateType: 'pwa_hot_update',
-    apkFileName: `AI_Tutor_v${pkg.version || '1.8.2'}.apk`,
-    releaseNotes: '2026.12 v1.8.2 全栈系统性根治版：全接口剥离 Gemini 思考块、消除首访 403 与 default 串档、整页秒批零白屏、拍照一键直发、四级学段防超纲模考与满分校准、公式宝典完美渲染、浅色模式全量高对比度及 390x844 手机端精修'
+    apkFileName: `AI_Tutor_v${pkg.version || '1.8.3'}.apk`,
+    releaseNotes: '2026.12 v1.8.3 零容忍严苛审计版：根治 39,114 真题库上下册串题与无图残题、66s 长卷生成总预算护航鲜活 AI 出卷、全库称呼零叠词、浅色模式全量高对比度与 5 道 CI 永久静态门禁'
   });
 });
 
