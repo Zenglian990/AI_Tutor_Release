@@ -358,7 +358,7 @@ router.post('/mistakes/generate-variants', requireQuotaOrVip('mistake_variants')
         const excludeId = matchedCanonical?.canonical?.id || 0;
         const targetChapter = matchedCanonical?.canonical?.chapter || '';
         const conceptName = rootCauseDiagnosis?.currentNode?.name || '';
-        const { sql: gradeSql, params: gradeParams } = buildCanonicalGradeSql(grade);
+        const { sql: gradeSql, params: gradeParams } = buildCanonicalGradeSql(grade, subject);
 
         let candidates = [];
         if (targetChapter) {

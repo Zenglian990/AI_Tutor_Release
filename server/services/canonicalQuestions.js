@@ -634,7 +634,7 @@ async function lookupCanonicalQuestion(querySnippet, grade, subject, db) {
  * 构建严格区分学段与上下册的 canonical_questions SQL 过滤子句
  * 杜绝 grade='8_up' 通过 LIKE '8_%' 误捞出 grade='8_down' 的下册超纲真题
  */
-function buildCanonicalGradeSql(grade) {
+function buildCanonicalGradeSql(grade, subject = '数学') {
   const gStr = String(grade || '').trim();
   if (!gStr || gStr === 'all') {
     return { sql: '1=1', params: [] };
@@ -642,6 +642,7 @@ function buildCanonicalGradeSql(grade) {
   const parts = gStr.split('_');
   const rawNum = parseInt(parts[0], 10);
   const vol = parts[1] || '';
+  const isMath = !subject || String(subject).trim() === '数学';
 
   if (gStr === 'senior' || (rawNum >= 10 && rawNum <= 12)) {
     return {
@@ -652,6 +653,18 @@ function buildCanonicalGradeSql(grade) {
 
   if (rawNum >= 1 && rawNum <= 9) {
     if (vol === 'up') {
+      if (isMath && rawNum === 8) {
+        return {
+          sql: "grade = ? AND (chapter LIKE '%三角形%' OR chapter LIKE '%全等%' OR chapter LIKE '%轴对称%' OR chapter LIKE '%等腰%' OR chapter LIKE '%多边形%' OR chapter LIKE '%整式%' OR chapter LIKE '%幂%' OR chapter LIKE '%因式分解%' OR chapter LIKE '%分式%')",
+          params: ['8_up']
+        };
+      }
+      if (isMath && rawNum === 7) {
+        return {
+          sql: "grade = ? AND (chapter LIKE '%有理数%' OR chapter LIKE '%数轴%' OR chapter LIKE '%绝对值%' OR chapter LIKE '%整式%' OR chapter LIKE '%一元一次方程%' OR chapter LIKE '%几何图形%' OR chapter LIKE '%线段%' OR chapter LIKE '%角%')",
+          params: ['7_up']
+        };
+      }
       return { sql: 'grade = ?', params: [`${rawNum}_up`] };
     }
     if (vol === 'down') {
@@ -687,6 +700,14 @@ function isCleanInScopeCanonicalQuestion(row, grade, subject = '数学') {
     return false;
   }
 
+  // 拦截外部题库爬虫两题粘连脏数据（如选项中出现 >4 个 A./B./C./D. 或拼接进了下一题题号 "10 .一组数据..."）
+  if (row.options && typeof row.options === 'string' && row.options.trim()) {
+    const optStr = row.options.trim();
+    const optPrefixHits = optStr.match(/[A-D]\s*[.、．]/g) || [];
+    if (optPrefixHits.length > 4) return false;
+    if (/\s\d{1,2}\s*[.、．]\s*[\u4e00-\u9fa5]/.test(optStr)) return false;
+  }
+
   const gStr = String(grade || '').trim();
   const parts = gStr.split('_');
   const num = parseInt(parts[0], 10);
@@ -702,11 +723,20 @@ function isCleanInScopeCanonicalQuestion(row, grade, subject = '数学') {
     } else if (num <= 6) {
       if (/有理数|不等式|二元一次|一元二次|因式分解|全等三角形|勾股|一次函数|反比例|二次函数|抛物线|相似|锐角三角函数|导数|向量/.test(combined)) return false;
     } else if (num === 7 && vol === 'up') {
-      if (/二元一次|不等式|平面直角坐标系|平方根|立方根|实数|全等|轴对称|因式分解|分式|勾股|二次根式|平行四边形|▱|矩形|菱形|一次函数|一元二次|二次函数|抛物线|反比例|相似|圆周角|锐角三角函数|解直角三角形/.test(combined)) return false;
+      if (/二元一次|不等式|平面直角坐标系|平方根|立方根|实数|全等|轴对称|因式分解|分式|勾股|二次根式|平行四边形|▱|矩形|菱形|一次函数|方差|标准差|中位数|众数|频数分布|直方图|一元二次|实数根|判别式|二次函数|抛物线|反比例|相似|圆周角|锐角三角函数|解直角三角形/.test(combined)) return false;
+      const ch = String(row.chapter || '').trim();
+      if (ch && !/有理数|正数|负数|数轴|相反数|绝对值|科学记数法|整式|单项式|多项式|同类项|一元一次方程|几何图形|线段|角|余角|补角/.test(ch)) {
+        return false;
+      }
     } else if (num === 7) {
-      if (/全等|因式分解|分式|勾股|二次根式|平行四边形|▱|矩形|菱形|一次函数|一元二次|二次函数|抛物线|反比例|相似|圆周角|锐角三角函数|解直角三角形/.test(combined)) return false;
+      if (/全等|因式分解|分式|勾股|二次根式|平行四边形|▱|矩形|菱形|一次函数|方差|中位数|众数|一元二次|二次函数|抛物线|反比例|相似|圆周角|锐角三角函数|解直角三角形/.test(combined)) return false;
     } else if (num === 8 && vol === 'up') {
-      if (/勾股|斜边上的中线|二次根式|平行四边形|▱|矩形|菱形|正方形的性质|中位线|一次函数|正比例函数|一元二次|二次函数|抛物线|旋转|圆周角|切线|反比例|相似|位似|锐角三角函数|解直角三角形/.test(combined)) return false;
+      if (/勾股|斜边上的中线|二次根式|平行四边形|▱|矩形|菱形|正方形的性质|中位线|一次函数|正比例函数|函数图象|方差|标准差|中位数|众数|极差|加权平均|数据的分析|频数分布|抽样调查|总体|个体|样本容量|一元二次|实数根|判别式|二次函数|抛物线|旋转|圆周角|切线|反比例|相似|位似|锐角三角函数|解直角三角形/.test(combined)) return false;
+      // 拒绝外部爬虫混标为 grade='8_up' 但章节仅泛标为“代数/算术/函数/统计”的跨年级中考题，强制要求命中人教版八上五大章节
+      const ch = String(row.chapter || '').trim();
+      if (!/三角形|全等|轴对称|等腰|等边|垂直平分|角平分|多边形|整式|幂|因式分解|平方差|完全平方|分式/.test(ch)) {
+        return false;
+      }
     } else if (num === 8) {
       if (/一元二次|二次函数|抛物线|旋转|圆周角|切线|反比例|相似|位似|锐角三角函数|解直角三角形/.test(combined)) return false;
     } else if (num === 9 && vol === 'up') {

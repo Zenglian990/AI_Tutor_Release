@@ -672,12 +672,13 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
   try {
     const db = getSqliteDb();
     if (db) {
-      const { sql: gradeSql, params: gradeParams } = buildCanonicalGradeSql(grade);
+      const { sql: gradeSql, params: gradeParams } = buildCanonicalGradeSql(grade, subject);
 
       const choiceRows = await db.all(
         `SELECT * FROM canonical_questions WHERE subject = ? AND ${gradeSql} AND options IS NOT NULL AND length(trim(options)) > 3 ORDER BY id ASC LIMIT ?`,
-        [subject, ...gradeParams, 60]
+        [subject, ...gradeParams, 500]
       );
+      const choiceChapterCounts = new Map();
       for (const r of choiceRows) {
         if (questions.filter(q => q.type === 'choice').length >= targetChoices) break;
         if (!isCleanInScopeCanonicalQuestion(r, grade, subject)) continue;
@@ -686,36 +687,51 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
           if (r.options.startsWith('[')) {
             opts = JSON.parse(r.options);
           } else {
-            const parts = r.options.split(/(?=[A-D]\.)/g).map(s => s.trim()).filter(Boolean);
-            opts = parts.length >= 2 ? parts : ['A. 选项A', 'B. 选项B', 'C. 选项C', 'D. 选项D'];
+            const parts = r.options.split(/(?=[A-D]\s*[.、．])/g).map(s => s.trim()).filter(Boolean);
+            opts = parts;
           }
         } catch {
-          opts = ['A. 选项A', 'B. 选项B', 'C. 选项C', 'D. 选项D'];
+          opts = [];
         }
-        pushUnique({
+        // 严格拒绝不足 3 项或超过 4 项的爬虫粘连脏题（杜绝 8 选项 A-D+A-D 串题）
+        if (!Array.isArray(opts) || opts.length < 3 || opts.length > 4) continue;
+        if (opts.some(o => /\s\d{1,2}\s*[.、．]\s*[\u4e00-\u9fa5]/.test(String(o)))) continue;
+
+        const chapKey = String(r.chapter || 'general').split('(')[0].trim() || 'general';
+        const usedInChap = choiceChapterCounts.get(chapKey) || 0;
+        if (usedInChap >= 2) continue;
+        if (pushUnique({
           type: 'choice',
           question: r.question,
           options: opts,
           score: choiceScore,
           answer: r.standard_answer || 'A',
           explanation: r.analysis || r.key_insight || '详见教材权威解析与解题思路。'
-        });
+        })) {
+          choiceChapterCounts.set(chapKey, usedInChap + 1);
+        }
       }
 
       const blankRows = await db.all(
         `SELECT * FROM canonical_questions WHERE subject = ? AND ${gradeSql} AND (options IS NULL OR length(trim(options)) <= 3) ORDER BY id ASC LIMIT ?`,
-        [subject, ...gradeParams, 60]
+        [subject, ...gradeParams, 500]
       );
+      const blankChapterCounts = new Map();
       for (const r of blankRows) {
         if (questions.filter(q => q.type === 'blank').length >= targetBlanks) break;
         if (!isCleanInScopeCanonicalQuestion(r, grade, subject)) continue;
-        pushUnique({
+        const chapKey = String(r.chapter || 'general').split('(')[0].trim() || 'general';
+        const usedInChap = blankChapterCounts.get(chapKey) || 0;
+        if (usedInChap >= 1) continue;
+        if (pushUnique({
           type: 'blank',
           question: r.question.includes('____') ? r.question : `${r.question} ______。`,
           score: blankScore,
           answer: r.standard_answer || '见解析',
           explanation: r.analysis || r.key_insight || '详见公式代入与变形步骤。'
-        });
+        })) {
+          blankChapterCounts.set(chapKey, usedInChap + 1);
+        }
       }
     }
   } catch (err) {
@@ -922,7 +938,19 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
     { type: 'essay', score: 26, question: '【代数式与方案优选】文具店优惠：方案一全场打八折；方案二满 $200$ 元减 $50$ 元。计划购买单价 $25$ 元的钢笔 $x$ 支（$x \\ge 8$）。\n(1) 写出两种方案花费的代数式；\n(2) 讨论不同购买数量下哪种方案更划算。', answer: '(1) 方案一 $20x$，方案二 $25x - 50$；(2) $x=10$ 相同，$x>10$ 方案一划算，$8\\le x<10$ 方案二划算。', explanation: '比较 $20x$ 与 $25x-50$ 的大小关系即可。' }
   ];
 
-  const essayTemplates = isHighSchool ? highSchoolEssayTemplates : (isPrimarySchool ? primaryEssayTemplates : secondaryEssayTemplates);
+  const grade8UpEssayTemplates = [
+    { type: 'essay', score: 16, question: '【整式乘除与因式分解】\n(1) 因式分解：$2a^3 - 8ab^2$；\n(2) 先化简，再求值：$(x + 2y)^2 - (x + y)(x - y) - 5y^2$，其中 $x = -2, y = \\frac{1}{2}$。', answer: '(1) $2a(a + 2b)(a - 2b)$；(2) $-4$。', explanation: '(1) 先提公因式 $2a$ 得 $2a(a^2 - 4b^2)$，再用平方差公式；(2) 展开化简得 $4xy = 4 \\times (-2) \\times \\frac{1}{2} = -4$。' },
+    { type: 'essay', score: 18, question: '【分式化简与分式方程】\n(1) 解分式方程：$\\frac{3}{x - 2} = \\frac{1}{x}$；\n(2) 化简：$\\left(1 - \\frac{1}{a + 1}\\right) \\div \\frac{a}{a^2 - 1}$。', answer: '(1) $x = -1$；(2) $a - 1$。', explanation: '(1) 去分母同乘 $x(x - 2)$ 得 $3x = x - 2 \\Rightarrow x = -1$，经检验 $x = -1$ 是原分式方程的解；(2) $\\frac{a}{a+1} \\cdot \\frac{(a+1)(a-1)}{a} = a - 1$。' },
+    { type: 'essay', score: 20, question: '【全等三角形几何证明】在 $\\triangle ABC$ 与 $\\triangle DEF$ 中，点 $B, E, C, F$ 在同一直线上，已知 $AB = DE$，$AB \\parallel DE$，且 $BE = CF$。\n(1) 求证：$BC = EF$；\n(2) 求证：$\\triangle ABC \\cong \\triangle DEF$。', answer: '(1) $BC = BE + EC = CF + EC = EF$；(2) 由 SAS 证得全等。', explanation: '由 $AB \\parallel DE$ 得同位角 $\\angle B = \\angle DEF$，结合 $AB = DE$、$BC = EF$，根据 SAS 判定 $\\triangle ABC \\cong \\triangle DEF$。' },
+    { type: 'essay', score: 22, question: '【分式方程工程建模】某市改造老旧管网 $3600$ 米，实际施工时每天铺设长度是原计划的 $1.5$ 倍，结果比原计划提前 $4$ 天完成任务。求原计划每天铺设管网多少米？', answer: '300 米。', explanation: '设原计划每天铺设 $x$ 米，列分式方程 $\\frac{3600}{x} - \\frac{3600}{1.5x} = 4$，解得 $x = 300$，经检验 $x = 300$ 是原分式方程的解。' },
+    { type: 'essay', score: 26, question: '【等腰三角形与轴对称压轴】在 $\\triangle ABC$ 中，$AB = AC$，$\\angle BAC = 40^\\circ$，$AB$ 的垂直平分线 $MN$ 交 $AC$ 于点 $D$，交 $AB$ 于点 $E$，连接 $BD$。\n(1) 求 $\\angle ABC$ 与 $\\angle ABD$ 的度数；\n(2) 求 $\\angle DBC$ 的度数；\n(3) 若 $BC = 6$，$\\triangle BCD$ 的周长为 $16$，求 $AB$ 的长。', answer: '(1) $\\angle ABC = 70^\\circ$，$\\angle ABD = 40^\\circ$；(2) $30^\\circ$；(3) $AB = 10$。', explanation: '垂直平分线性质得 $DA = DB \\Rightarrow \\angle ABD = \\angle A = 40^\\circ$，故 $\\angle DBC = 70^\\circ - 40^\\circ = 30^\\circ$；$BD + DC = AD + DC = AC = 16 - 6 = 10$，故 $AB = AC = 10$。' }
+  ];
+
+  const essayTemplates = isHighSchool
+    ? highSchoolEssayTemplates
+    : (isPrimarySchool
+        ? primaryEssayTemplates
+        : (rawGrade === '8' ? grade8UpEssayTemplates : secondaryEssayTemplates));
   for (const eq of essayTemplates) {
     pushUnique(eq);
   }
@@ -1026,7 +1054,7 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
             thinkingConfig: { thinkingLevel: 'MINIMAL' }
           }
         })
-      }, 3, 58000, fastPaperModel);
+      }, 4, 58000, fastPaperModel);
 
       const data = await response.json();
       const text = extractLlmText(data);

@@ -1063,7 +1063,8 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
           currentModel = alternateModel;
           url = buildURL(currentModel);
           if (!hasClientGeminiKey && validKeys.length > 1) keyCooldown.set(key, Date.now() + 5000);
-          await new Promise(resolve => setTimeout(resolve, 800));
+          const backoffMs = options?.allowLongGeneration ? Math.min(1200 * (attempt + 1), 3600) : 800;
+          await new Promise(resolve => setTimeout(resolve, backoffMs));
           continue;
         }
 

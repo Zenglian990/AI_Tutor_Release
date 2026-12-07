@@ -165,7 +165,7 @@ test('v1.8.2 Static Gate-4: Toast 自动去重前置 Emoji、考场选项剥离�
 
 test('v1.8.3 Static Gate-5: 真实 39,114 种子题库上下册严格隔离且 100% 拦截错标勾股定理/平行四边形及无图“如图”残题', async () => {
   const g8Up = buildCanonicalGradeSql('8_up');
-  assert.equal(g8Up.sql, 'grade = ?');
+  assert.ok(g8Up.sql.startsWith('grade = ?'), 'g8Up SQL must enforce exact grade = 8_up');
   assert.deepEqual(g8Up.params, ['8_up']);
 
   const g8Down = buildCanonicalGradeSql('8_down');
@@ -197,6 +197,28 @@ test('v1.8.3 Static Gate-5: 真实 39,114 种子题库上下册严格隔离且 1
     ),
     false
   );
+  // 拦截爬虫两题粘连 8 选项脏数据与八下“数据的分析（方差/众数/中位数）”串入八上
+  assert.equal(
+    isCleanInScopeCanonicalQuestion(
+      {
+        question: '一组数据 2, 4, 6, 8 的统计量分析正确的是（ ）',
+        options: 'A. 2 B. 4 C. 6 D. 平均数是 -1 10 .一组数据 3、5、8、3、4 的众数与中位数分别是 ( ) A. 3,3 B. 3,4 C. 4,4 D. 8,5',
+        chapter: '三角形',
+        analysis: ''
+      },
+      '8_up',
+      '数学'
+    ),
+    false
+  );
+  assert.equal(
+    isCleanInScopeCanonicalQuestion(
+      { question: '一组数据 3, 5, 7, 5, 10 的方差与中位数分别是（ ）', chapter: '数据的分析', analysis: '' },
+      '8_up',
+      '数学'
+    ),
+    false
+  );
 
   // 对仓库真实 data/canonical_questions.db.gz 执行端到端 SQL + 过滤器实测验证
   const gzPath = path.join(ROOT, 'data/canonical_questions.db.gz');
@@ -208,7 +230,7 @@ test('v1.8.3 Static Gate-5: 真实 39,114 种子题库上下册严格隔离且 1
     const rows = await new Promise((resolve, reject) => {
       const db = new sqlite3.Database(tmpDbPath);
       db.all(
-        `SELECT * FROM canonical_questions WHERE subject = ? AND ${g8Up.sql} ORDER BY id ASC LIMIT 80`,
+        `SELECT * FROM canonical_questions WHERE subject = ? AND ${g8Up.sql} ORDER BY id ASC LIMIT 800`,
         ['数学', ...g8Up.params],
         (err, res) => {
           db.close(() => (err ? reject(err) : resolve(res)));
@@ -222,8 +244,13 @@ test('v1.8.3 Static Gate-5: 真实 39,114 种子题库上下册严格隔离且 1
       assert.equal(q.grade, '8_up');
       const allText = `${q.question} ${q.chapter || ''} ${q.analysis || ''}`;
       assert.ok(
-        !/勾股|平行四边形|▱|一次函数|二次根式|一元二次|相似|锐角三角函数/.test(allText),
+        !/勾股|平行四边形|▱|一次函数|二次根式|方差|标准差|中位数|众数|实数根|一元二次|相似|锐角三角函数/.test(allText),
         `Leaked out-of-syllabus question into 8_up: id=${q.id} ${q.chapter} ${q.question}`
+      );
+      assert.match(
+        String(q.chapter || ''),
+        /三角形|全等|轴对称|等腰|等边|垂直平分|角平分|多边形|整式|幂|因式分解|平方差|完全平方|分式/,
+        `Chapter must strictly belong to PEP Grade 8 Up syllabus: ${q.chapter}`
       );
       if (/如图|下图|图中/.test(q.question)) {
         assert.ok(q.question.includes('```mermaid'), `Leaked missing-figure question: id=${q.id}`);
