@@ -1544,13 +1544,17 @@ function AppInner() {
           alignItems: 'center',
           justifyContent: 'space-between',
           padding: '8px 16px',
-          background: 'rgba(15, 23, 42, 0.65)',
+          background: 'rgba(15, 23, 42, 0.85)',
           backdropFilter: 'blur(10px)',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
-          gap: '8px'
+          borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+          gap: '8px',
+          flexShrink: 0,
+          position: 'relative',
+          zIndex: 15
         }}>
           <button
             type="button"
+            className="chat-nav-back-btn"
             onClick={() => setViewDashboard(prev => !prev)}
             style={{
               display: 'flex',
@@ -1571,11 +1575,12 @@ function AppInner() {
             <span>{viewDashboard ? '回到当前对话' : '返回今日看板'}</span>
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+            <span className="chat-nav-status" style={{ fontSize: '0.8rem', color: 'var(--text-secondary, #64748b)', fontWeight: 500 }}>
               {viewDashboard ? '📋 正在浏览今日看板' : '💬 正在名师辅导中'}
             </span>
             <button
               type="button"
+              className="chat-nav-clear-btn"
               onClick={() => setShowClearConfirm(true)}
               style={{
                 padding: '4px 10px',
@@ -1584,7 +1589,8 @@ function AppInner() {
                 background: 'rgba(239, 68, 68, 0.08)',
                 color: '#fca5a5',
                 fontSize: '0.78rem',
-                cursor: 'pointer'
+                cursor: 'pointer',
+                fontWeight: 500
               }}
               title="清空当前科目的历史对话记录"
             >

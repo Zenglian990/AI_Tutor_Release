@@ -10,10 +10,10 @@ describe('Frontend Utils: preprocessLatex', () => {
     expect(output).toContain('\n$$');
   });
 
-  it('converts inline math delimiters \\( ... \\) to $ ... $', () => {
+  it('converts inline math delimiters \\( ... \\) to tight $...$ compatible with remark-math flanking rules', () => {
     const input = 'Let \\( a^2 + b^2 = c^2 \\) be the equation.';
     const output = preprocessLatex(input);
-    expect(output).toBe('Let $ a^2 + b^2 = c^2 $ be the equation.');
+    expect(output).toBe('Let $a^2 + b^2 = c^2$ be the equation.');
   });
 
   it('correctly normalizes display math $$ ... $$ without breaking into broken single dollars', () => {

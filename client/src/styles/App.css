@@ -1389,8 +1389,25 @@ body.light-mode .header-capsule {
 }
 
 body.light-mode .chat-nav-bar {
-  background: rgba(255, 255, 255, 0.92) !important;
+  background: #ffffff !important;
   border-bottom: 1px solid #cbd5e1 !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04) !important;
+}
+
+body.light-mode .chat-nav-bar .chat-nav-back-btn {
+  color: #1d4ed8 !important;
+  background: rgba(37, 99, 235, 0.1) !important;
+  border-color: rgba(37, 99, 235, 0.32) !important;
+}
+
+body.light-mode .chat-nav-bar .chat-nav-clear-btn {
+  color: #dc2626 !important;
+  background: rgba(220, 38, 38, 0.08) !important;
+  border-color: rgba(220, 38, 38, 0.28) !important;
+}
+
+body.light-mode .chat-nav-bar .chat-nav-status {
+  color: #475569 !important;
 }
 
 /* ==========================================================================

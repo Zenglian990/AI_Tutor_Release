@@ -1000,22 +1000,33 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
 
     let paperObj = null;
     try {
+      const aiHeaders = getClientAiHeaders(req);
+      const preferredHeader = String(aiHeaders['x-preferred-model'] || '').trim();
+      const useExplicitNonDefaultModel = Boolean(
+        preferredHeader &&
+        preferredHeader !== 'default' &&
+        !/^gemini-3\.8-flash$/i.test(preferredHeader)
+      );
+      const fastPaperModel = useExplicitNonDefaultModel
+        ? null
+        : (process.env.CHAT_LITE_MODEL || 'gemini-3.5-flash-lite');
+
       const response = await fetchWithKeyRotation(buildChatURL, {
         method: 'POST',
         profileId: req.auth?.activeProfileId || 'default',
         allowLongGeneration: true,
         totalBudgetMs: 75000,
-        headers: getClientAiHeaders(req),
+        headers: aiHeaders,
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.25,
             maxOutputTokens: 12288,
             responseMimeType: 'application/json',
-            thinkingConfig: { thinkingLevel: 'LOW' }
+            thinkingConfig: { thinkingLevel: 'MINIMAL' }
           }
         })
-      }, 3, 58000);
+      }, 3, 58000, fastPaperModel);
 
       const data = await response.json();
       const text = extractLlmText(data);
@@ -1039,8 +1050,12 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
 
       const cleanDraftMonologue = (txt) => {
         const s = String(txt || '').trim();
-        // 移除偶发的内部试错草稿口头禅与命题人自我免责括号注记，避免泄露给学生
+        // 移除偶发的内部试错草稿口头禅、双重转义字面 \n（保留 \neq/\nu 等 LaTeX 命令）并规范化单行 mermaid 代码块
         return s
+          .replace(/(^|[^\\])\\n(?![a-zA-Z])/g, '$1\n')
+          .replace(/([^\n])(```mermaid)/gi, '$1\n$2')
+          .replace(/(```mermaid)[ \t]*(?!\n)/gi, '$1\n')
+          .replace(/([^\n])(```)(?=\s|$)/g, '$1\n$2')
           .replace(/[（(]\s*注[：:][^）)]{3,90}(?:处理|不提供图|无图|略)[^）)]*[）)]/g, '')
           .replace(/(?:等等|不对[，,]|让我(?:重新)?改一下(?:题目|条件)|这样算不出来|重算一下)[^\n。！？]*[。\n]?/g, '')
           .trim() || s;

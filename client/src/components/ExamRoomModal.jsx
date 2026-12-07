@@ -196,7 +196,11 @@ export default function ExamRoomModal({
     .replace(/\x08(?=[a-zA-Z])/g, '\\b')
     .replace(/\x0c(?=[a-zA-Z])/g, '\\f')
     .replace(/\x09(?=(?:text|tan|times|theta|triangle|to|tau|top)\b)/g, '\\t')
-    .replace(/\r(?=(?:right|rho|rightarrow|rangle|rfloor|rceil)\b)/g, '\\r');
+    .replace(/\r(?=(?:right|rho|rightarrow|rangle|rfloor|rceil)\b)/g, '\\r')
+    .replace(/(^|[^\\])\\n(?![a-zA-Z])/g, '$1\n')
+    .replace(/([^\n])(```mermaid)/gi, '$1\n$2')
+    .replace(/(```mermaid)[ \t]*(?!\n)/gi, '$1\n')
+    .replace(/([^\n])(```)(?=\s|$)/g, '$1\n$2');
 
   const currentQ = questions[currentIdx] || questions[0];
 

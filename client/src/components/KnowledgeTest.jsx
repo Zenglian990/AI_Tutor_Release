@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
+import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
+import { preprocessLatex } from '../utils/math';
 import { useAppStore } from '../store/useStore';
 import DOMPurify from 'dompurify';
 import { initMermaid, sanitizeMermaid, stringHash } from '../utils/mermaid_helper';
@@ -238,7 +240,11 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
     .replace(/\x08(?=[a-zA-Z])/g, '\\b')
     .replace(/\x0c(?=[a-zA-Z])/g, '\\f')
     .replace(/\x09(?=(?:text|tan|times|theta|triangle|to|tau|top)\b)/g, '\\t')
-    .replace(/\r(?=(?:right|rho|rightarrow|rangle|rfloor|rceil)\b)/g, '\\r');
+    .replace(/\r(?=(?:right|rho|rightarrow|rangle|rfloor|rceil)\b)/g, '\\r')
+    .replace(/(^|[^\\])\\n(?![a-zA-Z])/g, '$1\n')
+    .replace(/([^\n])(```mermaid)/gi, '$1\n$2')
+    .replace(/(```mermaid)[ \t]*(?!\n)/gi, '$1\n')
+    .replace(/([^\n])(```)(?=\s|$)/g, '$1\n$2');
 
   // 渲染题目中的 Markdown + LaTeX 数学公式与内嵌 Mermaid 图表（防止裸露 $...$ 源码与移动端撑宽）
   const renderMathSegment = (segment, key) => (
@@ -254,13 +260,13 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
       }}
     >
       <ReactMarkdown
-        remarkPlugins={[remarkMath]}
+        remarkPlugins={[remarkMath, remarkGfm]}
         rehypePlugins={[[rehypeKatex, { strict: false, throwOnError: false }]]}
         components={{
           p: ({ children }) => <p style={{ margin: '4px 0', lineHeight: '1.75' }}>{children}</p>
         }}
       >
-        {sanitizeBrokenLatex(segment)}
+        {preprocessLatex(sanitizeBrokenLatex(segment))}
       </ReactMarkdown>
     </div>
   );

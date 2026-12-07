@@ -233,3 +233,21 @@ test('v1.8.3 Static Gate-5: 真实 39,114 种子题库上下册严格隔离且 1
     try { fs.unlinkSync(tmpDbPath); } catch (_) {}
   }
 });
+
+test('v1.8.3 Static Gate-6: 全站所有挂载 remarkMath 的 ReactMarkdown 组件 100% 强制经过 preprocessLatex 归一化', () => {
+  const jsxFiles = walk(path.join(ROOT, 'client/src'), ['.jsx', '.js']).filter(f => !f.includes('.test.'));
+  const missingPreprocess = [];
+  for (const f of jsxFiles) {
+    const code = fs.readFileSync(f, 'utf8');
+    if (code.includes('<ReactMarkdown') && code.includes('remarkMath')) {
+      if (!code.includes('preprocessLatex(')) {
+        missingPreprocess.push(path.relative(ROOT, f));
+      }
+    }
+  }
+  assert.deepEqual(
+    missingPreprocess,
+    [],
+    `Found ReactMarkdown+remarkMath components bypassing preprocessLatex:\n${missingPreprocess.join('\n')}`
+  );
+});
