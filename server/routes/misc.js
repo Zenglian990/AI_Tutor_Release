@@ -122,14 +122,14 @@ router.get('/system/network-info', async (req, res) => {
 router.get('/system/version', (req, res) => {
   const pkg = require('../../package.json');
   res.json({
-    version: pkg.version || '1.8.4',
+    version: pkg.version || '1.8.5',
     buildDate: '2026-12-08',
-    appName: 'AI 智慧私教 (1-12年级)',
+    appName: '曾练私教 (1-12年级)',
     minAppVersion: '1.0.0',
     hasUpdate: false,
     updateType: 'pwa_hot_update',
-    apkFileName: `AI_Tutor_v${pkg.version || '1.8.4'}.apk`,
-    releaseNotes: '2026.12 v1.8.4 移动端真机体验精修版：重构手机端上下双层紧凑顶栏释放 100% 档案·年级·学科全宽展示与清晰下拉箭头、首页新增一指秒切科目胶囊条、根治深色模式名师指引暗字与浅色工具箱抽屉白底白字，并固化 360px 窄屏永久门禁'
+    apkFileName: `AI_Tutor_v${pkg.version || '1.8.5'}.apk`,
+    releaseNotes: '2026.12 v1.8.5 移动端品牌与极简精修版：手机端顶栏首行常驻显示 Logo 右侧「曾练私教」产品名、次行全宽展示档案·年级·学科并消除首页重复切科胶囊堆，首屏视野清爽直达拍照讲题'
   });
 });
 

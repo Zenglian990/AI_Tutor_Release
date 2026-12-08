@@ -529,13 +529,21 @@ body {
     height: 28px !important;
   }
 
-  /* 移动端首行留足右侧 6 图标工具区空间，平板/宽手机保留精简品牌名，窄手机收起品牌字 */
+  /* 移动端首行常驻显示 Logo 右侧产品名「曾练私教」（仅收起次级全科角标），与右侧 6 图标均衡分列 */
+  .header-brand {
+    display: flex !important;
+    align-items: center !important;
+  }
+
   .header-brand .brand-badge {
     display: none !important;
   }
 
   .header-brand h1 {
-    font-size: 0.9rem !important;
+    display: block !important;
+    font-size: 0.96rem !important;
+    font-weight: 800 !important;
+    white-space: nowrap !important;
   }
 
   /* 学习情境胶囊独占第二行 100% 全宽：320px-430px 所有手机均完整展示档案·年级·学科，零盲滑裁切 */
@@ -834,10 +842,13 @@ body {
   }
 }
 
-/* 针对 320px-420px 手机竖屏首行收起品牌字，保证右侧 6 枚工具按钮（含护眼倒计时）绝不折行挤压 */
-@media (max-width: 420px) {
-  .header-brand {
-    display: none !important;
+/* 针对 320px-380px 超窄屏微收紧右侧工具间距，确保首行「Logo + 曾练私教」与右侧 6 按钮（含护眼倒计时）永不折行且绝不隐藏品牌名 */
+@media (max-width: 380px) {
+  .header-actions {
+    gap: 4px !important;
+  }
+  .header-brand h1 {
+    font-size: 0.9rem !important;
   }
 }
 

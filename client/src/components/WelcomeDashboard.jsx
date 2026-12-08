@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { formatGrade, authFetch, getApiUrl, AppContext } from '../store/useStore';
 import { isFeatureVisible, getEssayFeatureConfig, getExamFeatureConfig } from '../utils/gradeFeatureGate';
-import { getValidSubjectsForGrade } from './Header';
 
 export default function WelcomeDashboard({
   currentProfile,
@@ -66,7 +65,6 @@ export default function WelcomeDashboard({
   const gradeLabel = formatGrade(selectedGrade);
   const subjectLabel = selectedSubject || '数学';
   const editionLabel = currentProfile?.edition || '人教版';
-  const validSubjects = getValidSubjectsForGrade(selectedGrade).filter(s => s.value !== '');
 
   // Fetch daily proactive briefing (immediately clear stale grade briefing on grade/subject switch)
   useEffect(() => {
@@ -137,30 +135,6 @@ export default function WelcomeDashboard({
         <p className="welcome-subtitle">
           当前辅导：<strong className="highlight-tag">{gradeLabel} · {subjectLabel}</strong>（{editionLabel}教材同步）
         </p>
-
-        {/* 首页本学期有效科目一指秒切胶囊条（与顶栏学科选择器双向同步，手机端免弹出滚轮直接点切） */}
-        {onSubjectChange && validSubjects.length > 0 && (
-          <div className="dashboard-subject-switcher" role="group" aria-label="快捷切换当前学科">
-            <span className="dashboard-subject-label">切换科目：</span>
-            <div className="dashboard-subject-pills">
-              {validSubjects.map((sub) => {
-                const isActive = selectedSubject ? selectedSubject === sub.value : sub.value === '数学';
-                return (
-                  <button
-                    key={sub.value}
-                    type="button"
-                    className={`dashboard-subject-pill ${isActive ? 'active' : ''}`}
-                    aria-pressed={isActive}
-                    aria-label={`切换辅导科目为${sub.label}`}
-                    onClick={() => onSubjectChange(sub.value)}
-                  >
-                    {sub.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
 
         {/* Proactive Mentor Briefing Memo */}
         {briefing?.suggestedMission && (

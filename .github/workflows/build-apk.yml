@@ -113,44 +113,44 @@ jobs:
 
       - name: Prepare APK release artifact
         run: |
-          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.8.4.apk
-          ls -lh ./AI_Tutor_v1.8.4.apk
+          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.8.5.apk
+          ls -lh ./AI_Tutor_v1.8.5.apk
 
       - name: Upload APK as Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AI_Tutor_v1.8.4
-          path: ./AI_Tutor_v1.8.4.apk
+          name: AI_Tutor_v1.8.5
+          path: ./AI_Tutor_v1.8.5.apk
           retention-days: 30
 
-      - name: Create or Update v1.8.4 Latest Release
+      - name: Create or Update v1.8.5 Latest Release
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         with:
-          tag_name: v1.8.4
-          name: "AI 智慧私教 (1-12年级) v1.8.4 - 移动端 360px 真机体验精修版：双层全宽学科顶栏 · 首页一指切科 · 全站明暗高对比度"
+          tag_name: v1.8.5
+          name: "曾练私教 (1-12年级) v1.8.5 - 移动端品牌与极简交互精修版：首行常驻曾练私教 · 次行全宽唯一学科栏 · 明暗高对比度"
           draft: false
           prerelease: false
           make_latest: true
           body: |
-            ## 🚀 AI 智慧私教（1-12年级全学段）v1.8.4 移动端真机体验精修正式版
+            ## 🚀 曾练私教（1-12年级全学段）v1.8.5 移动端品牌与极简交互精修版
 
-            - 📱 **手机 `320px–430px` 窄屏顶栏彻底重构（根治学科被挤出盲区）**：
-              - 移动端（`<= 768px`）升级为上下双层紧凑顶栏：首行保留 Logo 与右侧 6 枚快捷工具图标，次行 `100%` 全宽舒展展示 **「👤 学生档案 ▾ | 年级册别 ▾ | 📘 辅导学科 ▾」**，恢复高清 SVG 下拉箭头并高亮学科胶囊，零截断、零盲滑；
-              - 首页今日看板新增 **本学期有效科目一指秒切胶囊条**，大拇指单点即切学科，与顶栏实时双向同步。
+            - 📱 **手机 `320px–430px` 双层紧凑顶栏与品牌识别精修**：
+              - 顶栏首行左侧常驻显示 **Logo +「曾练私教」** 产品名，右侧舒展排布 6 枚高频工具按钮；
+              - 顶栏次行 `100%` 全宽唯一展示 **「👤 学生档案 ▾ | 年级册别 ▾ | 📘 辅导学科 ▾」**，去除首页看板内重复的科目胶囊堆，首屏清爽直达拍照讲题入口。
             - 🎨 **全站深浅双态高对比度与窄屏浮层加固**：
               - 修复深色模式下首页今日看板「名师指引」与配额状态条暗灰字低对比度问题；
               - 根治浅色模式下输入栏 `⊞` 智能助学工具箱抽屉「白底白字」隐形缺陷；
               - 加固草稿纸内嵌动态几何/抛物线沙盘在 `360px` 手机屏下的自适应宽度与 SVG `viewBox` 边界。
             - 🛡️ **永久门禁防回归**：
-              - 新增 `v1.8.4` 移动端双层顶栏、明暗对比度与 `360px` 浮层静态门禁及双入口学科切换组件测试，全端版本号与 CI 同步升级至 `v1.8.4` (`versionCode 39`)。
+              - 新增 `v1.8.5` 移动端「曾练私教」品牌常驻、单一学科入口、明暗对比度与 `360px` 浮层静态门禁，全端版本号与 CI 同步升级至 `v1.8.5` (`versionCode 40`)。
 
             ---
             ### 📥 安装与使用
-            - **Android 端**：下载下方 **`AI_Tutor_v1.8.4.apk`**（`versionCode 39`，正式密钥签名）覆盖安装即可；
-            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.8.4.ipa`；
+            - **Android 端**：下载下方 **`AI_Tutor_v1.8.5.apk`**（`versionCode 40`，正式密钥签名）覆盖安装即可；
+            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.8.5.ipa`；
             - **Web / PC 端**：直达 [https://ai-tutor-79709693345.asia-east1.run.app](https://ai-tutor-79709693345.asia-east1.run.app)。
           files: |
-            ./AI_Tutor_v1.8.4.apk
+            ./AI_Tutor_v1.8.5.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

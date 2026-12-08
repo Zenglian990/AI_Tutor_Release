@@ -146,14 +146,14 @@ export default function Header({
         <div
           className="header-icon"
           onClick={handleLogoClick}
-          title="AI 智慧私教"
+          title="曾练私教"
           role="button"
           tabIndex={0}
           aria-label="应用图标"
           onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && handleLogoClick()}
           style={{ width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
         >
-          <img src="/pwa-192x192.png" alt="AI 智慧私教" style={{ width: '32px', height: '32px', borderRadius: '8px', objectFit: 'cover', boxShadow: '0 2px 8px rgba(59,130,246,0.2)' }} />
+          <img src="/pwa-192x192.png" alt="曾练私教" style={{ width: '32px', height: '32px', borderRadius: '8px', objectFit: 'cover', boxShadow: '0 2px 8px rgba(59,130,246,0.2)' }} />
         </div>
         <div className="header-brand">
           <h1>{getTranslation(language, 'app.title')}</h1>

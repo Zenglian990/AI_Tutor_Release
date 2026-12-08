@@ -1,7 +1,7 @@
 export const translations = {
   'zh-CN': {
     // Header & Sidebar
-    'app.title': 'AI 智慧私教',
+    'app.title': '曾练私教',
     'app.subtitle': '覆盖 1-12 年级全学段教材的启发式智能辅导系统',
     'btn.mistake': '🔔 错题复测',
     'btn.parent': '📈 家长监工',
@@ -40,7 +40,7 @@ export const translations = {
     // Onboarding
     'onboarding.steps': [
       {
-        title: '🎓 欢迎来到 AI 智慧私教！',
+        title: '🎓 欢迎来到 曾练私教！',
         content: '这是一个覆盖 1-12 年级（小学·初中·高中）全学段教材构建的 AI 深度教材伴读系统。让我们用 1 分钟了解如何使用它。'
       },
       {

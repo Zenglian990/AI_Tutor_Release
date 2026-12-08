@@ -995,56 +995,6 @@ body.light-mode .chat-textarea::placeholder {
   font-weight: 600;
 }
 
-/* 首页本学期有效科目一指秒切胶囊条 */
-.dashboard-subject-switcher {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 4px 0 10px 0;
-}
-
-.dashboard-subject-label {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #94a3b8;
-  flex-shrink: 0;
-}
-
-.dashboard-subject-pills {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.dashboard-subject-pill {
-  min-height: 30px;
-  padding: 4px 11px;
-  border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(255, 255, 255, 0.06);
-  color: #e2e8f0;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.16s ease;
-  white-space: nowrap;
-}
-
-.dashboard-subject-pill:hover {
-  background: rgba(59, 130, 246, 0.22);
-  border-color: rgba(96, 165, 250, 0.6);
-  color: #ffffff;
-}
-
-.dashboard-subject-pill.active {
-  background: linear-gradient(135deg, #2563eb, #3b82f6);
-  border-color: #60a5fa;
-  color: #ffffff;
-  box-shadow: 0 2px 10px rgba(37, 99, 235, 0.38);
-}
-
 /* 今日名师突破便签卡（深色模式高对比度基准） */
 .mentor-briefing-banner {
   background: linear-gradient(135deg, rgba(37, 99, 235, 0.16), rgba(147, 51, 234, 0.14));
@@ -1421,28 +1371,6 @@ body.light-mode .highlight-tag {
   color: #1d4ed8 !important;
 }
 
-body.light-mode .dashboard-subject-label {
-  color: #475569 !important;
-}
-
-body.light-mode .dashboard-subject-pill {
-  background: #f1f5f9 !important;
-  border-color: #cbd5e1 !important;
-  color: #1e293b !important;
-}
-
-body.light-mode .dashboard-subject-pill:hover {
-  background: #dbeafe !important;
-  border-color: #60a5fa !important;
-  color: #1d4ed8 !important;
-}
-
-body.light-mode .dashboard-subject-pill.active {
-  background: linear-gradient(135deg, #2563eb, #1d4ed8) !important;
-  border-color: #1d4ed8 !important;
-  color: #ffffff !important;
-}
-
 body.light-mode .mentor-briefing-banner {
   background: linear-gradient(135deg, rgba(219, 234, 254, 0.72), rgba(243, 232, 255, 0.65)) !important;
   border-color: #93c5fd !important;
@@ -1698,20 +1626,12 @@ body.eink-mode .camera-card-desc,
 body.eink-mode .action-card-name,
 body.eink-mode .action-card-desc,
 body.eink-mode .action-card-cta,
-body.eink-mode .dashboard-subject-label,
-body.eink-mode .dashboard-subject-pill,
 body.eink-mode .mentor-briefing-title,
 body.eink-mode .mentor-briefing-reason,
 body.eink-mode .quota-status-text,
 body.eink-mode .quota-print-btn,
 body.eink-mode .quota-weekly-btn {
   color: #000000 !important;
-}
-
-body.eink-mode .dashboard-subject-pill.active {
-  background: #000000 !important;
-  color: #ffffff !important;
-  border-color: #000000 !important;
 }
 
 /* ☀️ 浅色护眼模式弹窗适配：仅对已全量接入 CSS 主题变量的表单/阅读型弹窗切换白底，
