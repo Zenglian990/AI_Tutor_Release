@@ -122,14 +122,14 @@ router.get('/system/network-info', async (req, res) => {
 router.get('/system/version', (req, res) => {
   const pkg = require('../../package.json');
   res.json({
-    version: pkg.version || '1.8.5',
+    version: pkg.version || '1.8.6',
     buildDate: '2026-12-08',
     appName: '曾练私教 (1-12年级)',
     minAppVersion: '1.0.0',
     hasUpdate: false,
     updateType: 'pwa_hot_update',
-    apkFileName: `AI_Tutor_v${pkg.version || '1.8.5'}.apk`,
-    releaseNotes: '2026.12 v1.8.5 移动端品牌与极简精修版：手机端顶栏首行常驻显示 Logo 右侧「曾练私教」产品名、次行全宽展示档案·年级·学科并消除首页重复切科胶囊堆，首屏视野清爽直达拍照讲题'
+    apkFileName: `AI_Tutor_v${pkg.version || '1.8.6'}.apk`,
+    releaseNotes: '2026.12 v1.8.6 生产级全链路加固版：根治错因标记 404 闭包漏洞与变式题上游 503 降级零 500、新增 HMAC 防伪造跨设备档案与 VIP 同步恢复码、手机软键盘弹起自动释放 100px+ 看题视野，全站 100% 统一品牌名「曾练私教」'
   });
 });
 

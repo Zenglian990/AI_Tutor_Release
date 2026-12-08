@@ -113,27 +113,27 @@ jobs:
 
       - name: Prepare APK release artifact
         run: |
-          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.8.5.apk
-          ls -lh ./AI_Tutor_v1.8.5.apk
+          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.8.6.apk
+          ls -lh ./AI_Tutor_v1.8.6.apk
 
       - name: Upload APK as Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AI_Tutor_v1.8.5
-          path: ./AI_Tutor_v1.8.5.apk
+          name: AI_Tutor_v1.8.6
+          path: ./AI_Tutor_v1.8.6.apk
           retention-days: 30
 
-      - name: Create or Update v1.8.5 Latest Release
+      - name: Create or Update v1.8.6 Latest Release
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         with:
-          tag_name: v1.8.5
-          name: "曾练私教 (1-12年级) v1.8.5 - 移动端品牌与极简交互精修版：首行常驻曾练私教 · 次行全宽唯一学科栏 · 明暗高对比度"
+          tag_name: v1.8.6
+          name: "曾练私教 (1-12年级) v1.8.6 - 移动端品牌与极简交互精修版：首行常驻曾练私教 · 次行全宽唯一学科栏 · 明暗高对比度"
           draft: false
           prerelease: false
           make_latest: true
           body: |
-            ## 🚀 曾练私教（1-12年级全学段）v1.8.5 移动端品牌与极简交互精修版
+            ## 🚀 曾练私教（1-12年级全学段）v1.8.6 移动端品牌与极简交互精修版
 
             - 📱 **手机 `320px–430px` 双层紧凑顶栏与品牌识别精修**：
               - 顶栏首行左侧常驻显示 **Logo +「曾练私教」** 产品名，右侧舒展排布 6 枚高频工具按钮；
@@ -143,14 +143,14 @@ jobs:
               - 根治浅色模式下输入栏 `⊞` 智能助学工具箱抽屉「白底白字」隐形缺陷；
               - 加固草稿纸内嵌动态几何/抛物线沙盘在 `360px` 手机屏下的自适应宽度与 SVG `viewBox` 边界。
             - 🛡️ **永久门禁防回归**：
-              - 新增 `v1.8.5` 移动端「曾练私教」品牌常驻、单一学科入口、明暗对比度与 `360px` 浮层静态门禁，全端版本号与 CI 同步升级至 `v1.8.5` (`versionCode 40`)。
+              - 新增 `v1.8.6` 移动端「曾练私教」品牌常驻、单一学科入口、明暗对比度与 `360px` 浮层静态门禁，全端版本号与 CI 同步升级至 `v1.8.6` (`versionCode 41`)。
 
             ---
             ### 📥 安装与使用
-            - **Android 端**：下载下方 **`AI_Tutor_v1.8.5.apk`**（`versionCode 40`，正式密钥签名）覆盖安装即可；
-            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.8.5.ipa`；
+            - **Android 端**：下载下方 **`AI_Tutor_v1.8.6.apk`**（`versionCode 41`，正式密钥签名）覆盖安装即可；
+            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.8.6.ipa`；
             - **Web / PC 端**：直达 [https://ai-tutor-79709693345.asia-east1.run.app](https://ai-tutor-79709693345.asia-east1.run.app)。
           files: |
-            ./AI_Tutor_v1.8.5.apk
+            ./AI_Tutor_v1.8.6.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

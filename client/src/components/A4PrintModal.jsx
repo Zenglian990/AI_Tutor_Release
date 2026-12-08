@@ -193,7 +193,7 @@ function A4PrintModalInner({
   const [copySuccessMsg, setCopySuccessMsg] = useState('');
   const [previewModalImg, setPreviewModalImg] = useState(null);
   const [showGate, setShowGate] = useState(false);
-  const [orgName, setOrgName] = useState('AI 智慧私教中心');
+  const [orgName, setOrgName] = useState('曾练私教中心');
   const [showOrgInput, setShowOrgInput] = useState(false);
   const [showNetworkPrinterModal, setShowNetworkPrinterModal] = useState(false);
   const [printerIp, setPrinterIp] = useState(() => {

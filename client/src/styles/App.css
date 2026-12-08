@@ -878,16 +878,52 @@ body.light-mode .chat-textarea::placeholder {
   gap: 4px;
 }
 
-/* 320px-520px 手机窄屏辅助导航栏适配（顶栏双行全宽布局已统一由 index.css 管理，严禁裁切学科选择器） */
+/* 320px-520px 手机窄屏辅助导航栏与聊天态垂直视野精修（顶栏双行全宽布局已统一由 index.css 管理，严禁裁切学科选择器） */
+@media (max-width: 768px), (pointer: coarse) {
+  .quick-hints-bar {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    max-height: 36px !important;
+    padding: 4px 10px !important;
+    gap: 6px !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+  .chat-nav-bar {
+    flex-wrap: nowrap !important;
+    padding: 5px 10px !important;
+    gap: 6px !important;
+  }
+  /* 软键盘弹起时自动收起次级启发芯片条并贴底紧缩输入栏，释放 100px+ 看题视野 */
+  body.keyboard-open .quick-hints-bar {
+    display: none !important;
+  }
+  body.keyboard-open .chat-nav-bar {
+    padding: 3px 10px !important;
+  }
+  body.keyboard-open .input-container,
+  body.keyboard-open .input-bar {
+    padding-top: 5px !important;
+    padding-bottom: 6px !important;
+    margin-bottom: 0 !important;
+  }
+  body.keyboard-open .chat-container {
+    padding-bottom: 16px !important;
+  }
+}
+
 @media (max-width: 520px) {
   .chat-nav-bar {
-    flex-wrap: wrap !important;
+    flex-wrap: nowrap !important;
     gap: 6px !important;
+  }
+  .chat-nav-bar .chat-nav-status {
+    display: none !important;
   }
   .chat-nav-bar button {
     white-space: nowrap !important;
     font-size: 0.76rem !important;
-    padding: 5px 9px !important;
+    padding: 4px 9px !important;
   }
   .rec-badge {
     white-space: nowrap !important;

@@ -56,7 +56,7 @@ export default function ParentSharePosterModal({ isOpen, onClose }) {
   });
   const [targetUrl, setTargetUrl] = useState(() => localStorage.getItem('parent_poster_target_url') || '');
   const [lanUrl, setLanUrl] = useState('');
-  const [contactName, setContactName] = useState(() => localStorage.getItem('parent_poster_contact_name') || 'AI 智慧私教 · 专属学习档案');
+  const [contactName, setContactName] = useState(() => localStorage.getItem('parent_poster_contact_name') || '曾练私教 · 专属学习档案');
   const [promoLine1, setPromoLine1] = useState(() => localStorage.getItem('parent_poster_promo_line1') || '1-12 年级全学段教材同步深度辅导');
   const [promoLine2, setPromoLine2] = useState(() => localStorage.getItem('parent_poster_promo_line2') || '苏格拉底启发引导 · 专注思维训练');
 
@@ -129,7 +129,7 @@ export default function ParentSharePosterModal({ isOpen, onClose }) {
     ctx.fillStyle = template === 'primary' ? '#78350f' : '#38bdf8';
     ctx.font = 'bold 22px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('AI 智慧私教 · 1-12年级全学段AI深度辅导', width / 2, 55);
+    ctx.fillText('曾练私教 · 1-12年级全学段AI深度辅导', width / 2, 55);
 
     ctx.fillStyle = template === 'primary' ? '#92400e' : '#94a3b8';
     ctx.font = '14px sans-serif';
@@ -290,7 +290,7 @@ export default function ParentSharePosterModal({ isOpen, onClose }) {
       ctx.font = '14px sans-serif';
       ctx.fillText(promoLine1 || '1-12 年级全学段教材同步深度辅导', 215, 822);
       ctx.fillText(promoLine2 || '苏格拉底启发引导 · 专注思维训练', 215, 852);
-      ctx.fillText(contactName || 'AI 智慧私教 · 专属学习档案', 215, 882);
+      ctx.fillText(contactName || '曾练私教 · 专属学习档案', 215, 882);
       ctx.restore();
     } catch (qrErr) {
       console.warn('QR Code generation failed:', qrErr);
@@ -314,7 +314,7 @@ export default function ParentSharePosterModal({ isOpen, onClose }) {
     await saveOrShareImage({
       dataUrl,
       filename,
-      title: 'AI 智慧私教 · 学情报告',
+      title: '曾练私教 · 学情报告',
       text: '1-12年级全学段AI深度辅导，专注思维启发与自主学习！'
     });
   };

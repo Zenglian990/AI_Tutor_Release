@@ -79,7 +79,7 @@ export default function MembershipModal({ isOpen, onClose }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <span style={{ fontSize: '1.6rem' }}>🎓</span>
               <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, letterSpacing: '0.02em' }}>
-                AI 智慧私教 · 纯净全功能开放说明
+                曾练私教 · 纯净全功能开放说明
               </h2>
             </div>
             <div style={{ fontSize: '0.82rem', color: '#c7d2fe', marginTop: '6px' }}>
@@ -270,7 +270,7 @@ export default function MembershipModal({ isOpen, onClose }) {
           borderTop: '1px solid #f1f5f9', background: '#fafafa', padding: '12px 24px',
           display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: '0.78rem', color: '#94a3b8'
         }}>
-          <span>AI 智慧私教 · 权威教材题库与启发式伴学</span>
+          <span>曾练私教 · 权威教材题库与启发式伴学</span>
         </div>
       </div>
     </div>

@@ -129,7 +129,7 @@ test('Round7 Hotfix-2: 周报无未定义 settings 引用、模考杜绝 NaN 分
 
   assert.equal(appCode.includes('settings?.parentName') && !appCode.includes('store?.settings?.parentName'), false, 'App.jsx 不得引用未定义的 settings');
   assert.equal(settingsCode.includes('v1.7.6'), false, 'SettingsModal.jsx 不得残留旧版本号 v1.7.6');
-  assert.match(settingsCode, /AI 智慧私教 v1\.(?:[789]|\d{2,})\.\d+/, 'SettingsModal.jsx 应展示最新版本号');
+  assert.match(settingsCode, /(?:曾练私教|AI 智慧私教) v1\.(?:[789]|\d{2,})\.\d+/, 'SettingsModal.jsx 应展示最新版本号');
   assert.match(ktCode, /parseQuestionScore/, 'KnowledgeTest.jsx 应使用安全数值解析防 NaN 分');
   assert.match(chatCode, /safeTruncateLatexSnippet/, 'chat.js 应使用安全 LaTeX 截断杜绝奇数 $ 泄露');
 });

@@ -479,46 +479,97 @@ ${rootCauseDiagnosis && rootCauseDiagnosis.hasCrossGradeGap ? `【知识图谱�
   ]
 }`;
 
-    const response = await fetchWithKeyRotation(buildChatURL, {
-      method: 'POST',
-      profileId: req.auth?.activeProfileId || 'default',
-      headers: getClientAiHeaders(req),
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.4,
-          maxOutputTokens: 4096,
-          responseMimeType: 'application/json',
-          thinkingConfig: { thinkingBudget: 0 }
-        }
-      })
-    }, 2, 30000);
+    let parsed = null;
+    try {
+      const response = await fetchWithKeyRotation(buildChatURL, {
+        method: 'POST',
+        profileId: req.auth?.activeProfileId || 'default',
+        headers: getClientAiHeaders(req),
+        totalBudgetMs: 38000,
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.4,
+            maxOutputTokens: 4096,
+            responseMimeType: 'application/json',
+            thinkingConfig: { thinkingBudget: 0 }
+          }
+        })
+      }, 4, 24000);
 
-    const data = await response.json();
-    const rawText = extractLlmText(data);
-    const parsed = extractAndParseJson(rawText);
+      const data = await response.json();
+      const rawText = extractLlmText(data);
+      parsed = extractAndParseJson(rawText);
+    } catch (llmErr) {
+      logger.warn(`[GenerateVariants] 上游模型瞬时拥塞/异常，切换本学期零超纲母题库无缝降级: ${llmErr?.message || llmErr}`);
+    }
 
     if (parsed && Array.isArray(parsed.variants) && parsed.variants.length > 0) {
       parsed.prerequisite_root_cause = rootCauseDiagnosis;
       return res.json({ success: true, data: parsed });
     }
 
-    // Fallback if parsing failed
+    // 优雅降级：优先从本学期零超纲母题库抽取 2 道精准同册练习题，彻底杜绝上游 503 导致前端 500 红框
+    const { getMathSemesterPools, getNonMathSemesterBank } = require('../services/semesterFallbackBank');
+    let semesterPool = [];
+    try {
+      if (!subject || subject === '数学') {
+        const mathPools = getMathSemesterPools(grade);
+        semesterPool = [
+          ...(mathPools?.choices || []),
+          ...(mathPools?.blanks || []),
+          ...(mathPools?.essays || [])
+        ];
+      } else {
+        semesterPool = getNonMathSemesterBank(grade, subject, grade) || [];
+      }
+    } catch {}
+
+    const fallbackVariants = [];
+    if (semesterPool.length > 0) {
+      const pickItem = (item, type, tag, defaultHint) => {
+        const opts = Array.isArray(item.options) && item.options.length > 0 ? `\n${item.options.join('  ')}` : '';
+        return {
+          type,
+          tag,
+          question: `${item.question || ''}${opts}`,
+          hint: defaultHint,
+          answer: item.answer || '详见名师解析',
+          analysis: item.explanation || '紧扣本学期核心教材概念与公式逐步推导。',
+          source: '人教版同步本学期离线母题库（高峰防抖护航）',
+          is_fallback: true
+        };
+      };
+      // 按原题文本做确定性哈希偏移，避免每次抽到同一道题
+      const seedOffset = Array.from(String(question || '')).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+      const idx1 = seedOffset % semesterPool.length;
+      const idx2 = (idx1 + 1) % semesterPool.length;
+      fallbackVariants.push(pickItem(semesterPool[idx1], 'consolidation', '同类巩固', '先圈出已知条件与对应公式，一步步规范列式。'));
+      if (semesterPool.length > 1) {
+        fallbackVariants.push(pickItem(semesterPool[idx2], 'advanced', '避坑拔高', '注意隐含条件与单位/符号变换，做完代回检验。'));
+      }
+    }
+
+    if (fallbackVariants.length === 0) {
+      fallbackVariants.push({
+        type: "consolidation",
+        tag: "同类巩固",
+        question: `【针对原题知识点的强化练习】请根据原题原理计算：如果将关键条件稍作调整，原题的结论应如何变化？`,
+        hint: "紧扣原题解题步骤第一步，列出关键对应关系。",
+        answer: "请先独立推导",
+        analysis: "同类题重在检验解题步骤与公式记忆的准确性。",
+        is_fallback: true
+      });
+    }
+
     return res.json({
       success: true,
       data: {
-        core_knowledge: rootCauseDiagnosis?.currentNode?.name || "核心考点巩固与变式",
+        core_knowledge: rootCauseDiagnosis?.currentNode?.name || `${subject || '学科'}本学期核心母题巩固`,
+        grounded_source: 'semester_fallback_bank',
+        is_fallback: true,
         prerequisite_root_cause: rootCauseDiagnosis,
-        variants: [
-          {
-            type: "consolidation",
-            tag: "同类巩固",
-            question: `【针对原题知识点的强化练习】请根据原题原理计算：如果将关键条件稍作调整，原题的结论应如何变化？`,
-            hint: "紧扣原题解题步骤第一步，列出关键对应关系。",
-            answer: "请先独立推导",
-            analysis: "同类题重在检验解题步骤与公式记忆的准确性。"
-          }
-        ]
+        variants: fallbackVariants
       }
     });
   } catch (e) {

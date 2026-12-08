@@ -904,6 +904,66 @@ export function AppProvider({ children }) {
     setProfiles(prev => prev.map(p => p.id === currentProfileId ? { ...p, edition: val } : p));
   }, [currentProfileId]);
 
+  // 生成当前学生档案的 HMAC 签名云端同步恢复码（换机/清缓存找回错题本与 VIP）
+  const handleGenerateRecoveryCode = useCallback(async (profileObj = null) => {
+    const target = profileObj || profilesRef.current?.find(p => p.id === currentProfileIdRef.current) || { id: currentProfileIdRef.current, name: '同学', grade: '7_up', edition: '人教版' };
+    const res = await authFetch('/api/auth/recovery-code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profile_id: target.id,
+        name: target.name || '同学',
+        grade: target.grade || '7_up',
+        edition: target.edition || '人教版'
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.recovery_code) {
+      throw new Error(data?.error || '生成同步恢复码失败，请稍后重试');
+    }
+    return data;
+  }, []);
+
+  // 凭同步恢复码在新设备/清缓存后无缝恢复学生档案、云端错题本与 VIP 权益
+  const handleRestoreRecoveryCode = useCallback(async (rawCode) => {
+    const cleanCode = String(rawCode || '').trim();
+    if (!cleanCode) {
+      throw new Error('请先粘贴完整的同步恢复码');
+    }
+    const res = await authFetch('/api/auth/restore-session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recovery_code: cleanCode })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.profile?.id) {
+      throw new Error(data?.error || '同步恢复码无效或已过期');
+    }
+    if (data.session_token) {
+      sessionStorage.setItem('student_session_token', data.session_token);
+      localStorage.setItem('ai_tutor_student_session_token', data.session_token);
+    }
+    const restored = data.profile;
+    setProfiles(prev => {
+      const exists = prev.some(p => p.id === restored.id);
+      if (exists) {
+        return prev.map(p => p.id === restored.id ? { ...p, ...restored } : p);
+      }
+      return [restored, ...prev.filter(p => p.id !== 'default')];
+    });
+    currentProfileIdRef.current = restored.id;
+    setCurrentProfileId(restored.id);
+    localStorage.setItem('ai_tutor_active_profile', restored.id);
+    try {
+      const mRes = await authFetch(`/api/membership/status?profile_id=${encodeURIComponent(restored.id)}`);
+      if (mRes.ok) {
+        const mData = await mRes.json();
+        setMembershipStatus(mData);
+      }
+    } catch {}
+    return data;
+  }, []);
+
   const selectedGrade = currentProfile?.grade || '7_up';
 
   const value = useMemo(() => ({
@@ -914,6 +974,7 @@ export function AppProvider({ children }) {
     selectedGrade,
     setCurrentProfileId, handleProfileChange,
     handleAddProfile, handleDeleteProfile, handleRenameProfile,
+    handleGenerateRecoveryCode, handleRestoreRecoveryCode,
     selectedSubject, setSelectedSubject,
     socraticLevel, setSocraticLevel,
     autoRead, setAutoRead,
@@ -933,6 +994,7 @@ export function AppProvider({ children }) {
   }), [
     backendUrl, setBackendUrl, apiToken, setApiToken, sessionReady, profiles, currentProfileId, currentProfile, selectedGrade,
     setCurrentProfileId, handleProfileChange, handleAddProfile, handleDeleteProfile, handleRenameProfile,
+    handleGenerateRecoveryCode, handleRestoreRecoveryCode,
     selectedSubject, setSelectedSubject, socraticLevel, setSocraticLevel, autoRead, setAutoRead,
     settings, setSettings, isLightMode, setIsLightMode, isEinkMode, setIsEinkMode, toggleEinkMode,
     tutorPersona, setTutorPersona, membershipStatus, setMembershipStatus, checkMembership,

@@ -75,6 +75,29 @@ const InputBar = React.memo(function InputBar({
   const [showSymbols, setShowSymbols] = useState(false);
   const [showMoreTools, setShowMoreTools] = useState(false);
   const textareaRef = useRef(null);
+  const blurTimerRef = useRef(null);
+
+  // 移动端软键盘弹起感知：自动切入 keyboard-open 紧凑态，释放 100px+ 看题与阅读视野
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return undefined;
+    const vv = window.visualViewport;
+    let baselineHeight = Math.max(window.innerHeight || 0, vv.height || 0);
+    const onViewportResize = () => {
+      if (window.innerWidth > 768) {
+        document.body.classList.remove('keyboard-open');
+        return;
+      }
+      if (vv.height > baselineHeight) baselineHeight = vv.height;
+      const keyboardVisible = (baselineHeight - vv.height) > 130;
+      document.body.classList.toggle('keyboard-open', keyboardVisible);
+    };
+    vv.addEventListener('resize', onViewportResize);
+    return () => {
+      vv.removeEventListener('resize', onViewportResize);
+      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+      document.body.classList.remove('keyboard-open');
+    };
+  }, []);
 
   const { selectedGrade, selectedSubject, currentProfile } = useAppStore();
   const activeGrade = selectedGrade || currentProfile?.grade || '7_up';
@@ -691,6 +714,20 @@ const InputBar = React.memo(function InputBar({
             value={localVal}
             onChange={e => setLocalVal(e.target.value)}
             onKeyDown={handleKeyDown}
+            onFocus={() => {
+              if (blurTimerRef.current) {
+                clearTimeout(blurTimerRef.current);
+                blurTimerRef.current = null;
+              }
+              if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+                document.body.classList.add('keyboard-open');
+              }
+            }}
+            onBlur={() => {
+              blurTimerRef.current = setTimeout(() => {
+                document.body.classList.remove('keyboard-open');
+              }, 120);
+            }}
             placeholder={isListening ? '🎤 正在倾听您的提问，说完停顿将自动发送...' : (isFeynmanMode ? '🧑‍🏫 小老师，把你的思路或原理解释给小同桌听吧…' : '输入课本难题、公式，或拍照/语音提问…')}
             disabled={isLoading}
             maxLength={2000}

@@ -76,6 +76,8 @@ export default function SettingsModal({
     currentProfile,
     handleProfileChange,
     handleDeleteProfile,
+    handleGenerateRecoveryCode,
+    handleRestoreRecoveryCode,
     chatModel,
     setChatModel,
     membershipStatus,
@@ -86,6 +88,10 @@ export default function SettingsModal({
   } = useAppStore();
 
   const [activeTab, setActiveTab] = useState('preferences'); // 'preferences' | 'ai_keys'
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [recoveryInput, setRecoveryInput] = useState('');
+  const [recoveryStatus, setRecoveryStatus] = useState(null);
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
   const [ttsEngine, setTtsEngine] = useState(() => localStorage.getItem('tts_engine') || 'local');
   const [selectedEdition, setSelectedEdition] = useState(currentProfileEdition || '人教版');
   const [saveToast, setSaveToast] = useState(false);
@@ -657,6 +663,145 @@ export default function SettingsModal({
                       </div>
                     );
                   })}
+                </div>
+
+                {/* ☁️ 跨设备档案与 VIP 安全同步（换机/清缓存防丢） */}
+                <div style={{
+                  marginTop: '12px',
+                  paddingTop: '12px',
+                  borderTop: '1px dashed rgba(148, 163, 184, 0.28)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                    <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      ☁️ 换机 / 清缓存防丢（同步错题本与 VIP）
+                    </span>
+                    <button
+                      type="button"
+                      disabled={recoveryBusy || !handleGenerateRecoveryCode}
+                      onClick={async () => {
+                        setRecoveryBusy(true);
+                        setRecoveryStatus(null);
+                        try {
+                          const data = await handleGenerateRecoveryCode(currentProfile);
+                          setRecoveryCode(data.recovery_code);
+                          try {
+                            await navigator.clipboard.writeText(data.recovery_code);
+                            setRecoveryStatus({ type: 'success', text: '✅ 已生成并复制档案同步码！请发到微信备忘保存，1 年内可在任意设备一键找回错题本与 VIP。' });
+                          } catch {
+                            setRecoveryStatus({ type: 'success', text: '✅ 已生成档案同步码，请长按下方输入框全选复制保存。' });
+                          }
+                        } catch (err) {
+                          setRecoveryStatus({ type: 'error', text: `❌ ${err?.message || '生成同步码失败'}` });
+                        } finally {
+                          setRecoveryBusy(false);
+                        }
+                      }}
+                      style={{
+                        background: 'linear-gradient(135deg, #059669, #10b981)',
+                        color: '#ffffff',
+                        border: 'none',
+                        padding: '5px 12px',
+                        borderRadius: '8px',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: recoveryBusy ? 'wait' : 'pointer'
+                      }}
+                    >
+                      🔑 生成并复制同步码
+                    </button>
+                  </div>
+
+                  {recoveryCode && (
+                    <input
+                      type="text"
+                      readOnly
+                      value={recoveryCode}
+                      aria-label="当前档案云端同步恢复码"
+                      onFocus={(e) => e.target.select()}
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid rgba(16, 185, 129, 0.45)',
+                        background: 'var(--bg-secondary, rgba(15, 23, 42, 0.5))',
+                        color: 'var(--text-primary)',
+                        fontSize: '0.76rem',
+                        fontFamily: 'monospace',
+                        boxSizing: 'border-box'
+                      }}
+                    />
+                  )}
+
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <input
+                      type="text"
+                      value={recoveryInput}
+                      onChange={(e) => setRecoveryInput(e.target.value)}
+                      placeholder="换新手机？粘贴 ZL1-... 同步码找回档案与 VIP"
+                      aria-label="输入同步恢复码"
+                      style={{
+                        flex: '1 1 180px',
+                        minWidth: 0,
+                        padding: '7px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid rgba(148, 163, 184, 0.35)',
+                        background: 'var(--bg-secondary, rgba(15, 23, 42, 0.45))',
+                        color: 'var(--text-primary)',
+                        fontSize: '0.8rem',
+                        boxSizing: 'border-box'
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={recoveryBusy || !recoveryInput.trim() || !handleRestoreRecoveryCode}
+                      onClick={async () => {
+                        setRecoveryBusy(true);
+                        setRecoveryStatus(null);
+                        try {
+                          const data = await handleRestoreRecoveryCode(recoveryInput);
+                          const summary = data?.cloud_summary || {};
+                          const vipHint = summary.is_vip ? `，VIP 剩余 ${summary.vip_days_remaining} 天` : '';
+                          setRecoveryStatus({
+                            type: 'success',
+                            text: `🎉 已找回「${data.profile?.name || '同学'}」档案（云端同步 ${summary.mistake_count || 0} 道错题${vipHint}）！`
+                          });
+                          setRecoveryInput('');
+                        } catch (err) {
+                          setRecoveryStatus({ type: 'error', text: `❌ ${err?.message || '同步码无效或已过期'}` });
+                        } finally {
+                          setRecoveryBusy(false);
+                        }
+                      }}
+                      style={{
+                        background: 'linear-gradient(135deg, #2563eb, #3b82f6)',
+                        color: '#ffffff',
+                        border: 'none',
+                        padding: '7px 12px',
+                        borderRadius: '8px',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: (recoveryBusy || !recoveryInput.trim()) ? 'not-allowed' : 'pointer',
+                        opacity: (recoveryBusy || !recoveryInput.trim()) ? 0.55 : 1,
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      📥 立即找回档案
+                    </button>
+                  </div>
+
+                  {recoveryStatus && (
+                    <div style={{
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                      color: recoveryStatus.type === 'success' ? '#10b981' : '#ef4444',
+                      lineHeight: 1.4
+                    }}>
+                      {recoveryStatus.text}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1808,7 +1953,7 @@ export default function SettingsModal({
           }}
         >
           <div className="settings-footer-links" style={{ fontSize: '0.75rem', color: 'var(--text-secondary, #94a3b8)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span>AI 智慧私教 v1.8.5</span>
+            <span>曾练私教 v1.8.6</span>
             <span style={{ opacity: 0.75 }}>· 1-12年级全科全版本</span>
             {onOpenMembership && (
               <button

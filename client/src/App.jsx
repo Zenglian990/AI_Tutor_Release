@@ -216,12 +216,13 @@ function AppInner() {
     }
   }, [currentProfileId, showToast]);
 
-  const handleSelectMistakeReason = useCallback(async (mistakeId, reasonTag) => {
+  const handleSelectMistakeReason = useCallback(async (mistakeId, reasonTag, explicitProfileId = null) => {
+    const targetPid = explicitProfileId || currentProfileId;
     try {
       const res = await authFetch(`/api/mistakes/${encodeURIComponent(mistakeId)}/reason`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: reasonTag, tags: reasonTag, profile_id: currentProfileId })
+        body: JSON.stringify({ reason: reasonTag, tags: reasonTag, profile_id: targetPid })
       });
       if (res.ok) {
         showToast(`🎯 已标记错因：${reasonTag}`, 'success');
@@ -234,7 +235,7 @@ function AppInner() {
       showToast('网络连接异常，标记错因未同步', 'error');
       setMistakeTagPrompt(null);
     }
-  }, [showToast]);
+  }, [currentProfileId, showToast]);
 
   // Subscribe to real-time TTS speaking state for Barge-in
   useEffect(() => {
@@ -413,7 +414,7 @@ function AppInner() {
         CapApp.exitApp();
       } else {
         lastBackPressRef.current = now;
-        showToast('再按一次退出 AI 智慧私教', 'info', 2000);
+        showToast('再按一次退出曾练私教', 'info', 2000);
       }
     }).then(handle => {
       backListenerHandle = handle;
@@ -1449,7 +1450,7 @@ function AppInner() {
         const data = await res.json().catch(() => ({}));
         showToast("✅ 已成功加入错题本！", "success");
         if (data && data.id) {
-          setMistakeTagPrompt({ id: data.id, query: (userQuery || '本题').substring(0, 36) });
+          setMistakeTagPrompt({ id: data.id, profileId: currentProfileId, query: (userQuery || '本题').substring(0, 36) });
         }
       } else {
         showToast("❌ 加入错题本失败，请稍后重试", "error");
@@ -1468,7 +1469,7 @@ function AppInner() {
       )}
       {swUpdateReady && (
         <div className="no-print" style={{ background: 'linear-gradient(90deg, #1d4ed8, #4f46e5)', color: '#ffffff', padding: '7px 16px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', fontSize: '0.84rem', zIndex: 12 }}>
-          <span>✨ 发现 AI 智慧私教新版本（为避免打断作答未自动刷新）</span>
+          <span>✨ 发现曾练私教新版本（为避免打断作答未自动刷新）</span>
           <button
             type="button"
             onClick={() => {
@@ -2185,7 +2186,7 @@ function AppInner() {
               <button
                 key={item.tag}
                 type="button"
-                onClick={() => handleSelectMistakeReason(mistakeTagPrompt.id, item.tag)}
+                onClick={() => handleSelectMistakeReason(mistakeTagPrompt.id, item.tag, mistakeTagPrompt.profileId)}
                 style={{
                   flex: '1 1 44%',
                   padding: '6px 8px',
