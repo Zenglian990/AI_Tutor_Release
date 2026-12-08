@@ -114,7 +114,7 @@ const ShareCard = forwardRef(({ profileName, parentName, activeProfile, stats, r
       }}>
         <h3 style={{ margin: '0 0 15px 0', color: '#fbbf24', fontSize: '18px' }}>🏆 本周获得荣誉：勤学深思勋章 (Active Thinker)</h3>
         <p style={{ color: '#e2e8f0', fontSize: '14px', fontStyle: 'italic', lineHeight: '1.6', margin: 0 }}>
-          「学而时习之，不亦说乎。」{profileName}本周在AI私教老师的引导下，<br/>
+          「学而时习之，不亦说乎。」{profileName}本周在曾练私教老师的引导下，<br/>
           能够积极面对疑惑，探究错题背后的核心逻辑与易错点。<br/>
           苏格拉底式的循循诱导正在帮助孩子养成自主思考的好习惯！<br/>
           {parentName}，让我们继续陪伴孩子在快乐与思辨中一起成长！🚀

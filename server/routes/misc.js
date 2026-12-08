@@ -23,6 +23,7 @@ const { resolveAuthorizedProfileId, buildCookieHeaderValue, appendSetCookie } = 
 const { requireQuotaOrVip, hasByokKey, FREE_DAILY_AI_QUOTA } = require('../middleware/quota');
 const { extractLlmText } = require('../utils/jsonParser');
 const { getTodayString } = require('../services/streakService');
+const { pickSemesterVariantFallback } = require('../services/semesterFallbackBank');
 const dataUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 
 // Allowed audio MIME types
@@ -121,15 +122,20 @@ router.get('/system/network-info', async (req, res) => {
 // GET /api/system/version — Version and update info for client apps
 router.get('/system/version', (req, res) => {
   const pkg = require('../../package.json');
+  const currentVersion = pkg.version || '1.8.7';
+  const apkFileName = `AI_Tutor_v${currentVersion}.apk`;
+  const githubRepo = 'Zenglian990/AI_Tutor_Release';
   res.json({
-    version: pkg.version || '1.8.6',
+    version: currentVersion,
     buildDate: '2026-12-08',
     appName: '曾练私教 (1-12年级)',
     minAppVersion: '1.0.0',
     hasUpdate: false,
     updateType: 'pwa_hot_update',
-    apkFileName: `AI_Tutor_v${pkg.version || '1.8.6'}.apk`,
-    releaseNotes: '2026.12 v1.8.6 生产级全链路加固版：根治错因标记 404 闭包漏洞与变式题上游 503 降级零 500、新增 HMAC 防伪造跨设备档案与 VIP 同步恢复码、手机软键盘弹起自动释放 100px+ 看题视野，全站 100% 统一品牌名「曾练私教」'
+    apkFileName,
+    apkDownloadUrl: `https://github.com/${githubRepo}/releases/download/v${currentVersion}/${apkFileName}`,
+    releasePageUrl: `https://github.com/${githubRepo}/releases/tag/v${currentVersion}`,
+    releaseNotes: '2026.12 v1.8.7 架构根治加固版：统一全站品牌常量与单 PWA Manifest 清单、根治单元测评跨册超纲与 4 条错题旁路 500 降级、修复小学天平教具 360px 窄屏裁切并打通原生 APK 版本检测与下载跳转'
   });
 });
 
@@ -590,7 +596,7 @@ router.post('/report/weekly', requireQuotaOrVip('weekly_report'), async (req, re
     const [bjY, bjM, bjD] = bjNowStr.split('-');
     const realDateCn = `${bjY}年${parseInt(bjM, 10)}月${parseInt(bjD, 10)}日`;
 
-    const prompt = `你是一位认真负责的"教导主任"，现在要给家长【${parent_name}】发一份关于他的孩子【${student_name}】（${safeGrade}）的【本周AI私教学习周报】。
+    const prompt = `你是一位认真负责的"教导主任"，现在要给家长【${parent_name}】发一份关于他的孩子【${student_name}】（${safeGrade}）的【本周曾练私教学习周报】。
 
 本周客观数据如下（统计截止日期：${realDateCn}）：
 - 师生真实互动探讨轮次：${chatCount.c} 轮
@@ -739,37 +745,66 @@ ${boundaryRule}
 2. 题目要严谨，最好贴近生活或符合该年级的认知特点。
 3. 【极其重要】：请以严格的 JSON 格式返回，包含 "question" 和 "solution" 两个字段。不要返回任何其他内容。`;
 
-    const response = await fetchWithKeyRotation(buildChatURL, {
-      method: 'POST',
-      profileId: targetPid,
-      headers: { 'Content-Type': 'application/json', ...extractClientAiHeaders(req) },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.4,
-          maxOutputTokens: 2560,
-          responseMimeType: 'application/json',
-          thinkingConfig: { thinkingBudget: 0 }
-        }
-      })
-    }, 2, 25000);
-
-    const data = await response.json();
-    const text = extractLlmText(data);
-    let resultObj = { question: "抱歉，生成变式题失败。", solution: "" };
+    let resultObj = null;
     try {
-      const jsonMatch = text.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const cleanText = jsonMatch[0].trim();
-        resultObj = JSON.parse(cleanText);
-      } else {
-        throw new Error("No JSON structure found in response");
+      const response = await fetchWithKeyRotation(buildChatURL, {
+        method: 'POST',
+        profileId: targetPid,
+        totalBudgetMs: 35000,
+        headers: { 'Content-Type': 'application/json', ...extractClientAiHeaders(req) },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.4,
+            maxOutputTokens: 2560,
+            responseMimeType: 'application/json',
+            thinkingConfig: { thinkingBudget: 0 }
+          }
+        })
+      }, 3, 22000);
+
+      const data = await response.json();
+      const text = extractLlmText(data);
+      if (text && text.trim()) {
+        try {
+          const jsonMatch = text.match(/\{[\s\S]*\}/);
+          if (jsonMatch) {
+            resultObj = JSON.parse(jsonMatch[0].trim());
+          } else {
+            resultObj = { question: text.trim(), solution: '' };
+          }
+        } catch (parseErr) {
+          logger.warn('[JSON Parse Fallback] Failed to parse variation JSON, falling back to full text:', parseErr.message);
+          resultObj = { question: text.trim(), solution: '' };
+        }
       }
-    } catch (e) {
-      logger.warn("[JSON Parse Fallback] Failed to parse variation JSON, falling back to full text:", e);
-      resultObj.question = text;
+    } catch (llmErr) {
+      if (llmErr?.message === 'QUOTA_EXHAUSTED') {
+        return res.status(429).json({ error: '今日额度已用完' });
+      }
+      logger.warn(`[GenerateVariation] 上游模型瞬时异常，无缝切换本学期零超纲母题库: ${llmErr?.message || llmErr}`);
     }
-    res.json({ variation: resultObj.question, solution: resultObj.solution });
+
+    if (resultObj && resultObj.question) {
+      return res.json({ variation: resultObj.question, solution: resultObj.solution || '' });
+    }
+
+    // 优雅降级：抽取严格锁定本学期册次的离线母题，彻底杜绝上游 503 导致 500 红框
+    const fb = pickSemesterVariantFallback(grade, subject, safeQuery);
+    if (fb) {
+      return res.json({
+        variation: fb.question,
+        solution: `【标准答案】${fb.answer}\n【名师解析】${fb.explanation}`,
+        engine: 'semester-fallback',
+        is_fallback: true
+      });
+    }
+    return res.json({
+      variation: `【同类变式巩固】请结合【${gradeStr}】课本对应知识点，回顾原题核心公式，试着把题干中的已知条件换一组相近数字，写出你的完整推导步骤！`,
+      solution: safeAnswer || '请紧扣原题核心定理分步验算。',
+      engine: 'semester-fallback',
+      is_fallback: true
+    });
   } catch (e) {
     logger.error("Variation Error:", e);
     if (e.message === 'QUOTA_EXHAUSTED') return res.status(429).json({ error: "今日额度已用完" });
@@ -801,19 +836,33 @@ router.post('/grade-variation', requireQuotaOrVip('grade_variation'), async (req
 2. 如果错了或不完整，请像老师一样温和地指出问题所在，并给出完整的正确解析。
 3. 语气要极度鼓励。`;
 
-    const response = await fetchWithKeyRotation(buildChatURL, {
-      method: 'POST',
-      profileId: targetPid,
-      headers: { 'Content-Type': 'application/json', ...extractClientAiHeaders(req) },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.2 }
-      })
-    }, 2, 25000);
+    try {
+      const response = await fetchWithKeyRotation(buildChatURL, {
+        method: 'POST',
+        profileId: targetPid,
+        totalBudgetMs: 32000,
+        headers: { 'Content-Type': 'application/json', ...extractClientAiHeaders(req) },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.2 }
+        })
+      }, 3, 20000);
 
-    const data = await response.json();
-    const feedback = extractLlmText(data) || "抱歉，批改失败。";
-    res.json({ feedback });
+      const data = await response.json();
+      const feedback = extractLlmText(data);
+      if (feedback && feedback.trim()) {
+        return res.json({ feedback });
+      }
+    } catch (llmErr) {
+      logger.warn(`[GradeVariation] 上游模型瞬时异常，启用本地保守核对降级: ${llmErr?.message || llmErr}`);
+    }
+
+    const norm = (s) => String(s || '').replace(/[\s，。、；;：:（）()【】\[\]$]/g, '').toLowerCase();
+    const matched = Boolean(safeSolution && norm(safeStudentAnswer) && (norm(safeSolution).includes(norm(safeStudentAnswer)) && norm(safeStudentAnswer).length >= 1 && norm(safeStudentAnswer) === norm(safeSolution)));
+    const fallbackFeedback = matched
+      ? `🎉 **完全正确！**\n你的作答与参考答案核心结果完全一致，思路非常扎实！\n\n**参考解析：**\n${safeSolution}`
+      : `💡 **名师离线复核提示（模型高峰保底模式）**：\n你已经认真写出了自己的思考过程，非常值得鼓励！当前云端智能批改引擎正处于短暂高峰，请对照下方标准参考解析逐行核对你的关键公式与计算符号：\n\n${safeSolution ? `**标准参考解析：**\n${safeSolution}` : '请核对关键定理、符号变换及最终单位，稍后也可再次点击批改。'}`;
+    return res.json({ feedback: fallbackFeedback, engine: 'local-fallback', is_fallback: true });
   } catch (e) {
     logger.error("Grade Error:", e);
     res.status(500).json({ error: "批改失败", details: NODE_ENV === 'development' ? e.message : undefined });

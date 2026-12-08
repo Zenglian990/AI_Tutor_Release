@@ -163,7 +163,7 @@ describe('PrerequisiteTraceModal Component', () => {
 
     await findByText(/当前目标考点/i);
 
-    const askBtns = getAllByText(/呼叫AI私教针对此基石专项启发/i);
+    const askBtns = getAllByText(/呼叫曾练私教针对此基石专项启发/i);
     expect(askBtns.length).toBeGreaterThan(0);
     fireEvent.click(askBtns[0]);
 

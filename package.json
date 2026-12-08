@@ -1,7 +1,7 @@
 {
   "name": "ai_tutor_release",
-  "version": "1.8.6",
-  "description": "AI 智慧私教 (1-12年级全学段) - 开源 RAG AI 智能私教系统 (Gemini 3.8 Flash · Gemini 4 Hydrogen · DeepSeek V4.1多模态 · 39,335道真题 · FSRS科学记忆 · 中高考闭环提分)",
+  "version": "1.8.7",
+  "description": "曾练私教 (1-12年级全学段) - 开源 RAG AI 启发式私教系统 (Gemini 3.8 Flash · Gemini 4 Hydrogen · DeepSeek V4.1多模态 · 39,114道真题 · FSRS科学记忆 · 中高考闭环提分)",
   "main": "server/index.js",
   "scripts": {
     "start": "node start.js",

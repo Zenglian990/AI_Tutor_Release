@@ -582,7 +582,106 @@ function getMathSemesterPools(grade) {
   };
 }
 
+/**
+ * 统一获取指定册次 + 学科的严格零超纲母题池
+ */
+function getSemesterFallbackPool(grade, subject) {
+  try {
+    if (!subject || subject === '数学') {
+      const mathPools = getMathSemesterPools(grade);
+      return [
+        ...(mathPools?.choices || []),
+        ...(mathPools?.blanks || []),
+        ...(mathPools?.essays || [])
+      ];
+    }
+    return getNonMathSemesterBank(grade, subject, grade) || [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 为单元通关测评构建 3 道严格锁定本学期分册、绝不跨册超纲的 4 选 1 单选题
+ */
+function buildSemesterQuizFallback(grade, subject = '数学', chapterTitle = '本单元核心知识点', count = 3) {
+  const pool = getSemesterFallbackPool(grade, subject);
+  const choiceItems = pool.filter(item => Array.isArray(item.options) && item.options.length >= 4 && item.question);
+  const letterMap = { A: 0, B: 1, C: 2, D: 3 };
+  const seed = Array.from(String(chapterTitle || '')).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+
+  const selected = [];
+  const used = new Set();
+  for (let i = 0; i < choiceItems.length && selected.length < count; i++) {
+    const idx = (seed + i) % choiceItems.length;
+    if (used.has(idx)) continue;
+    used.add(idx);
+    const item = choiceItems[idx];
+    const cleanOptions = item.options.slice(0, 4).map(o => String(o || '').replace(/^\s*[A-Da-d]\s*[.、．:：)\）]\s*/, '').trim());
+    const ansLetter = String(item.answer || 'A').trim().toUpperCase().charAt(0);
+    const correctIdx = Object.prototype.hasOwnProperty.call(letterMap, ansLetter) ? letterMap[ansLetter] : 0;
+    selected.push({
+      id: selected.length + 1,
+      question: String(item.question).trim(),
+      options: cleanOptions,
+      correctIdx,
+      hint: '先圈出题目中的已知条件，再结合本学期课本核心概念逐步排除干扰项。',
+      explanation: String(item.explanation || '紧扣本学期课本对应知识点即可得出正解。').trim()
+    });
+  }
+
+  // 若小学科离线选择题不足 count 道，用绝对零超纲的本单元通用审题习惯题补足
+  const genericSafeQs = [
+    {
+      question: `学习本册《${chapterTitle}》时，遇到文字较长的题目，第一步最稳妥的做法是：`,
+      options: ['先通读两遍题干，圈出已知条件和设问关键词', '跳过题干直接猜一个选项', '只看最后一句话就下笔', '直接抄参考答案不思考'],
+      correctIdx: 0,
+      hint: '审题清晰是零粗心的第一步。',
+      explanation: '认真圈画已知条件与所求目标，能大幅减少审题遗漏与粗心丢分。'
+    },
+    {
+      question: `在《${chapterTitle}》遇到卡壳的题目时，哪种方法最有助于真正理解掌握？`,
+      options: ['先回顾课本例题步骤，用草稿纸画出关键关系再一步步试推', '立刻合上课本放弃思考', '盲目背下答案数字不问原理', '直接跳过这一整个单元'],
+      correctIdx: 0,
+      hint: '结合课本例题与草稿可视化是高效破题法。',
+      explanation: '回到课本原型例题并动手打草稿，能快速发现思维卡点所在。'
+    },
+    {
+      question: `完成《${chapterTitle}》练习题后，怎样检查才能有效避免“会做却算错/写错”？`,
+      options: ['将结论代回原题条件复核，并检查符号、单位与答题完整性', '写完立刻交卷从不回头看', '只检查第一道题是否正确', '涂掉草稿过程只留结果'],
+      correctIdx: 0,
+      hint: '逆向代入验算是最高效的防错习惯。',
+      explanation: '代入验算与规范检查能堵住绝大多数非智力性失分。'
+    }
+  ];
+
+  let gIdx = 0;
+  while (selected.length < count && gIdx < genericSafeQs.length) {
+    selected.push({ id: selected.length + 1, ...genericSafeQs[gIdx++] });
+  }
+  return selected;
+}
+
+/**
+ * 为错题变式 / 复测接口确定性抽取 1 道严格零超纲的本学期母题
+ */
+function pickSemesterVariantFallback(grade, subject, seedText = '') {
+  const pool = getSemesterFallbackPool(grade, subject);
+  if (!pool.length) return null;
+  const seed = Array.from(String(seedText || '')).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const item = pool[seed % pool.length];
+  const opts = Array.isArray(item.options) && item.options.length > 0 ? `\n${item.options.join('  ')}` : '';
+  return {
+    question: `${item.question || ''}${opts}`.trim(),
+    answer: String(item.answer || '详见名师解析').trim(),
+    explanation: String(item.explanation || '紧扣本学期课本核心概念逐步推导。').trim()
+  };
+}
+
 module.exports = {
   getNonMathSemesterBank,
-  getMathSemesterPools
+  getMathSemesterPools,
+  getSemesterFallbackPool,
+  buildSemesterQuizFallback,
+  pickSemesterVariantFallback
 };

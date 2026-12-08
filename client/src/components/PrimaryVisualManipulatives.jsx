@@ -326,21 +326,21 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
                 padding: '24px 16px', height: '220px', display: 'flex', flexDirection: 'column',
                 alignItems: 'center', justifyContent: 'flex-end', position: 'relative', overflow: 'hidden'
               }}>
-                {/* Balance Beam with rotation */}
+                {/* Balance Beam with rotation (响应式自适配 360px 窄屏，绝不裁切左右秤盘) */}
                 <div style={{
-                  width: '320px', height: '8px', background: '#475569', borderRadius: '4px',
+                  width: 'min(320px, calc(100% - 16px))', maxWidth: '320px', height: '8px', background: '#475569', borderRadius: '4px',
                   transform: `rotate(${tiltAngle}deg)`, transition: 'transform 0.4s ease-out',
                   position: 'relative', transformOrigin: 'center center'
                 }}>
                   {/* Left Pan */}
                   <div style={{
-                    position: 'absolute', left: '-10px', top: '8px', width: '100px',
+                    position: 'absolute', left: '0px', top: '8px', width: 'clamp(76px, 28%, 100px)',
                     display: 'flex', flexDirection: 'column', alignItems: 'center',
                     transform: `rotate(${-tiltAngle}deg)`, transformOrigin: 'top center', transition: 'transform 0.4s ease-out'
                   }}>
                     <div style={{ width: '2px', height: '35px', background: '#94a3b8' }} />
                     <div style={{
-                      width: '100px', background: '#e2e8f0', border: '2px solid #64748b',
+                      width: '100%', boxSizing: 'border-box', background: '#e2e8f0', border: '2px solid #64748b',
                       borderRadius: '0 0 14px 14px', padding: '6px 4px', display: 'flex', flexWrap: 'wrap',
                       gap: '4px', justifyContent: 'center', minHeight: '34px'
                     }}>
@@ -355,13 +355,13 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
 
                   {/* Right Pan */}
                   <div style={{
-                    position: 'absolute', right: '-10px', top: '8px', width: '100px',
+                    position: 'absolute', right: '0px', top: '8px', width: 'clamp(76px, 28%, 100px)',
                     display: 'flex', flexDirection: 'column', alignItems: 'center',
                     transform: `rotate(${-tiltAngle}deg)`, transformOrigin: 'top center', transition: 'transform 0.4s ease-out'
                   }}>
                     <div style={{ width: '2px', height: '35px', background: '#94a3b8' }} />
                     <div style={{
-                      width: '100px', background: '#e2e8f0', border: '2px solid #64748b',
+                      width: '100%', boxSizing: 'border-box', background: '#e2e8f0', border: '2px solid #64748b',
                       borderRadius: '0 0 14px 14px', padding: '6px 4px', display: 'flex', flexWrap: 'wrap',
                       gap: '4px', justifyContent: 'center', minHeight: '34px'
                     }}>

@@ -249,6 +249,16 @@ function createApp() {
       return res.sendFile(path.basename(targetPath), { root: path.dirname(targetPath) });
     }
 
+    // Cloud Run 容器不打包大体积实体 APK：安全白名单校验后 302 跳转官方 GitHub Release 直链（防开放重定向）
+    const versionedApkMatch = /^AI_Tutor_v(\d+\.\d+\.\d+)\.apk$/i.exec(filename);
+    if (versionedApkMatch) {
+      const ver = versionedApkMatch[1];
+      return res.redirect(302, `https://github.com/Zenglian990/AI_Tutor_Release/releases/download/v${ver}/AI_Tutor_v${ver}.apk`);
+    }
+    if (/^(?:AI_Tutor|latest)\.apk$/i.test(filename)) {
+      return res.redirect(302, 'https://github.com/Zenglian990/AI_Tutor_Release/releases/latest');
+    }
+
     return res.status(404).json({ error: 'APK release file not found on server' });
   });
 

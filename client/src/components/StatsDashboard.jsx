@@ -4,6 +4,7 @@ import CanvasBarChart from './CanvasBarChart';
 import ShareCard from './ShareCard';
 import html2canvas from 'html2canvas';
 import { saveOrShareImage } from '../utils/nativeShare';
+import { BRAND_NAME } from '../config/brand';
 
 export default function StatsDashboard({ currentProfileId, profiles, onClose }) {
   const [stats, setStats] = useState(null);
@@ -149,9 +150,9 @@ export default function StatsDashboard({ currentProfileId, profiles, onClose }) 
                 onClick={() => {
                   saveOrShareImage({
                     dataUrl: shareImageUrl,
-                    filename: `${profileName}_AI私教周报.png`,
+                    filename: `${profileName}_${BRAND_NAME}周报.png`,
                     title: `${profileName}的伴读周报`,
-                    text: `${profileName}的最新AI私教学习报表，请查收！`
+                    text: `${profileName}的最新${BRAND_NAME}学习报表，请查收！`
                   });
                 }}
                 style={{ padding: '8px 20px', borderRadius: '8px', background: '#3b82f6', color: 'white', border: 'none', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}

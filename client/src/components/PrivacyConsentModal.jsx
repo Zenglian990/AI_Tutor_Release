@@ -118,7 +118,7 @@ export default function PrivacyConsentModal({ isOpen, onAccept }) {
               transition: 'all 0.2s'
             }}
           >
-            {agreedCheck ? '✅ 监护人确认并开启智慧私教' : '请先勾选监护人知情同意'}
+            {agreedCheck ? '✅ 监护人确认并开启曾练私教' : '请先勾选监护人知情同意'}
           </button>
         </div>
       </div>

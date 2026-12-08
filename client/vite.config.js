@@ -46,8 +46,9 @@ export default defineConfig({
         ]
       },
       manifest: {
-        name: 'AI 智慧私教 (1-12年级)',
-        short_name: 'AI私教',
+        name: '曾练私教 (1-12年级)',
+        short_name: '曾练私教',
+        description: '曾练私教 - 1-12年级全学段启发式AI辅导系统',
         theme_color: '#0f172a',
         background_color: '#0f172a',
         display: 'standalone',

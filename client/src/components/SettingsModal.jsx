@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAppStore, getApiUrl, authFetch, getApiToken, DEFAULT_API_TOKEN } from '../store/useStore';
 import { encryptData, decryptData } from '../utils/crypto_helper';
+import { APP_VERSION, compareSemver, getApkDownloadUrl } from '../config/brand';
 
 const EDITIONS = [
   { value: '人教版', label: '📖 人民教育出版社 (人教版 - 全国通用推荐)' },
@@ -127,6 +128,26 @@ export default function SettingsModal({
     return propBackendUrl !== undefined ? propBackendUrl : (localStorage.getItem('ai_tutor_backend_url') || '');
   });
   const [serverHealthStatus, setServerHealthStatus] = useState(null);
+  const [versionCheckState, setVersionCheckState] = useState(null); // { checking, latestVersion, hasUpdate, apkDownloadUrl, error }
+
+  const handleCheckAppVersion = async () => {
+    setVersionCheckState({ checking: true });
+    try {
+      const res = await authFetch('/api/system/version');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const latestVersion = data?.version || APP_VERSION;
+      const hasUpdate = compareSemver(latestVersion, APP_VERSION) > 0;
+      setVersionCheckState({
+        checking: false,
+        latestVersion,
+        hasUpdate,
+        apkDownloadUrl: data?.apkDownloadUrl || getApkDownloadUrl(latestVersion)
+      });
+    } catch {
+      setVersionCheckState({ checking: false, error: '检查失败，请稍后重试' });
+    }
+  };
 
   // Sync state when modal opens
   useEffect(() => {
@@ -1953,8 +1974,32 @@ export default function SettingsModal({
           }}
         >
           <div className="settings-footer-links" style={{ fontSize: '0.75rem', color: 'var(--text-secondary, #94a3b8)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span>曾练私教 v1.8.6</span>
+            <span>曾练私教 v1.8.7</span>
             <span style={{ opacity: 0.75 }}>· 1-12年级全科全版本</span>
+            <button
+              type="button"
+              onClick={handleCheckAppVersion}
+              disabled={versionCheckState?.checking}
+              style={{ background: 'rgba(37,99,235,0.12)', border: '1px solid rgba(37,99,235,0.34)', color: '#2563eb', borderRadius: '8px', padding: '4px 10px', fontSize: '0.74rem', cursor: versionCheckState?.checking ? 'wait' : 'pointer', fontWeight: 600 }}
+            >
+              {versionCheckState?.checking
+                ? '检查中...'
+                : versionCheckState?.hasUpdate
+                  ? `✨ 发现 v${versionCheckState.latestVersion}`
+                  : versionCheckState?.latestVersion
+                    ? `✅ 已最新 v${versionCheckState.latestVersion}`
+                    : '🔄 检查更新'}
+            </button>
+            {versionCheckState?.hasUpdate && versionCheckState?.apkDownloadUrl && (
+              <a
+                href={versionCheckState.apkDownloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ background: '#2563eb', color: '#ffffff', borderRadius: '8px', padding: '4px 10px', fontSize: '0.74rem', fontWeight: 700, textDecoration: 'none' }}
+              >
+                📥 下载新版 APK
+              </a>
+            )}
             {onOpenMembership && (
               <button
                 type="button"

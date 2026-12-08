@@ -9,6 +9,7 @@ const { fetchWithKeyRotation, buildChatURL } = require('../services/embedding');
 const { extractClientAiHeaders } = require('../utils/aiHeaders');
 const { extractAndParseJson, extractLlmText } = require('../utils/jsonParser');
 const { formatGradeName, getCurriculumBoundaryRule } = require('../prompts/guidelines');
+const { buildSemesterQuizFallback } = require('../services/semesterFallbackBank');
 
 // GET /api/chapters
 router.get('/chapters', async (req, res) => {
@@ -114,6 +115,7 @@ ${boundaryRule}
       const response = await fetchWithKeyRotation(buildChatURL, {
         method: 'POST',
         profileId: req.auth?.activeProfileId || 'default',
+        totalBudgetMs: 36000,
         headers: {
           'Content-Type': 'application/json',
           ...extractClientAiHeaders(req)
@@ -127,7 +129,7 @@ ${boundaryRule}
             thinkingConfig: { thinkingBudget: 0 }
           }
         })
-      }, 2, 25000);
+      }, 3, 25000);
 
       if (!response.ok) throw new Error(`Upstream status ${response.status}`);
       const data = await response.json();
@@ -148,10 +150,11 @@ ${boundaryRule}
         }
       }
     } catch (llmErr) {
-      logger.warn(`[ChapterQuiz] Dynamic LLM generation failed (${llmErr.message}), returning stage-matched fallback quiz.`);
+      logger.warn(`[ChapterQuiz] Dynamic LLM generation failed (${llmErr.message}), returning semester-locked fallback quiz.`);
     }
 
-    return res.json({ success: true, engine: 'stage-fallback', questions: [] });
+    const fallbackQuiz = buildSemesterQuizFallback(grade, subject, chapter_title, 3);
+    return res.json({ success: true, engine: 'semester-fallback', is_fallback: true, questions: fallbackQuiz });
   } catch (e) {
     logger.error('Failed to generate chapter quiz:', e);
     return res.status(500).json({ error: '生成单元通关测评题失败' });

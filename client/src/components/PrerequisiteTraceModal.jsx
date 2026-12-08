@@ -648,7 +648,7 @@ export default function PrerequisiteTraceModal({
                                     cursor: 'pointer'
                                   }}
                                 >
-                                  🤖 呼叫AI私教针对此基石专项启发
+                                  🤖 呼叫曾练私教针对此基石专项启发
                                 </button>
                               </div>
                             </div>

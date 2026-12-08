@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import html2canvas from 'html2canvas';
+import { BRAND_NAME } from '../config/brand';
 
 function getStageLabel(gradeCode) {
   const num = parseInt(String(gradeCode || '7').replace(/\D/g, ''), 10) || 7;
@@ -43,7 +44,7 @@ export default function DailyAchievementCardModal({
         useCORS: true
       });
       const link = document.createElement('a');
-      link.download = `AI私教战报_${studentName}_${new Date().toISOString().slice(0, 10)}.png`;
+      link.download = `${BRAND_NAME}战报_${studentName}_${new Date().toISOString().slice(0, 10)}.png`;
       link.href = canvas.toDataURL('image/png');
       link.click();
     } catch (err) {

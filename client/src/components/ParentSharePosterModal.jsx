@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect, useCallback } from 'react';
 import QRCode from 'qrcode';
 import { useAppStore, getApiUrl, authFetch } from '../store/useStore';
 import { saveOrShareImage } from '../utils/nativeShare';
+import { BRAND_NAME } from '../config/brand';
 
 // Reliable image loader that handles synchronous completion and cached Base64 data URLs
 const loadAnyImage = (src) => new Promise((resolve) => {
@@ -310,7 +311,7 @@ export default function ParentSharePosterModal({ isOpen, onClose }) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dataUrl = canvas.toDataURL('image/png');
-    const filename = `AI智慧私教_学情报告_${template}.png`;
+    const filename = `${BRAND_NAME}_学情报告_${template}.png`;
     await saveOrShareImage({
       dataUrl,
       filename,

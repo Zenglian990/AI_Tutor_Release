@@ -1,5 +1,5 @@
 # ============================================================
-# AI 智慧私教 (1-12年级) v1.7.5 Production Container Image
+# 曾练私教 (1-12年级) v1.8.7 Production Container Image
 # Official Node.js 22 LTS (Debian Bookworm - with native C++ build tools)
 # ============================================================
 # Use Google Cloud internal mirror for ultra-fast pulls inside Cloud Shell (avoids docker.io TCP stalls)

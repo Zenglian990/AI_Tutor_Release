@@ -48,7 +48,7 @@ async function start() {
   // 2. 立即绑定 HTTP 端口响应健康检查
   await new Promise((resolve) => {
     server = app.listen(PORT, () => {
-      logger.info(`AI 智慧私教 backend running on http://localhost:${PORT} (${NODE_ENV})`);
+      logger.info(`曾练私教 backend running on http://localhost:${PORT} (${NODE_ENV})`);
       logger.info(`  Health check: http://localhost:${PORT}/api/health`);
       resolve();
     });

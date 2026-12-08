@@ -1,16 +1,62 @@
 import { useRef, useEffect, useState, useMemo } from 'react';
 import confetti from 'canvas-confetti';
 
-function buildMasteryQuestions(chapterName, subject = '数学', grade = '7') {
+function buildMasteryQuestions(chapterName, subject = '数学', grade = '7_up') {
   const cName = chapterName || '当前章节';
   const s = subject || '数学';
-  const gradeNum = parseInt(String(grade || '7').replace(/\D/g, ''), 10) || 7;
+  const gradeStr = String(grade || '7_up').trim();
+  const gradeNum = parseInt(gradeStr.replace(/\D/g, ''), 10) || 7;
+  const isDownVol = gradeStr.includes('_down');
   const isPrimary = gradeNum <= 6;
   const isHigh = gradeNum >= 10;
 
-  // 小学 1–6 年级专属童趣基础题（严禁出现初中同位角/中考几何/方程移项等超纲内容）
+  // 小学 1–2 年级低段专属童趣基础题（严禁出现三年级以上“周长/面积/轴对称/直角”等超纲术语）
+  if (gradeNum <= 2) {
+    if (s === '数学' && /图形|长方|正方|三角|圆|拼|立体/.test(cName)) {
+      return [
+        {
+          id: 1,
+          question: `在《${cName}》中，关于身边常见平面图形的样子，下面哪一项说法是正确的？`,
+          options: [
+            'A. 三角形有 3 条直直的边，长方形和正方形都有 4 条直直的边',
+            'B. 三角形有 4 条边',
+            'C. 圆形的边都是直直的线段',
+            'D. 长方形只有 2 条边'
+          ],
+          correct: 0,
+          explanation: '三角形有 3 条边，长方形和正方形有 4 条边，圆形是一条弯弯的封闭曲线。'
+        },
+        {
+          id: 2,
+          question: `学习《${cName}》时，如果把一个正方形小卡片换个方向摆正或转一转，它的形状和大小会怎么样？`,
+          options: [
+            'A. 会突然变成圆形',
+            'B. 形状和大小都保持不变',
+            'C. 边数会从 4 条变成 5 条',
+            'D. 会越转越小'
+          ],
+          correct: 1,
+          explanation: '移动或旋转图形的位置，不会改变图形原本的形状和大小。'
+        },
+        {
+          id: 3,
+          question: `在生活中辨认《${cName}》里的不同图形时，最靠谱的小妙招是：`,
+          options: [
+            'A. 用手指一指、数一数有几条边，看看边是直的还是弯的',
+            'B. 只看图形涂了什么颜色来猜',
+            'C. 随便说一个图形名字',
+            'D. 不看图形直接闭眼蒙'
+          ],
+          correct: 0,
+          explanation: '抓住“边是直的还是弯的、一共有几条边”就能一眼认准常见基础图形。'
+        }
+      ];
+    }
+  }
+
+  // 小学 3–6 年级专属童趣基础题（严禁出现初中同位角/方程移项/中考几何等超纲内容）
   if (isPrimary) {
-    if (s === '数学' && /图形|长方|正方|三角|圆|角|周长|面积|对称/.test(cName)) {
+    if (gradeNum >= 3 && s === '数学' && /图形|长方|正方|三角|圆|角|周长|面积|对称/.test(cName)) {
       return [
         {
           id: 1,
@@ -133,7 +179,104 @@ function buildMasteryQuestions(chapterName, subject = '数学', grade = '7') {
   }
 
   if (s === '数学') {
+    // 初一（7_up / 7_down）严格零超纲隔离：绝不出现八年级“全等/平方差/分式增根”或九年级“相似”；7_up 亦不出现七下“不等式/实数根号”
+    if (gradeNum === 7) {
+      if (/几何|角|线|图形|平行|垂直|相交/.test(cName)) {
+        return [
+          {
+            id: 1,
+            question: `在初一《${cName}》中，关于直线与线段的基本事实，下列说法正确的是：`,
+            options: [
+              'A. 两点确定一条直线，两点之间线段最短',
+              'B. 一条直线可以量出具体的长度',
+              'C. 两条射线拼在一起就一定是平角',
+              'D. 两点之间的曲线一定比线段更短'
+            ],
+            correct: 0,
+            explanation: '两点确定一条直线、两点之间线段最短是初一几何最核心的两条基本事实。'
+          },
+          {
+            id: 2,
+            question: `在《${cName}》涉及角度计算（余角、补角或角平分线）时，最严谨的解题规范是：`,
+            options: [
+              'A. 先在草稿纸上标出已知角与和差关系，再依据互余（和为 90°）或互补（和为 180°）列式求解',
+              'B. 直接用量角器凭肉眼估测度数',
+              'C. 默认所有没有标字母的角都等于 60°',
+              'D. 不画图直接心算跳过步骤'
+            ],
+            correct: 0,
+            explanation: '初一几何起步阶段，画出规范示意图并写清角的和差与互余互补依据是拿满步骤分的关键。'
+          },
+          {
+            id: 3,
+            question: `当《${cName}》题目没有给出图形，只用文字描述点或射线的位置关系时，最容易踩的坑是：`,
+            options: [
+              'A. 漏掉点在射线/线段不同位置上的分类讨论',
+              'B. 把角的单位写成了度（°）',
+              'C. 认真用直尺画出了示意图',
+              'D. 写出了已知条件的推导依据'
+            ],
+            correct: 0,
+            explanation: '无图几何题常存在“射线在角内部/外部”或“点在线段上/延长线上”两种情况，必须分类讨论。'
+          }
+        ];
+      }
+      if (/方程|代数|整式|有理数|不等式/.test(cName)) {
+        return [
+          {
+            id: 1,
+            question: `在初一《${cName}》的代数与方程变形中，下列操作完全正确的是：`,
+            options: [
+              'A. 由 2x + 4 = 10 移项得 2x = 10 + 4',
+              'B. 去括号时，-(a - b) 变形为 -a + b',
+              'C. 合并同类项：3a + 2b = 5ab',
+              'D. 方程两边可以随意除以 0'
+            ],
+            correct: 1,
+            explanation: '括号前面是负号，去掉括号和负号后括号内各项必须变号，故 -(a - b) = -a + b；移项需变号；不同类项不能合并。'
+          },
+          {
+            id: 2,
+            question: isDownVol
+              ? `在七年级下册《${cName}》解方程组或不等式时，最容易出错的符号底线是：`
+              : `在七年级上册《${cName}》解一元一次方程去分母时，最容易出错的底线是：`,
+            options: isDownVol
+              ? [
+                  'A. 不等式两边同乘或同除以同一个负数时，不等号方向必须改变',
+                  'B. 不等式两边同加一个负数时，不等号方向必须改变',
+                  'C. 方程组消元时只需乘方程左边，右边不用乘',
+                  'D. 检验解时只需代入其中一个方程即可'
+                ]
+              : [
+                  'A. 等式两边每一项（含不含分母的常数项）都必须乘最小公倍数，且分子多项式要加括号',
+                  'B. 只需要把带分母的项乘最小公倍数，常数项不用乘',
+                  'C. 移项时把加号保留不变即可',
+                  'D. 未知数系数化为 1 时把分子分母直接相加'
+                ],
+            correct: 0,
+            explanation: isDownVol
+              ? '不等式两边同乘/除以负数必须改变不等号方向；加减任何数都不变号。'
+              : '去分母漏乘不含分母的整数项、以及分子未加括号是初一上册解方程的头号高频失分点。'
+          },
+          {
+            id: 3,
+            question: `解答《${cName}》的实际应用题时，规范拿满步骤分的标准闭环应当是：`,
+            options: [
+              'A. 直接心算写一个最终数字',
+              'B. 审清题意、规范设未知数、找等量关系列式求解，并检验作答',
+              'C. 随意代入几个数字试探答案',
+              'D. 不写单位也不写答句'
+            ],
+            correct: 1,
+            explanation: '审、设、列、解、验、答六步闭环是初中应用题稳定拿满分的标准框架。'
+          }
+        ];
+      }
+    }
+
+    // 初二/初三（8–9 年级）几何与代数进阶题
     if (/几何|角|线|三角形|四边形|圆|平行|垂直|轴对称|全等|相似/.test(cName)) {
+      const allowSimilar = gradeNum >= 9;
       return [
         {
           id: 1,
@@ -149,15 +292,15 @@ function buildMasteryQuestions(chapterName, subject = '数学', grade = '7') {
         },
         {
           id: 2,
-          question: `在推导《${cName}》中的几何关系时，若已知两个三角形全等或相似，关键突破口是：`,
+          question: `在推导《${cName}》中的几何关系时，若已知两个三角形${allowSimilar ? '全等或相似' : '全等'}，关键突破口是：`,
           options: [
             'A. 随意测量图形长度直接得出结论',
             'B. 寻找对应边、对应角以及公共边/公共角的等量对应关系',
-            'C. 只看肉眼直观感觉是否相似',
+            'C. 只看肉眼直观感觉是否形状差不多',
             'D. 只需要验证任意一个角相等即可判断全等'
           ],
           correct: 1,
-          explanation: '严谨的几何证明必须基于对应边成比例/相等、对应角相等的公理定理，不可凭视觉猜测。'
+          explanation: '严谨的几何证明必须基于对应边与对应角的公理定理，不可凭视觉猜测。'
         },
         {
           id: 3,

@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { useAppStore, getApiUrl, authFetch, getApiToken, DEFAULT_API_TOKEN } from '../store/useStore';
 import { decryptData, encryptData } from '../utils/crypto_helper';
 import ParentalGate from './ParentalGate';
+import { BRAND_NAME } from '../config/brand';
 
 const MASTER_PIN_HASH = '92925488b28ab12584ac8fcaa8a27a0f497b2c62940c8f4fbc8ef19ebc87c43e';
 
@@ -274,7 +275,7 @@ export default function AdminConsoleModal({
     try {
       const dataUrl = canvas.toDataURL('image/png');
       const link = document.createElement('a');
-      link.download = `AI智慧私教_学情报告_${posterTemplate === 'primary' ? '小学版' : '中学版'}.png`;
+      link.download = `${BRAND_NAME}_学情报告_${posterTemplate === 'primary' ? '小学版' : '中学版'}.png`;
       link.href = dataUrl;
       link.click();
     } catch (e) {

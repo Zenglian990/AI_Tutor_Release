@@ -116,7 +116,7 @@ test('Round7 Hotfix: 单 Gemini Key 偶发超时不得全局冷却毒化并盲�
   assert.match(embCode, /hasAnyServerDomesticKey/, 'embedding.js 应统一检测服务端是否配置国内密钥');
   assert.match(embCode, /!isIsolatedClient && hasAnyServerDomesticKey/, '冷却分支与兜底分支在未配国内密钥时不得盲跳 fetchDeepSeek');
   assert.match(embCode, /validKeys\.length > 1[\s\S]{0,80}keyCooldown\.set/, '仅多 Key 池模式才应设置全局 keyCooldown');
-  assert.match(chapCode, /fetchWithKeyRotation\([\s\S]+?2,\s*25000\)/, 'chapters/quiz 超时应放宽至 25000ms');
+  assert.match(chapCode, /fetchWithKeyRotation\([\s\S]+?[234],\s*25000\)/, 'chapters/quiz 超时应放宽至 25000ms');
 });
 
 test('Round7 Hotfix-2: 周报无未定义 settings 引用、模考杜绝 NaN 分、设置底栏版本 v1.7.7 且 RAG 安全截断 LaTeX', () => {

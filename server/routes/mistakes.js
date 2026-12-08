@@ -12,6 +12,7 @@ const { clampInt } = require('../utils/paramValidator');
 const { resolveAuthorizedProfileId } = require('../middleware/auth');
 const { requireQuotaOrVip } = require('../middleware/quota');
 const dbQueue = require('../services/dbQueue');
+const { pickSemesterVariantFallback } = require('../services/semesterFallbackBank');
 
 const SYSTEM_ERROR_MISTAKE_PATTERNS = [
   /未检测到可用大模型\s*API\s*Key/i,
@@ -201,19 +202,36 @@ router.get('/mistakes/review-challenge', requireQuotaOrVip('mistake_review'), as
 请你以老师的口吻，出一道【变式题】（考察同样的知识点，但数字或情景不同），主动向学生发起挑战！
 绝对不要直接给出变式题的答案！要循循善诱，鼓励学生在输入框里回答。语气要符合【${grade}】的特点。`;
 
-    const response = await fetchWithKeyRotation(buildChatURL, {
-      method: 'POST',
-      profileId: targetPid,
-      headers: getClientAiHeaders(req),
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.7 }
-      })
-    }, 2, 28000);
+    let challengeText = '';
+    try {
+      const response = await fetchWithKeyRotation(buildChatURL, {
+        method: 'POST',
+        profileId: targetPid,
+        totalBudgetMs: 35000,
+        headers: getClientAiHeaders(req),
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.7 }
+        })
+      }, 3, 22000);
 
-    const data = await response.json();
-    const text = extractLlmText(data);
-    res.json({ challenge: text, original_mistake_id: row.id });
+      const data = await response.json();
+      challengeText = extractLlmText(data);
+    } catch (llmErr) {
+      logger.warn(`[ReviewChallenge] 上游模型瞬时异常，无缝回退本学期母题复测: ${llmErr?.message || llmErr}`);
+    }
+
+    if (challengeText && challengeText.trim()) {
+      return res.json({ challenge: challengeText, original_mistake_id: row.id });
+    }
+
+    const fallbackGrade = row.grade || (grade && grade !== 'unknown' ? grade : '7_up');
+    const fallbackSubject = row.subject || req.query.subject || '数学';
+    const fb = pickSemesterVariantFallback(fallbackGrade, fallbackSubject, decryptedQuery);
+    const fallbackChallenge = fb
+      ? `🎯 **今日艾宾浩斯巩固挑战（同步母题保底）**\n\n之前我们在类似考点卡壳过，现在来试着独立拿下这道同册经典题吧：\n\n${fb.question}\n\n💡 先在草稿纸上圈出已知条件，把你的第一步思路发给老师！`
+      : `🎯 **今日错题复测挑战**\n\n还记得上次这道错题吗？试着不看答案，用自己的话把第一步解题思路写出来：\n\n${decryptedQuery}`;
+    res.json({ challenge: fallbackChallenge, original_mistake_id: row.id, engine: 'semester-fallback', is_fallback: true });
   } catch (e) {
     logger.error("Review challenge error:", e);
     res.status(500).json({ error: "获取复测挑战失败" });
@@ -624,24 +642,30 @@ router.post('/mistakes/check-variant-answer', requireQuotaOrVip('check_variant')
   "detailed_step": "简要的分步核对过程"
 }`;
 
-    const response = await fetchWithKeyRotation(buildChatURL, {
-      method: 'POST',
-      profileId: req.auth?.activeProfileId || 'default',
-      headers: getClientAiHeaders(req),
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 512,
-          responseMimeType: 'application/json',
-          thinkingConfig: { thinkingBudget: 0 }
-        }
-      })
-    }, 2, 20000);
+    let parsed = null;
+    try {
+      const response = await fetchWithKeyRotation(buildChatURL, {
+        method: 'POST',
+        profileId: req.auth?.activeProfileId || 'default',
+        totalBudgetMs: 32000,
+        headers: getClientAiHeaders(req),
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: 512,
+            responseMimeType: 'application/json',
+            thinkingConfig: { thinkingBudget: 0 }
+          }
+        })
+      }, 3, 20000);
 
-    const data = await response.json();
-    const rawText = extractLlmText(data);
-    const parsed = extractAndParseJson(rawText);
+      const data = await response.json();
+      const rawText = extractLlmText(data);
+      parsed = extractAndParseJson(rawText);
+    } catch (llmErr) {
+      logger.warn(`[CheckVariantAnswer] 上游模型瞬时异常，启用保守归一化核对降级: ${llmErr?.message || llmErr}`);
+    }
 
     if (parsed && typeof parsed.is_correct === 'boolean') {
       if (is_foundation && parsed.is_correct) {

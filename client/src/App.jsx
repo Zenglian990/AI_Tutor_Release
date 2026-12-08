@@ -71,6 +71,7 @@ import { playTTS, stopTTS, interruptSpeech, subscribeSpeakingState, extractQuest
 import { useOfflineStatus, OFFLINE_FALLBACK_RESPONSE, OFFLINE_FALLBACK_RESPONSE_EN } from './utils/offline';
 import { generateOfflineSocraticResponse } from './utils/offlineSocraticEngine';
 import { triggerHaptic } from './utils/sensoryFeedback';
+import { BRAND_NAME, APP_VERSION, compareSemver, getApkDownloadUrl } from './config/brand';
 
 const genMsgId = () => `${Date.now()}_${Math.random().toString(36).substring(2, 9).padEnd(7, '0')}`;
 let hasInitializedTTS = false;
@@ -163,11 +164,36 @@ function AppInner() {
   const [toast, setToast] = useState(null); // { message, type: 'success' | 'error' | 'info', id }
   const [mistakeTagPrompt, setMistakeTagPrompt] = useState(null); // { id, query }
   const [swUpdateReady, setSwUpdateReady] = useState(false);
+  const [remoteAppUpdate, setRemoteAppUpdate] = useState(null); // { version, apkDownloadUrl, releaseNotes }
 
   useEffect(() => {
     const onSwUpdate = () => setSwUpdateReady(true);
     window.addEventListener('ai-tutor-sw-update-available', onSwUpdate);
     return () => window.removeEventListener('ai-tutor-sw-update-available', onSwUpdate);
+  }, []);
+
+  // 启动静默检查云端最新版本（打通原生 APK / 离线 Web 端升级感知闭环）
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      authFetch('/api/system/version')
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (cancelled || !data?.version) return;
+          if (compareSemver(data.version, APP_VERSION) > 0) {
+            setRemoteAppUpdate({
+              version: data.version,
+              apkDownloadUrl: data.apkDownloadUrl || getApkDownloadUrl(data.version),
+              releaseNotes: data.releaseNotes || ''
+            });
+          }
+        })
+        .catch(() => {});
+    }, 1800);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, []);
 
   const handleOpenPrerequisiteTrace = useCallback((targetTopicOrMistake) => {
@@ -1493,6 +1519,37 @@ function AppInner() {
           </button>
         </div>
       )}
+      {!swUpdateReady && remoteAppUpdate && (
+        <div className="no-print" style={{ background: 'linear-gradient(90deg, #0369a1, #2563eb)', color: '#ffffff', padding: '7px 14px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: '10px', fontSize: '0.82rem', zIndex: 12 }}>
+          <span>🚀 发现{BRAND_NAME} v{remoteAppUpdate.version} 新版本</span>
+          {Capacitor.isNativePlatform() ? (
+            <a
+              href={remoteAppUpdate.apkDownloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ background: '#ffffff', color: '#1d4ed8', borderRadius: '6px', padding: '3px 10px', fontWeight: 700, textDecoration: 'none', fontSize: '0.78rem' }}
+            >
+              下载新版 APK
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              style={{ background: '#ffffff', color: '#1d4ed8', border: 'none', borderRadius: '6px', padding: '3px 10px', fontWeight: 700, cursor: 'pointer', fontSize: '0.78rem' }}
+            >
+              立即刷新体验
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setRemoteAppUpdate(null)}
+            aria-label="关闭更新提示"
+            style={{ background: 'transparent', color: '#e2e8f0', border: 'none', cursor: 'pointer', fontSize: '0.9rem' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <Header
         profiles={profiles}
         currentProfileId={currentProfileId}
@@ -2162,7 +2219,7 @@ function AppInner() {
           alignItems: 'center',
           gap: '8px',
           maxWidth: '92%',
-          width: '380px'
+          width: 'min(380px, calc(100vw - 24px))'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
             <span style={{ fontSize: '0.8rem', color: '#93c5fd', fontWeight: 600 }}>
