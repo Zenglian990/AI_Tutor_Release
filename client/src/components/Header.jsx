@@ -2,7 +2,7 @@ import React from 'react';
 import { getTranslation } from '../utils/i18n';
 import { useAppStore } from '../store/useStore';
 
-const GRADES = [
+export const GRADES = [
   { value: '', label: '全部年级' },
   { value: '1_up', label: '一年级上册' }, { value: '1_down', label: '一年级下册' },
   { value: '2_up', label: '二年级上册' }, { value: '2_down', label: '二年级下册' },
@@ -27,7 +27,7 @@ const SUBJECTS = [
   { value: '道德与法治', label: '道法/思政' },
 ];
 
-function getValidSubjectsForGrade(grade) {
+export function getValidSubjectsForGrade(grade) {
   if (!grade) return SUBJECTS;
   const gradeStr = String(grade);
   const isHighSchool = ['10', '11', '12'].some(num => gradeStr.startsWith(num));
@@ -177,7 +177,6 @@ export default function Header({
             onChange={e => onProfileChange(e.target.value)}
             aria-label="选择学生档案"
             title={`当前学生：${currentProfile?.name || '同学'}`}
-            style={{ fontWeight: 'bold', color: '#60a5fa' }}
           >
             {profiles?.map(p => <option key={p.id} value={p.id}>👤 {p.name}</option>)}
             <option value="ADD_NEW">➕ 新建档案...</option>
@@ -194,7 +193,7 @@ export default function Header({
             onChange={e => {
               const val = e.target.value;
               onGradeChange(val);
-              const gradeNum = parseInt(String(val).replace(/\D/g, '')) || 7;
+              const gradeNum = parseInt(String(val).split('_')[0], 10) || 7;
               if (gradeNum <= 3) setTutorPersona('lion');
               else if (gradeNum <= 6) setTutorPersona('sister');
               else setTutorPersona('owl');

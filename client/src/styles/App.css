@@ -754,7 +754,7 @@ body.light-mode .chat-textarea::placeholder {
     gap: 14px !important;
   }
   .header {
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     padding: 8px 10px;
   }
   .header h1 { font-size: 1.05rem; }
@@ -878,32 +878,8 @@ body.light-mode .chat-textarea::placeholder {
   gap: 4px;
 }
 
-/* 375px-520px 手机小屏适配：单行平滑横滑胶囊不折行变形，保留学科与主题入口 */
+/* 320px-520px 手机窄屏辅助导航栏适配（顶栏双行全宽布局已统一由 index.css 管理，严禁裁切学科选择器） */
 @media (max-width: 520px) {
-  .header-capsule {
-    flex-wrap: nowrap !important;
-    overflow-x: auto !important;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    gap: 4px !important;
-    padding: 4px 6px !important;
-    max-width: 100% !important;
-    white-space: nowrap !important;
-  }
-  .header-capsule::-webkit-scrollbar {
-    display: none;
-  }
-  .capsule-subject-item,
-  .header-capsule select {
-    display: inline-flex !important;
-    visibility: visible !important;
-    flex-shrink: 0 !important;
-  }
-  .header-capsule select {
-    max-width: 88px !important;
-    font-size: 0.74rem !important;
-    padding: 3px 4px !important;
-  }
   .chat-nav-bar {
     flex-wrap: wrap !important;
     gap: 6px !important;
@@ -1017,6 +993,157 @@ body.light-mode .chat-textarea::placeholder {
 .highlight-tag {
   color: #60a5fa;
   font-weight: 600;
+}
+
+/* 首页本学期有效科目一指秒切胶囊条 */
+.dashboard-subject-switcher {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 10px 0;
+}
+
+.dashboard-subject-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.dashboard-subject-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dashboard-subject-pill {
+  min-height: 30px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.dashboard-subject-pill:hover {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(96, 165, 250, 0.6);
+  color: #ffffff;
+}
+
+.dashboard-subject-pill.active {
+  background: linear-gradient(135deg, #2563eb, #3b82f6);
+  border-color: #60a5fa;
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(37, 99, 235, 0.38);
+}
+
+/* 今日名师突破便签卡（深色模式高对比度基准） */
+.mentor-briefing-banner {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.16), rgba(147, 51, 234, 0.14));
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-top: 12px;
+  text-align: left;
+}
+
+.mentor-briefing-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mentor-briefing-title {
+  font-weight: 700;
+  color: #93c5fd;
+  font-size: 0.94rem;
+  line-height: 1.4;
+}
+
+.mentor-briefing-badge {
+  font-size: 0.78rem;
+  background: #2563eb;
+  color: #ffffff;
+  padding: 2px 9px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+
+.mentor-briefing-reason {
+  margin: 4px 0 10px 0;
+  font-size: 0.88rem;
+  color: #cbd5e1;
+  line-height: 1.5;
+}
+
+/* 权益与快捷周报状态条（深色模式高对比度基准） */
+.quota-status-strip {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.35);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  font-size: 0.82rem;
+}
+
+.quota-status-text {
+  font-weight: 700;
+}
+
+.quota-status-vip { color: #fbbf24; }
+.quota-status-byok { color: #34d399; }
+.quota-status-admin { color: #93c5fd; }
+.quota-status-free { color: #cbd5e1; font-weight: 600; }
+.quota-status-low { color: #f87171; }
+.quota-status-ready { color: #cbd5e1; font-weight: 500; }
+
+.quota-vip-btn {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(217, 119, 6, 0.16));
+  color: #fde68a;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.quota-print-btn {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(96, 165, 250, 0.42);
+  background: rgba(37, 99, 235, 0.18);
+  color: #93c5fd;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.quota-weekly-btn {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .stage-feature-pill {
@@ -1290,6 +1417,75 @@ body.light-mode .welcome-subtitle {
   color: #334155 !important;
 }
 
+body.light-mode .highlight-tag {
+  color: #1d4ed8 !important;
+}
+
+body.light-mode .dashboard-subject-label {
+  color: #475569 !important;
+}
+
+body.light-mode .dashboard-subject-pill {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #1e293b !important;
+}
+
+body.light-mode .dashboard-subject-pill:hover {
+  background: #dbeafe !important;
+  border-color: #60a5fa !important;
+  color: #1d4ed8 !important;
+}
+
+body.light-mode .dashboard-subject-pill.active {
+  background: linear-gradient(135deg, #2563eb, #1d4ed8) !important;
+  border-color: #1d4ed8 !important;
+  color: #ffffff !important;
+}
+
+body.light-mode .mentor-briefing-banner {
+  background: linear-gradient(135deg, rgba(219, 234, 254, 0.72), rgba(243, 232, 255, 0.65)) !important;
+  border-color: #93c5fd !important;
+}
+
+body.light-mode .mentor-briefing-title {
+  color: #1d4ed8 !important;
+}
+
+body.light-mode .mentor-briefing-reason {
+  color: #334155 !important;
+}
+
+body.light-mode .quota-status-strip {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+
+body.light-mode .quota-status-vip { color: #b45309 !important; }
+body.light-mode .quota-status-byok { color: #047857 !important; }
+body.light-mode .quota-status-admin { color: #1d4ed8 !important; }
+body.light-mode .quota-status-free { color: #334155 !important; }
+body.light-mode .quota-status-low { color: #dc2626 !important; }
+body.light-mode .quota-status-ready { color: #475569 !important; }
+
+body.light-mode .quota-vip-btn {
+  background: #fef3c7 !important;
+  border-color: #f59e0b !important;
+  color: #92400e !important;
+}
+
+body.light-mode .quota-print-btn {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+
+body.light-mode .quota-weekly-btn {
+  background: #ecfdf5 !important;
+  border-color: #6ee7b7 !important;
+  color: #047857 !important;
+}
+
 body.light-mode .welcome-badge {
   background: rgba(16, 185, 129, 0.12) !important;
   color: #047857 !important;
@@ -1386,6 +1582,28 @@ body.light-mode .chat-textarea::placeholder {
 body.light-mode .header-capsule {
   background: #f1f5f9 !important;
   border-color: #cbd5e1 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06) !important;
+}
+
+body.light-mode .capsule-divider {
+  background: #cbd5e1 !important;
+}
+
+body.light-mode .capsule-subject-item {
+  background: #dbeafe !important;
+  border-color: #60a5fa !important;
+}
+
+body.light-mode .capsule-profile-item .capsule-select {
+  color: #1d4ed8 !important;
+}
+
+body.light-mode .capsule-grade-item .capsule-select {
+  color: #0f172a !important;
+}
+
+body.light-mode .capsule-subject-item .capsule-select {
+  color: #1d4ed8 !important;
 }
 
 body.light-mode .chat-nav-bar {
@@ -1448,10 +1666,19 @@ body.eink-mode *::after {
 }
 
 body.eink-mode .header,
-body.eink-mode .header-capsule {
+body.eink-mode .header-capsule,
+body.eink-mode .capsule-subject-item {
   background: #ffffff !important;
   border-color: #000000 !important;
   color: #000000 !important;
+}
+
+body.eink-mode .capsule-select,
+body.eink-mode .capsule-profile-item .capsule-select,
+body.eink-mode .capsule-grade-item .capsule-select,
+body.eink-mode .capsule-subject-item .capsule-select {
+  color: #000000 !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23000000' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
 }
 
 body.eink-mode .header-brand h1 {
@@ -1470,8 +1697,21 @@ body.eink-mode .camera-card-title,
 body.eink-mode .camera-card-desc,
 body.eink-mode .action-card-name,
 body.eink-mode .action-card-desc,
-body.eink-mode .action-card-cta {
+body.eink-mode .action-card-cta,
+body.eink-mode .dashboard-subject-label,
+body.eink-mode .dashboard-subject-pill,
+body.eink-mode .mentor-briefing-title,
+body.eink-mode .mentor-briefing-reason,
+body.eink-mode .quota-status-text,
+body.eink-mode .quota-print-btn,
+body.eink-mode .quota-weekly-btn {
   color: #000000 !important;
+}
+
+body.eink-mode .dashboard-subject-pill.active {
+  background: #000000 !important;
+  color: #ffffff !important;
+  border-color: #000000 !important;
 }
 
 /* ☀️ 浅色护眼模式弹窗适配：仅对已全量接入 CSS 主题变量的表单/阅读型弹窗切换白底，
@@ -1545,6 +1785,42 @@ body.light-mode .more-tools-drawer {
   border-color: #cbd5e1 !important;
   color: #0f172a !important;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14) !important;
+}
+
+body.light-mode .more-tools-header {
+  border-bottom-color: #e2e8f0 !important;
+}
+
+body.light-mode .more-tools-title {
+  color: #1d4ed8 !important;
+}
+
+body.light-mode .more-tools-close-btn {
+  background: #f1f5f9 !important;
+  color: #334155 !important;
+}
+
+body.light-mode .more-tools-close-btn:hover {
+  background: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+body.light-mode .more-tool-card {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+
+body.light-mode .more-tool-card:hover {
+  background: #eff6ff !important;
+  border-color: #3b82f6 !important;
+}
+
+body.light-mode .tool-card-name {
+  color: #0f172a !important;
+}
+
+body.light-mode .tool-card-desc {
+  color: #475569 !important;
 }
 
 body.light-mode .formula-modal-card input {

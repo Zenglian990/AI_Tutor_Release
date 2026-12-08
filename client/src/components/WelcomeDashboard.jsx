@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { formatGrade, authFetch, getApiUrl, AppContext } from '../store/useStore';
 import { isFeatureVisible, getEssayFeatureConfig, getExamFeatureConfig } from '../utils/gradeFeatureGate';
+import { getValidSubjectsForGrade } from './Header';
 
 export default function WelcomeDashboard({
   currentProfile,
@@ -65,6 +66,7 @@ export default function WelcomeDashboard({
   const gradeLabel = formatGrade(selectedGrade);
   const subjectLabel = selectedSubject || '数学';
   const editionLabel = currentProfile?.edition || '人教版';
+  const validSubjects = getValidSubjectsForGrade(selectedGrade).filter(s => s.value !== '');
 
   // Fetch daily proactive briefing (immediately clear stale grade briefing on grade/subject switch)
   useEffect(() => {
@@ -136,25 +138,42 @@ export default function WelcomeDashboard({
           当前辅导：<strong className="highlight-tag">{gradeLabel} · {subjectLabel}</strong>（{editionLabel}教材同步）
         </p>
 
+        {/* 首页本学期有效科目一指秒切胶囊条（与顶栏学科选择器双向同步，手机端免弹出滚轮直接点切） */}
+        {onSubjectChange && validSubjects.length > 0 && (
+          <div className="dashboard-subject-switcher" role="group" aria-label="快捷切换当前学科">
+            <span className="dashboard-subject-label">切换科目：</span>
+            <div className="dashboard-subject-pills">
+              {validSubjects.map((sub) => {
+                const isActive = selectedSubject ? selectedSubject === sub.value : sub.value === '数学';
+                return (
+                  <button
+                    key={sub.value}
+                    type="button"
+                    className={`dashboard-subject-pill ${isActive ? 'active' : ''}`}
+                    aria-pressed={isActive}
+                    aria-label={`切换辅导科目为${sub.label}`}
+                    onClick={() => onSubjectChange(sub.value)}
+                  >
+                    {sub.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Proactive Mentor Briefing Memo */}
         {briefing?.suggestedMission && (
-          <div className="mentor-briefing-banner" style={{
-            background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.1), rgba(147, 51, 234, 0.1))',
-            border: '1px solid rgba(59, 130, 246, 0.3)',
-            borderRadius: '12px',
-            padding: '12px 16px',
-            marginTop: '14px',
-            textAlign: 'left'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', flexWrap: 'wrap', gap: '6px' }}>
-              <span style={{ fontWeight: '600', color: '#2563eb', fontSize: '0.95rem' }}>
+          <div className="mentor-briefing-banner">
+            <div className="mentor-briefing-header">
+              <span className="mentor-briefing-title">
                 📋 今日专属突破任务：{briefing.suggestedMission.title}
               </span>
-              <span style={{ fontSize: '0.8rem', background: '#3b82f6', color: '#fff', padding: '2px 8px', borderRadius: '10px' }}>
+              <span className="mentor-briefing-badge">
                 {briefing.dueMistakeCount > 0 ? `待复盘 ${briefing.dueMistakeCount} 题` : '新知识攻坚'}
               </span>
             </div>
-            <p style={{ margin: '4px 0 10px 0', fontSize: '0.88rem', color: '#475569', lineHeight: '1.4' }}>
+            <p className="mentor-briefing-reason">
               💡 名师指引：{briefing.suggestedMission.reason}
             </p>
             <button
@@ -183,53 +202,32 @@ export default function WelcomeDashboard({
         </div>
 
         {/* Phase 3: 免费试用配额余量温和提醒 + VIP 权益一键转化 + 家长周末清零卷闭环快捷入口 */}
-        <div style={{
-          marginTop: '12px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '8px',
-          padding: '8px 12px',
-          borderRadius: '12px',
-          background: 'rgba(15, 23, 42, 0.06)',
-          border: '1px solid rgba(148, 163, 184, 0.25)',
-          fontSize: '0.82rem'
-        }}>
+        <div className="quota-status-strip">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             {quotaInfo?.isVip ? (
-              <span style={{ color: '#d97706', fontWeight: 700 }}>
+              <span className="quota-status-text quota-status-vip">
                 👑 尊享 VIP 会员（剩余 {quotaInfo.vipDaysRemaining} 天 · 全功能不限次）
               </span>
             ) : quotaInfo?.hasByok ? (
-              <span style={{ color: '#059669', fontWeight: 700 }}>
+              <span className="quota-status-text quota-status-byok">
                 🔑 已配置个人专属 AI 密钥（无每日额度限制）
               </span>
             ) : quotaInfo?.isAdmin ? (
-              <span style={{ color: '#2563eb', fontWeight: 700 }}>
+              <span className="quota-status-text quota-status-admin">
                 🛡️ 管理员尊享通道（全学段不限次）
               </span>
             ) : quotaInfo ? (
-              <span style={{ color: (quotaInfo.remaining ?? 30) <= 5 ? '#dc2626' : '#475569', fontWeight: 600 }}>
+              <span className={`quota-status-text ${(quotaInfo.remaining ?? 30) <= 5 ? 'quota-status-low' : 'quota-status-free'}`}>
                 ⚡ 今日免费 AI 伴学余量：<strong>{quotaInfo.remaining ?? 0}</strong> / {quotaInfo.dailyLimit ?? 30} 次
               </span>
             ) : (
-              <span style={{ color: '#64748b' }}>⚡ 1-12 年级全学段实时伴学就绪</span>
+              <span className="quota-status-text quota-status-ready">⚡ 1-12 年级全学段实时伴学就绪</span>
             )}
             {onOpenMembership && !quotaInfo?.isVip && !quotaInfo?.isAdmin && (
               <button
                 type="button"
                 onClick={onOpenMembership}
-                style={{
-                  padding: '3px 10px',
-                  borderRadius: '999px',
-                  border: '1px solid rgba(245, 158, 11, 0.45)',
-                  background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(217, 119, 6, 0.12))',
-                  color: '#b45309',
-                  fontSize: '0.76rem',
-                  fontWeight: 700,
-                  cursor: 'pointer'
-                }}
+                className="quota-vip-btn"
               >
                 👑 解锁不限次 VIP
               </button>
@@ -240,16 +238,7 @@ export default function WelcomeDashboard({
               <button
                 type="button"
                 onClick={onOpenPrint}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(37, 99, 235, 0.35)',
-                  background: 'rgba(37, 99, 235, 0.1)',
-                  color: '#2563eb',
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
-                  cursor: 'pointer'
-                }}
+                className="quota-print-btn"
               >
                 🖨️ 周末错题清零 A4 卷
               </button>
@@ -258,16 +247,7 @@ export default function WelcomeDashboard({
               <button
                 type="button"
                 onClick={onOpenWeeklyReport}
-                style={{
-                  padding: '4px 10px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(16, 185, 129, 0.35)',
-                  background: 'rgba(16, 185, 129, 0.1)',
-                  color: '#059669',
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
-                  cursor: 'pointer'
-                }}
+                className="quota-weekly-btn"
               >
                 📑 家长 10 秒伴读周报
               </button>

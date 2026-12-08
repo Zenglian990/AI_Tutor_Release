@@ -159,17 +159,33 @@ body {
 }
 
 .capsule-select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
   background-color: transparent;
-  background-image: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 11px 11px;
   border: none;
   color: #e2e8f0;
   font-size: 12px;
   font-weight: 500;
-  padding: 4px 6px;
+  padding: 4px 22px 4px 8px;
   cursor: pointer;
   outline: none;
   border-radius: 6px;
   transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.capsule-profile-item .capsule-select {
+  font-weight: 700;
+  color: #60a5fa;
+}
+
+.capsule-subject-item .capsule-select {
+  font-weight: 700;
+  color: #38bdf8;
 }
 
 .capsule-select:hover {
@@ -368,9 +384,9 @@ body {
     display: none;
   }
   .capsule-select {
-    padding: 3px 12px 3px 4px;
+    padding: 3px 20px 3px 6px;
     font-size: 11.5px;
-    max-width: 110px;
+    max-width: 116px;
   }
 }
 
@@ -477,24 +493,26 @@ body {
     border-radius: 14px !important;
   }
 
-  /* 顶部状态栏与安全区域适配 */
+  /* 顶部状态栏与安全区域适配：紧凑双层人体工学布局，杜绝手机窄屏裁切学科选择器 */
   .header {
     height: auto !important;
-    min-height: 54px !important;
+    min-height: 82px !important;
     max-height: none !important;
-    padding-top: max(8px, env(safe-area-inset-top)) !important;
-    padding-left: max(8px, env(safe-area-inset-left)) !important;
-    padding-right: max(8px, env(safe-area-inset-right)) !important;
+    padding-top: max(6px, env(safe-area-inset-top)) !important;
+    padding-left: max(10px, env(safe-area-inset-left)) !important;
+    padding-right: max(10px, env(safe-area-inset-right)) !important;
     padding-bottom: 8px !important;
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
-    gap: 5px !important;
-    flex-wrap: nowrap !important;
+    column-gap: 6px !important;
+    row-gap: 6px !important;
+    flex-wrap: wrap !important;
     overflow: visible !important;
   }
 
   .header-left {
+    order: 1 !important;
     gap: 6px !important;
     flex-shrink: 0 !important;
   }
@@ -506,88 +524,120 @@ body {
     border-radius: 8px !important;
   }
 
-  /* 移动端顶栏紧凑不折行：隐藏品牌标题文字，留出完整横向空间给年级/学科胶囊与右侧操作按钮 */
-  .header-brand {
+  .header-icon img {
+    width: 28px !important;
+    height: 28px !important;
+  }
+
+  /* 移动端首行留足右侧 6 图标工具区空间，平板/宽手机保留精简品牌名，窄手机收起品牌字 */
+  .header-brand .brand-badge {
     display: none !important;
   }
 
-  /* 学习情境胶囊在移动端：彻底杜绝竖排换行与双箭头重叠 */
-  .header-capsule {
-    display: flex !important;
-    align-items: center !important;
-    background: rgba(30, 41, 59, 0.85) !important;
-    border: 1px solid rgba(59, 130, 246, 0.35) !important;
-    border-radius: 18px !important;
-    padding: 3px 8px !important;
-    gap: 4px !important;
-    flex: 1 1 auto !important;
-    min-width: 0 !important;
-    max-width: none !important;
-    margin: 0 3px !important;
-    justify-content: space-between !important;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25) !important;
-    overflow: hidden !important;
+  .header-brand h1 {
+    font-size: 0.9rem !important;
   }
 
-  /* 移动端顶栏保留紧凑多孩档案切换与新建入口，375px 下档案名与学科均保留舒展可读宽度 */
+  /* 学习情境胶囊独占第二行 100% 全宽：320px-430px 所有手机均完整展示档案·年级·学科，零盲滑裁切 */
+  .header-capsule {
+    order: 3 !important;
+    display: flex !important;
+    align-items: center !important;
+    background: rgba(30, 41, 59, 0.88) !important;
+    border: 1px solid rgba(59, 130, 246, 0.35) !important;
+    border-radius: 12px !important;
+    padding: 3px 5px !important;
+    gap: 4px !important;
+    flex: 1 0 100% !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    justify-content: space-between !important;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22) !important;
+    overflow: visible !important;
+    box-sizing: border-box !important;
+  }
+
   .capsule-profile-item {
     display: flex !important;
-    flex: 1.05 1 auto !important;
-    min-width: 66px !important;
-    max-width: 96px !important;
+    align-items: center !important;
+    flex: 0.96 1 0 !important;
+    min-width: 0 !important;
+    max-width: none !important;
     overflow: hidden !important;
   }
 
   .capsule-profile-divider {
     display: block !important;
+    flex-shrink: 0 !important;
   }
 
   .capsule-grade-item {
-    flex: 1.05 1 auto !important;
-    min-width: 66px !important;
+    display: flex !important;
+    align-items: center !important;
+    flex: 1.12 1 0 !important;
+    min-width: 0 !important;
     overflow: hidden !important;
   }
 
   .capsule-subject-item {
-    flex: 0.9 1 auto !important;
-    min-width: 52px !important;
-    padding-right: 3px !important;
+    display: flex !important;
+    align-items: center !important;
+    flex: 0.96 1 0 !important;
+    min-width: 0 !important;
+    padding: 0 2px !important;
+    background: rgba(59, 130, 246, 0.18) !important;
+    border: 1px solid rgba(96, 165, 250, 0.45) !important;
+    border-radius: 8px !important;
     overflow: hidden !important;
   }
 
   .capsule-select {
-    font-size: 12px !important;
+    font-size: 12.5px !important;
     font-weight: 600 !important;
     line-height: 1.2 !important;
-    height: 28px !important;
-    padding: 2px 4px !important;
+    height: 32px !important;
+    padding: 2px 20px 2px 6px !important;
     max-width: 100% !important;
     width: 100% !important;
     white-space: nowrap !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     cursor: pointer !important;
-    background-image: none !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2393c5fd' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 5px center !important;
+    background-size: 11px 11px !important;
+  }
+
+  .capsule-profile-item .capsule-select {
+    color: #93c5fd !important;
   }
 
   .capsule-grade-item .capsule-select {
-    color: #60a5fa !important;
+    color: #e2e8f0 !important;
   }
 
   .capsule-subject-item .capsule-select {
     color: #38bdf8 !important;
+    font-weight: 700 !important;
   }
 
   .capsule-divider {
+    display: block !important;
     width: 1px !important;
     height: 16px !important;
-    background: rgba(255, 255, 255, 0.15) !important;
-    margin: 0 2px !important;
+    background: rgba(148, 163, 184, 0.25) !important;
+    margin: 0 1px !important;
+    flex-shrink: 0 !important;
   }
 
-  /* 移动端顶栏右侧操作区精炼，杜绝溢出出屏 */
+  /* 移动端顶栏第一行右侧操作区精炼，绝不挤压第二行学情选择器 */
   .header-actions {
-    gap: 6px !important;
+    order: 2 !important;
+    margin-left: auto !important;
+    gap: 5px !important;
     flex-shrink: 0 !important;
   }
 
@@ -781,6 +831,13 @@ body {
     width: 96% !important;
     max-height: calc(100dvh - max(env(safe-area-inset-bottom, 24px), 42px) - 24px) !important;
     border-radius: 18px !important;
+  }
+}
+
+/* 针对 320px-420px 手机竖屏首行收起品牌字，保证右侧 6 枚工具按钮（含护眼倒计时）绝不折行挤压 */
+@media (max-width: 420px) {
+  .header-brand {
+    display: none !important;
   }
 }
 

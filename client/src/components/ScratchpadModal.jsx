@@ -1005,14 +1005,16 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
             <div style={{
               position: 'absolute',
               top: '16px',
-              left: '16px',
+              left: '12px',
               background: 'rgba(255, 255, 255, 0.95)',
               border: '2px solid #8b5cf6',
               boxShadow: '0 10px 25px rgba(139, 92, 246, 0.2)',
               borderRadius: '12px',
-              padding: '12px 16px',
+              padding: '12px 14px',
               zIndex: 15,
-              width: '320px'
+              width: '320px',
+              maxWidth: 'calc(100% - 24px)',
+              boxSizing: 'border-box'
             }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <span style={{ fontWeight: 'bold', color: '#6d28d9', fontSize: '0.9rem' }}>
@@ -1037,7 +1039,7 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
                 <span>当前位置：{(pointPosT * 100).toFixed(0)}%</span>
                 <span>点 B (100%)</span>
               </div>
-              <svg width="290" height="120" style={{ background: '#f5f3ff', borderRadius: '8px', marginTop: '10px' }}>
+              <svg viewBox="0 0 290 120" style={{ width: '100%', height: 'auto', display: 'block', background: '#f5f3ff', borderRadius: '8px', marginTop: '10px' }}>
                 {/* Fixed Triangle Base AB */}
                 <line x1="30" y1="90" x2="260" y2="90" stroke="#475569" strokeWidth="2" />
                 <text x="20" y="95" fontSize="12" fill="#1e293b">A</text>
@@ -1063,14 +1065,16 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
             <div style={{
               position: 'absolute',
               top: '16px',
-              left: '16px',
+              left: '12px',
               background: 'rgba(255, 255, 255, 0.95)',
               border: '2px solid #10b981',
               boxShadow: '0 10px 25px rgba(16, 185, 129, 0.2)',
               borderRadius: '12px',
-              padding: '12px 16px',
+              padding: '12px 14px',
               zIndex: 15,
-              width: '320px'
+              width: '320px',
+              maxWidth: 'calc(100% - 24px)',
+              boxSizing: 'border-box'
             }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <span style={{ fontWeight: 'bold', color: '#047857', fontSize: '0.9rem' }}>
@@ -1097,7 +1101,7 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
                   style={{ width: '100%' }}
                 />
               </div>
-              <svg width="290" height="130" style={{ background: '#ecfdf5', borderRadius: '8px' }}>
+              <svg viewBox="0 0 290 130" style={{ width: '100%', height: 'auto', display: 'block', background: '#ecfdf5', borderRadius: '8px' }}>
                 {/* Axis */}
                 <line x1="0" y1="65" x2="290" y2="65" stroke="#94a3b8" strokeWidth="1" />
                 <line x1="145" y1="0" x2="145" y2="130" stroke="#94a3b8" strokeWidth="1" />

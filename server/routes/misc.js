@@ -122,14 +122,14 @@ router.get('/system/network-info', async (req, res) => {
 router.get('/system/version', (req, res) => {
   const pkg = require('../../package.json');
   res.json({
-    version: pkg.version || '1.8.3',
-    buildDate: '2026-12-07',
+    version: pkg.version || '1.8.4',
+    buildDate: '2026-12-08',
     appName: 'AI 智慧私教 (1-12年级)',
     minAppVersion: '1.0.0',
     hasUpdate: false,
     updateType: 'pwa_hot_update',
-    apkFileName: `AI_Tutor_v${pkg.version || '1.8.3'}.apk`,
-    releaseNotes: '2026.12 v1.8.3 零容忍严苛审计版：根治 39,114 真题库上下册串题与无图残题、66s 长卷生成总预算护航鲜活 AI 出卷、全库称呼零叠词、浅色模式全量高对比度与 5 道 CI 永久静态门禁'
+    apkFileName: `AI_Tutor_v${pkg.version || '1.8.4'}.apk`,
+    releaseNotes: '2026.12 v1.8.4 移动端真机体验精修版：重构手机端上下双层紧凑顶栏释放 100% 档案·年级·学科全宽展示与清晰下拉箭头、首页新增一指秒切科目胶囊条、根治深色模式名师指引暗字与浅色工具箱抽屉白底白字，并固化 360px 窄屏永久门禁'
   });
 });
 
