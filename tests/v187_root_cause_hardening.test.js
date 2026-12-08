@@ -183,7 +183,8 @@ test('v1.8.7 Gate-4 & Gate-5: 小学天平 360px 响应式防裁切 & APK 安全
   const manipCode = fs.readFileSync(path.join(ROOT, 'client/src/components/PrimaryVisualManipulatives.jsx'), 'utf8');
   assert.ok(!/width:\s*'320px'/.test(manipCode), 'PrimaryVisualManipulatives must not hardcode fixed width: 320px beam');
   assert.ok(!/left:\s*'-10px'|right:\s*'-10px'/.test(manipCode), 'PrimaryVisualManipulatives pans must not overflow with -10px');
-  assert.ok(manipCode.includes("min(320px, calc(100% - 16px))"), 'Balance beam must be responsive for 360px screens');
+  assert.ok(manipCode.includes("min(320px, calc(100% - 12px))"), 'Balance beam must be responsive for 360px screens');
+  assert.ok(manipCode.includes("borderBottom: '118px solid #334155'"), 'Balance fulcrum must provide >=118px vertical clearance so full pans never clip');
 
   const appCode = fs.readFileSync(path.join(ROOT, 'client/src/App.jsx'), 'utf8');
   const settingsCode = fs.readFileSync(path.join(ROOT, 'client/src/components/SettingsModal.jsx'), 'utf8');

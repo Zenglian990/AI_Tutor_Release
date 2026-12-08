@@ -323,59 +323,59 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
               {/* Dynamic Balance Graphic */}
               <div style={{
                 background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '16px',
-                padding: '24px 16px', height: '220px', display: 'flex', flexDirection: 'column',
+                padding: '30px 12px 18px', minHeight: '260px', display: 'flex', flexDirection: 'column',
                 alignItems: 'center', justifyContent: 'flex-end', position: 'relative', overflow: 'hidden'
               }}>
-                {/* Balance Beam with rotation (响应式自适配 360px 窄屏，绝不裁切左右秤盘) */}
+                {/* Balance Beam with rotation (响应式自适配 360px 窄屏，横纵双向零裁切) */}
                 <div style={{
-                  width: 'min(320px, calc(100% - 16px))', maxWidth: '320px', height: '8px', background: '#475569', borderRadius: '4px',
+                  width: 'min(320px, calc(100% - 12px))', maxWidth: '320px', height: '8px', background: '#475569', borderRadius: '4px',
                   transform: `rotate(${tiltAngle}deg)`, transition: 'transform 0.4s ease-out',
                   position: 'relative', transformOrigin: 'center center'
                 }}>
                   {/* Left Pan */}
                   <div style={{
-                    position: 'absolute', left: '0px', top: '8px', width: 'clamp(76px, 28%, 100px)',
+                    position: 'absolute', left: '0px', top: '8px', width: 'clamp(84px, 34%, 112px)',
                     display: 'flex', flexDirection: 'column', alignItems: 'center',
                     transform: `rotate(${-tiltAngle}deg)`, transformOrigin: 'top center', transition: 'transform 0.4s ease-out'
                   }}>
-                    <div style={{ width: '2px', height: '35px', background: '#94a3b8' }} />
+                    <div style={{ width: '2px', height: '20px', background: '#94a3b8' }} />
                     <div style={{
                       width: '100%', boxSizing: 'border-box', background: '#e2e8f0', border: '2px solid #64748b',
-                      borderRadius: '0 0 14px 14px', padding: '6px 4px', display: 'flex', flexWrap: 'wrap',
-                      gap: '4px', justifyContent: 'center', minHeight: '34px'
+                      borderRadius: '0 0 14px 14px', padding: '5px 4px', display: 'flex', flexWrap: 'wrap',
+                      gap: '3px', justifyContent: 'center', minHeight: '30px'
                     }}>
                       {Array.from({ length: leftUnknown }).map((_, idx) => (
-                        <span key={idx} style={{ background: '#3b82f6', color: '#fff', borderRadius: '4px', padding: '2px 6px', fontSize: '0.75rem', fontWeight: '800' }}>x</span>
+                        <span key={idx} style={{ background: '#3b82f6', color: '#fff', borderRadius: '4px', padding: '1px 5px', fontSize: '0.72rem', fontWeight: '800' }}>x</span>
                       ))}
                       {Array.from({ length: leftWeights }).map((_, idx) => (
-                        <span key={idx} style={{ background: '#f59e0b', color: '#fff', borderRadius: '4px', padding: '2px 5px', fontSize: '0.72rem' }}>1</span>
+                        <span key={idx} style={{ background: '#f59e0b', color: '#fff', borderRadius: '4px', padding: '1px 4px', fontSize: '0.7rem' }}>1</span>
                       ))}
                     </div>
                   </div>
 
                   {/* Right Pan */}
                   <div style={{
-                    position: 'absolute', right: '0px', top: '8px', width: 'clamp(76px, 28%, 100px)',
+                    position: 'absolute', right: '0px', top: '8px', width: 'clamp(84px, 34%, 112px)',
                     display: 'flex', flexDirection: 'column', alignItems: 'center',
                     transform: `rotate(${-tiltAngle}deg)`, transformOrigin: 'top center', transition: 'transform 0.4s ease-out'
                   }}>
-                    <div style={{ width: '2px', height: '35px', background: '#94a3b8' }} />
+                    <div style={{ width: '2px', height: '20px', background: '#94a3b8' }} />
                     <div style={{
                       width: '100%', boxSizing: 'border-box', background: '#e2e8f0', border: '2px solid #64748b',
-                      borderRadius: '0 0 14px 14px', padding: '6px 4px', display: 'flex', flexWrap: 'wrap',
-                      gap: '4px', justifyContent: 'center', minHeight: '34px'
+                      borderRadius: '0 0 14px 14px', padding: '5px 4px', display: 'flex', flexWrap: 'wrap',
+                      gap: '3px', justifyContent: 'center', minHeight: '30px'
                     }}>
                       {Array.from({ length: rightWeights }).map((_, idx) => (
-                        <span key={idx} style={{ background: '#10b981', color: '#fff', borderRadius: '4px', padding: '2px 5px', fontSize: '0.72rem' }}>1</span>
+                        <span key={idx} style={{ background: '#10b981', color: '#fff', borderRadius: '4px', padding: '1px 4px', fontSize: '0.7rem' }}>1</span>
                       ))}
                     </div>
                   </div>
                 </div>
 
-                {/* Fulcrum Base */}
+                {/* Fulcrum Base (118px 高支点提供充足垂直净空，杜绝满载砝码在 360px 窄屏底部截断) */}
                 <div style={{
-                  width: 0, height: 0, borderLeft: '24px solid transparent',
-                  borderRight: '24px solid transparent', borderBottom: '50px solid #334155'
+                  width: 0, height: 0, borderLeft: '22px solid transparent',
+                  borderRight: '22px solid transparent', borderBottom: '118px solid #334155'
                 }} />
                 <div style={{ width: '80px', height: '10px', background: '#1e293b', borderRadius: '4px' }} />
               </div>
