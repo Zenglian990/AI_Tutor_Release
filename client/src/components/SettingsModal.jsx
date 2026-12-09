@@ -1314,7 +1314,7 @@ export default function SettingsModal({
                   border: '1px solid rgba(16, 185, 129, 0.25)'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }}>
                   <label style={{ fontWeight: 600, fontSize: '0.95rem', color: '#34d399', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span>⚡ 硅基流动 (SiliconFlow) API 密钥【国内多模态推荐】</span>
                   </label>
@@ -1326,15 +1326,15 @@ export default function SettingsModal({
                   国内首推多模态引擎！支持通义千问 Qwen3-VL-235B / 30B 视觉大模型与 Qwen3.5，极速识别数学公式、几何图形与草稿纸动笔支架。
                 </p>
 
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <input
                     type={showSiliconflowKey ? 'text' : 'password'}
                     value={siliconflowKey}
                     onChange={(e) => setSiliconflowKey(e.target.value)}
                     placeholder="输入硅基流动 API Key (如 sk-...)"
                     style={{
-                      flex: 1,
-                      minWidth: 0,
+                      flex: '1 1 180px',
+                      minWidth: '180px',
                       padding: '10px 12px',
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',
@@ -1409,7 +1409,7 @@ export default function SettingsModal({
                   border: '1px solid rgba(245, 158, 11, 0.25)'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }}>
                   <label style={{ fontWeight: 600, fontSize: '0.95rem', color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span>🏢 阿里百炼 (DashScope) API 密钥</span>
                   </label>
@@ -1421,15 +1421,15 @@ export default function SettingsModal({
                   用于直连阿里巴巴官方通义千问 Qwen3-VL-Plus 与 Qwen3.5-Plus 旗舰大模型。
                 </p>
 
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <input
                     type={showDashscopeKey ? 'text' : 'password'}
                     value={dashscopeKey}
                     onChange={(e) => setDashscopeKey(e.target.value)}
                     placeholder="输入阿里百炼 API Key (如 sk-...)"
                     style={{
-                      flex: 1,
-                      minWidth: 0,
+                      flex: '1 1 180px',
+                      minWidth: '180px',
                       padding: '10px 12px',
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',
@@ -1504,7 +1504,7 @@ export default function SettingsModal({
                   border: '1px solid rgba(236, 72, 153, 0.25)'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }}>
                   <label style={{ fontWeight: 600, fontSize: '0.95rem', color: '#f472b6', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span>🌸 智谱 AI (BigModel) API 密钥</span>
                   </label>
@@ -1516,15 +1516,15 @@ export default function SettingsModal({
                   用于调用智谱新一代 GLM-4.6V-Flash 免费多模态视觉模型及 GLM-5.3-Flash 旗舰对话。
                 </p>
 
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <input
                     type={showZhipuKey ? 'text' : 'password'}
                     value={zhipuKey}
                     onChange={(e) => setZhipuKey(e.target.value)}
                     placeholder="输入智谱 API Key"
                     style={{
-                      flex: 1,
-                      minWidth: 0,
+                      flex: '1 1 180px',
+                      minWidth: '180px',
                       padding: '10px 12px',
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',
@@ -1599,7 +1599,7 @@ export default function SettingsModal({
                   border: '1px solid rgba(255, 255, 255, 0.08)'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }}>
                   <label style={{ fontWeight: 600, fontSize: '0.95rem', color: '#c084fc', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span>🤖 Google Gemini API 密钥</span>
                   </label>
@@ -1611,15 +1611,15 @@ export default function SettingsModal({
                   用于课本试卷拍照识别、麦克风语音转录与全科苏格拉底名师辅导。留空将使用云端已配置的官方 Key。
                 </p>
 
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <input
                     type={showGeminiKey ? 'text' : 'password'}
                     value={geminiKey}
                     onChange={(e) => setGeminiKey(e.target.value)}
                     placeholder="输入 Google Gemini API Key (如 AIzaSy...)"
                     style={{
-                      flex: 1,
-                      minWidth: 0,
+                      flex: '1 1 180px',
+                      minWidth: '180px',
                       padding: '10px 12px',
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',
@@ -1694,7 +1694,7 @@ export default function SettingsModal({
                   border: '1px solid rgba(255, 255, 255, 0.08)'
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }}>
                   <label style={{ fontWeight: 600, fontSize: '0.95rem', color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span>🧠 DeepSeek API 密钥与服务端点</span>
                   </label>
@@ -1706,15 +1706,15 @@ export default function SettingsModal({
                   支持新一代 DeepSeek V4.1-Flash (deepseek-flash，原生多模态看图 + 1M上下文) 及 DeepSeek V4-Pro 深度数理推导。
                 </p>
 
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' }}>
                   <input
                     type={showDeepseekKey ? 'text' : 'password'}
                     value={deepseekKey}
                     onChange={(e) => setDeepseekKey(e.target.value)}
                     placeholder="输入 DeepSeek API Key (如 sk-...)"
                     style={{
-                      flex: 1,
-                      minWidth: 0,
+                      flex: '1 1 180px',
+                      minWidth: '180px',
                       padding: '10px 12px',
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',

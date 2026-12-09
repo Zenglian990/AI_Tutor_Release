@@ -178,6 +178,14 @@ body {
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
+.capsule-select::picker-icon {
+  display: none !important;
+}
+
+.capsule-select::-ms-expand {
+  display: none !important;
+}
+
 .capsule-profile-item .capsule-select {
   font-weight: 700;
   color: #60a5fa;

@@ -4,6 +4,10 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  build: {
+    // 保留 -webkit-appearance / -moz-appearance 浏览器前缀，杜绝 esbuild 压缩剥离导致部分 Chromium/WebView 下拉出现双箭头
+    cssTarget: 'chrome61'
+  },
   plugins: [
     react(),
     VitePWA({

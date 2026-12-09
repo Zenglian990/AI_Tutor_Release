@@ -209,4 +209,15 @@ test('v1.8.8 Gate-5: 360px 全弹窗零溢出、单字竖排清零、三态主�
   const cleanedSpeech = cleanTextForTTS('你好！```mermaid\ngraph TD\nA-->B\n``` 单词 think /ˈθɪŋk/ 的意思是思考。');
   assert.ok(!cleanedSpeech.includes('mermaid') && !cleanedSpeech.includes('graph TD'), 'TTS cleaned speech must not contain mermaid source');
   assert.ok(!cleanedSpeech.includes('ˈθɪŋk'), 'TTS cleaned speech must strip IPA phonetic symbols');
+
+  // 线上二次像素验收补强门禁：设置 Tab 2 API Key 输入框防压扁、小学教具 Tab 栏防塌陷、A4 模式条换行、墨水屏公式禁 font-weight:600 FOIT、保留 -webkit-appearance 前缀
+  const settingsCode = fs.readFileSync(path.join(ROOT, 'client/src/components/SettingsModal.jsx'), 'utf8');
+  assert.ok((settingsCode.match(/minWidth:\s*'180px'/g) || []).length >= 5, 'SettingsModal Tab 2 API key inputs must enforce minWidth 180px with flexWrap');
+  const pvmCode = fs.readFileSync(path.join(ROOT, 'client/src/components/PrimaryVisualManipulatives.jsx'), 'utf8');
+  assert.ok(pvmCode.includes("flexWrap: 'wrap', flexShrink: 0"), 'PrimaryVisualManipulatives tab bar must set flexShrink:0 + flexWrap:wrap to prevent 17px collapse');
+  const a4Code = fs.readFileSync(path.join(ROOT, 'client/src/components/A4PrintModal.jsx'), 'utf8');
+  assert.ok(a4Code.includes("flexWrap: 'wrap', background: '#e2e8f0'"), 'A4PrintModal mode tabs must wrap cleanly on 360px');
+  assert.ok(!appCss.includes('body.eink-mode .katex {\n  color: #000000 !important;\n  font-weight: 600 !important;'), 'E-ink mode must not force font-weight:600 on KaTeX (causes font-display:block FOIT)');
+  const viteCfg = fs.readFileSync(path.join(ROOT, 'client/vite.config.js'), 'utf8');
+  assert.ok(viteCfg.includes("cssTarget: 'chrome61'"), 'vite.config.js must keep cssTarget chrome61 to preserve -webkit-appearance prefix');
 });

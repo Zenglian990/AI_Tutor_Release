@@ -109,8 +109,8 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
         {/* Header */}
         <div style={{
           background: 'linear-gradient(135deg, #f59e0b 0%, #ea580c 100%)',
-          color: '#fff', padding: '18px 24px',
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+          color: '#fff', padding: '16px 18px',
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexShrink: 0
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <span style={{ fontSize: '1.6rem' }}>🎒</span>
@@ -150,16 +150,16 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
           </div>
         </div>
 
-        {/* Tab switcher（移动端横向胶囊滑动，彻底消灭 184px 高单字竖排） */}
-        <div style={{ display: 'flex', flexWrap: 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', padding: '8px 12px', gap: '6px' }}>
+        {/* Tab switcher（锁定 flexShrink: 0 + 自动换行，彻底消灭 17px 纵压塌陷与 360px 溢出） */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', flexShrink: 0, borderBottom: '1px solid #e2e8f0', background: '#f8fafc', padding: '8px 12px', gap: '6px' }}>
           <button
             onClick={() => setActiveTab('blocks')}
             style={{
-              padding: '7px 12px', borderRadius: '10px', border: 'none', flexShrink: 0, whiteSpace: 'nowrap',
+              padding: '7px 10px', borderRadius: '10px', border: 'none', flex: '1 1 auto', minHeight: '34px', whiteSpace: 'nowrap',
               background: activeTab === 'blocks' ? '#f59e0b' : '#ffffff',
               color: activeTab === 'blocks' ? '#fff' : '#475569',
-              fontWeight: '700', fontSize: '0.84rem', cursor: 'pointer',
-              display: 'inline-flex', alignItems: 'center', gap: '5px',
+              fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer',
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
               boxShadow: activeTab === 'blocks' ? '0 2px 6px rgba(245,158,11,0.3)' : '0 0 0 1px #e2e8f0'
             }}
           >
@@ -169,11 +169,11 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
           <button
             onClick={() => setActiveTab('balance')}
             style={{
-              padding: '7px 12px', borderRadius: '10px', border: 'none', flexShrink: 0, whiteSpace: 'nowrap',
+              padding: '7px 10px', borderRadius: '10px', border: 'none', flex: '1 1 auto', minHeight: '34px', whiteSpace: 'nowrap',
               background: activeTab === 'balance' ? '#ea580c' : '#ffffff',
               color: activeTab === 'balance' ? '#fff' : '#475569',
-              fontWeight: '700', fontSize: '0.84rem', cursor: 'pointer',
-              display: 'inline-flex', alignItems: 'center', gap: '5px',
+              fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer',
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
               boxShadow: activeTab === 'balance' ? '0 2px 6px rgba(234,88,12,0.3)' : '0 0 0 1px #e2e8f0'
             }}
           >
@@ -183,11 +183,11 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
           <button
             onClick={() => setActiveTab('partition')}
             style={{
-              padding: '7px 12px', borderRadius: '10px', border: 'none', flexShrink: 0, whiteSpace: 'nowrap',
+              padding: '7px 10px', borderRadius: '10px', border: 'none', flex: '1 1 auto', minHeight: '34px', whiteSpace: 'nowrap',
               background: activeTab === 'partition' ? '#10b981' : '#ffffff',
               color: activeTab === 'partition' ? '#fff' : '#475569',
-              fontWeight: '700', fontSize: '0.84rem', cursor: 'pointer',
-              display: 'inline-flex', alignItems: 'center', gap: '5px',
+              fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer',
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
               boxShadow: activeTab === 'partition' ? '0 2px 6px rgba(16,185,129,0.3)' : '0 0 0 1px #e2e8f0'
             }}
           >

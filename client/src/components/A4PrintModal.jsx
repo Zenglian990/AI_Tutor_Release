@@ -657,20 +657,21 @@ function A4PrintModalInner({
           {/* Mode & Filter Toggles */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', width: '100%' }}>
             {/* Mode Selector（移动端紧凑横向滑动不挤压按钮） */}
-            <div style={{ display: 'flex', background: '#e2e8f0', padding: '3px', borderRadius: '8px', gap: '2px', overflowX: 'auto', maxWidth: '100%', scrollbarWidth: 'none' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', background: '#e2e8f0', padding: '4px', borderRadius: '8px', gap: '4px', width: '100%', boxSizing: 'border-box' }}>
               <button
                 onClick={() => setPrintMode('blank_student')}
                 style={{
                   background: printMode === 'blank_student' ? '#2563eb' : 'transparent',
                   color: printMode === 'blank_student' ? '#fff' : '#475569',
                   border: 'none',
-                  padding: '5px 9px',
+                  padding: '6px 9px',
                   borderRadius: '6px',
                   fontSize: '0.78rem',
                   fontWeight: 600,
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
-                  flexShrink: 0
+                  flex: '1 1 auto',
+                  textAlign: 'center'
                 }}
               >
                 📝 空白卷
@@ -681,13 +682,14 @@ function A4PrintModalInner({
                   background: printMode === 'hengshui_dual_column' ? '#7c3aed' : 'transparent',
                   color: printMode === 'hengshui_dual_column' ? '#fff' : '#475569',
                   border: 'none',
-                  padding: '5px 9px',
+                  padding: '6px 9px',
                   borderRadius: '6px',
                   fontSize: '0.78rem',
                   fontWeight: 600,
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
-                  flexShrink: 0
+                  flex: '1 1 auto',
+                  textAlign: 'center'
                 }}
               >
                 🏛️ 衡水双栏错题变式重做卷
@@ -698,13 +700,14 @@ function A4PrintModalInner({
                   background: printMode === 'with_answers' ? '#059669' : 'transparent',
                   color: printMode === 'with_answers' ? '#fff' : '#475569',
                   border: 'none',
-                  padding: '5px 9px',
+                  padding: '6px 9px',
                   borderRadius: '6px',
                   fontSize: '0.78rem',
                   fontWeight: 600,
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
-                  flexShrink: 0
+                  flex: '1 1 auto',
+                  textAlign: 'center'
                 }}
               >
                 📖 答案详析卷

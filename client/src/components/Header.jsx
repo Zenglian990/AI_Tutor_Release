@@ -173,6 +173,7 @@ export default function Header({
         <div className="capsule-item capsule-profile-item">
           <select
             className="capsule-select"
+            style={{ appearance: 'none', WebkitAppearance: 'none', MozAppearance: 'none' }}
             value={currentProfileId}
             onChange={e => onProfileChange(e.target.value)}
             aria-label="选择学生档案"
@@ -189,6 +190,7 @@ export default function Header({
         <div className="capsule-item capsule-grade-item">
           <select
             className="capsule-select"
+            style={{ appearance: 'none', WebkitAppearance: 'none', MozAppearance: 'none' }}
             value={selectedGrade}
             onChange={e => {
               const val = e.target.value;
@@ -211,6 +213,7 @@ export default function Header({
         <div className="capsule-item capsule-subject-item">
           <select
             className="capsule-select"
+            style={{ appearance: 'none', WebkitAppearance: 'none', MozAppearance: 'none' }}
             value={selectedSubject}
             onChange={e => onSubjectChange(e.target.value)}
             aria-label="选择学科"
