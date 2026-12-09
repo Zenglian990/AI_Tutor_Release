@@ -2,6 +2,15 @@ const express = require('express');
 const router = express.Router();
 const { fetchWithKeyRotation, buildChatURL } = require('../services/embedding');
 const { extractClientAiHeaders } = require('../utils/aiHeaders');
+const { logApiUsage } = require('../services/usage');
+
+function hasClientCustomAiKey(req) {
+  const h = extractClientAiHeaders(req) || {};
+  return Boolean(
+    h['x-gemini-api-key'] || h['x-deepseek-api-key'] || h['x-siliconflow-api-key'] ||
+    h['x-dashscope-api-key'] || h['x-zhipu-api-key'] || h['x-custom-api-key']
+  );
+}
 
 function getClientAiHeaders(req) {
   return {
@@ -330,56 +339,73 @@ ${examStructure}
 - 例如：绘制三角形 ABC，可以使用 \`\`\`mermaid\\ngraph TD; A((A))---B((B)); B((B))---C((C)); C((C))---A((A));\`\`\`
 - 绘制相交线、平行线与截线类似，用节点及连线来表达几何拓扑关系。
 
-请严格以以下标准的 JSON 格式返回试卷。不要返回任何其他内容（如 markdown 标记之外的废话）：
+请严格以以下标准的 JSON 格式返回试卷（【铁律】：每道题必须先在 "explanation" 字段里逐步推演/逐笔数清或核对课文，再输出与解析结论 100% 一致的 "answer" 字段，严禁先猜错答案再在解析里写“修正”）。不要返回任何其他内容（如 markdown 标记之外的废话）：
 {
   "title": "试卷标题（例如：七年级数学下册期末检测题）",
   "questions": [
     {
       "id": 1,
       "type": "choice",
-      "question": "题目描述（如需画图可在此处内嵌 \`\`\`mermaid 块）",
+      "question": "题目描述（仅数学几何/物理光路等确需画图时可内嵌 \`\`\`mermaid 块，语英政史严禁硬画几何图）",
       "options": ["A. 选项A内容", "B. 选项B内容", "C. 选项C内容", "D. 选项D内容"],
       "score": 8,
-      "answer": "A",
-      "explanation": "本题的详细解析"
+      "explanation": "本题先严谨推导并核对唯一正确选项的详细解析",
+      "answer": "A"
     },
     ...
     {
       "id": 6,
       "type": "blank",
-      "question": "题目描述（如需画图可内嵌 \`\`\`mermaid 块）",
+      "question": "题目描述",
       "score": 8,
-      "answer": "标准答案",
-      "explanation": "本题的详细解析"
+      "explanation": "本题的详细解析",
+      "answer": "标准答案"
     },
     ...
     {
       "id": 9,
       "type": "essay",
-      "question": "第 9 题描述（计算题）",
+      "question": "第 9 题描述",
       "score": 20,
-      "answer": "步骤和答案",
-      "explanation": "详细步骤解析"
-    },
-    {
-      "id": 10,
-      "type": "essay",
-      "question": "第 10 题描述（证明填空题，必须包含数个“______”供填空）",
-      "score": 26,
-      "answer": "填空位置的正确答案",
-      "explanation": "完整的证明过程及理由"
-    },
-    {
-      "id": 11,
-      "type": "essay",
-      "question": "第 11 题描述（实际统计或综合应用题）",
-      "score": 40,
-      "answer": "解答要点与最终答案",
-      "explanation": "详细的公式及运算解析"
+      "explanation": "详细步骤与采分点解析",
+      "answer": "步骤和标准答案"
     }
   ]
 }
 `;
+}
+
+/**
+ * 确定性答案与解析自洽校验器：
+ * 当模型在 explanation 中出现自我修正（如“？修正：选项B正确”）或明确唯一结论（如“故选 B / 正确答案为 C”）且与 answer 冲突时，
+ * 自动校准 answer 并净除草稿自言自语，彻底消灭“答案判 A 解析写 B 正确”的误导。
+ */
+function reconcileChoiceAnswerWithExplanation(q) {
+  if (!q || typeof q !== 'object') return q;
+  const type = q.type || 'choice';
+  let answer = String(q.answer || '').trim();
+  let explanation = String(q.explanation || '').trim();
+  if (type === 'choice' && explanation) {
+    const explicitCorrection = explanation.match(/(?:[？?]\s*)?(?:修正|更正|改选|实应选)\s*[：:为是]?\s*(?:选项\s*)?([A-D])\s*(?:正确|项)?/i);
+    if (explicitCorrection && explicitCorrection[1]) {
+      const corrected = explicitCorrection[1].toUpperCase();
+      if (/^[A-D]$/i.test(answer) && answer.toUpperCase() !== corrected) {
+        answer = corrected;
+      }
+      explanation = explanation
+        .replace(/(?:[？?]\s*)?(?:修正|更正)\s*[：:]\s*/g, '因此')
+        .trim();
+    } else {
+      const tailConclusion = explanation.match(/(?:故(?:选|答案(?:为|是)|正确选项(?:为|是))|因此(?:选|应选|正确(?:选项|答案)?(?:为|是))|所以(?:选|应选|正确(?:选项|答案)?(?:为|是))|正确(?:答案|选项)\s*[为是：:]\s*|选项\s*([A-D])\s*正确)\s*(?:选项\s*)?([A-D])?(?=[。！？!.\s，,]|$)/i);
+      const concludedLetter = (tailConclusion && (tailConclusion[2] || tailConclusion[1]))
+        ? String(tailConclusion[2] || tailConclusion[1]).toUpperCase()
+        : '';
+      if (concludedLetter && /^[A-D]$/i.test(answer) && answer.toUpperCase() !== concludedLetter) {
+        answer = concludedLetter;
+      }
+    }
+  }
+  return { ...q, answer, explanation };
 }
 
 /**
@@ -790,6 +816,7 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
       const response = await fetchWithKeyRotation(buildChatURL, {
         method: 'POST',
         profileId: req.auth?.activeProfileId || 'default',
+        skipQuotaCount: true,
         allowLongGeneration: true,
         totalBudgetMs: 75000,
         headers: aiHeaders,
@@ -852,14 +879,14 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
         }
         const parsedScore = Number(String(q.score ?? q.points ?? '').replace(/[^\d.]/g, ''));
         const defaultScore = normalizedType === 'essay' ? 15 : (normalizedType === 'multi_choice' ? 6 : 5);
-        return {
+        return reconcileChoiceAnswerWithExplanation({
           ...q,
           id: q.id ?? (idx + 1),
           question: rawQuestion,
           type: normalizedType,
           explanation: cleanDraftMonologue(q.explanation || ''),
           score: Number.isFinite(parsedScore) && parsedScore > 0 ? parsedScore : defaultScore
-        };
+        });
       });
 
       // 服务端满分精确校准：若与标准满分仅差 ±20 分以内（例如 148 vs 150），自动微调末题分值，消灭奇葩满分
@@ -875,6 +902,10 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
       paperObj.totalScore = sumScore;
       if (paperObj.title && /\(满分\d+分\)/.test(paperObj.title)) {
         paperObj.title = paperObj.title.replace(/\(满分\d+分\)/, `(满分${sumScore}分)`);
+      }
+      // 仅当云端模型真实成功产出非离线降级卷（且非 BYOK 自带密钥）时计费 1 次
+      if (!hasClientCustomAiKey(req)) {
+        logApiUsage(process.env.CHAT_LITE_MODEL || 'gemini-3.5-flash-lite', 'chat', `test_paper_generate:${grade}:${subject}`, 0, 'success', req.auth?.activeProfileId || 'default');
       }
     }
 
@@ -898,12 +929,13 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
  */
 router.post('/test-paper/grade', requireQuotaOrVip('test_paper_grade'), async (req, res) => {
   try {
-    const { student_name, answers, questions, grade } = req.body;
+    const { student_name, answers, questions, grade, subject = '' } = req.body;
     if (!answers || !questions || !Array.isArray(questions)) {
       return res.status(400).json({ error: '缺少提交的答案或题目数据' });
     }
 
     const profileId = req.auth?.activeProfileId || 'default';
+    const isHumanitiesSubject = ['语文', '英语', '历史', '道德与法治', '政治', '道法', '思想政治', '地理'].includes(String(subject || '').trim());
     const normalizeChoiceLetters = (str) => {
       const letters = Array.from(new Set(String(str || '').toUpperCase().match(/[A-D]/g) || []));
       return letters.sort().join('');
@@ -916,7 +948,23 @@ router.post('/test-paper/grade', requireQuotaOrVip('test_paper_grade'), async (r
       const fMax = Math.max(1, m - cMax - dMax);
       const ratio = m > 0 ? Math.max(0, Math.min(1, earned / m)) : 0;
       const isFull = earned >= m;
-      const defaultObj = {
+      const defaultObj = isHumanitiesSubject ? {
+        concept: {
+          score: Math.round(cMax * ratio),
+          maxScore: cMax,
+          comment: isFull ? '审题立意准确，精准抓住题干考查要点' : (earned > 0 ? '审题基本到位，抓住部分关键信息' : '未作答或对题干考查意图理解有偏差')
+        },
+        deduction: {
+          score: Math.round(dMax * ratio),
+          maxScore: dMax,
+          comment: isFull ? '知识点识记扎实，语境分析与表达规范' : (earned > 0 ? '作答方向基本正确，细节表述可更完整' : '核心知识点记忆偏差或分析不够充分')
+        },
+        conclusion: {
+          score: Math.max(0, earned - Math.round(cMax * ratio) - Math.round(dMax * ratio)),
+          maxScore: fMax,
+          comment: isFull ? '作答结论准确无误，书写规范清晰' : (earned > 0 ? '结论部分吻合，建议对照解析巩固细节' : '最终答案错误或未作答')
+        }
+      } : {
         concept: {
           score: Math.round(cMax * ratio),
           maxScore: cMax,
@@ -1025,6 +1073,7 @@ router.post('/test-paper/grade', requireQuotaOrVip('test_paper_grade'), async (r
           const response = await fetchWithKeyRotation(buildChatURL, {
             method: 'POST',
             profileId,
+            skipQuotaCount: true,
             headers: getClientAiHeaders(req),
             body: JSON.stringify({
               contents: [{ parts: [{ text: prompt }] }],
@@ -1099,10 +1148,12 @@ router.post('/test-paper/grade', requireQuotaOrVip('test_paper_grade'), async (r
     let overallComment = pendingReviewCount > 0
       ? `${salutation}，本次已批改得分 ${totalScore} / ${maxTotalScore} 分（另有 ${pendingReviewCount} 道主观题因云端批改繁忙暂标为【待复核】，请对照标准解析自查加分）。`
       : `${salutation}，你本次获得了 ${totalScore} / ${maxTotalScore} 分。请对照错题解析查漏补缺，继续加油！`;
+    let aiReportSucceeded = false;
     try {
       const reportResponse = await fetchWithKeyRotation(buildChatURL, {
         method: 'POST',
         profileId,
+        skipQuotaCount: true,
         headers: getClientAiHeaders(req),
         body: JSON.stringify({
           contents: [{ parts: [{ text: reportPrompt }] }],
@@ -1115,8 +1166,15 @@ router.post('/test-paper/grade', requireQuotaOrVip('test_paper_grade'), async (r
       }, 2, 20000);
       const reportData = await reportResponse.json();
       overallComment = extractLlmText(reportData) || overallComment;
+      aiReportSucceeded = true;
     } catch (err) {
       logger.warn('Failed to generate overall report with AI:', err.message);
+    }
+
+    // 整套试卷批改统一最多计费 1 次（杜绝逐题调 LLM 暴扣 6~10 次额度）
+    const anyAiQuestionGraded = results.some(r => r.type !== 'choice' && r.type !== 'multi_choice' && r.type !== 'judge' && !r.needsManualReview);
+    if ((anyAiQuestionGraded || aiReportSucceeded) && !hasClientCustomAiKey(req)) {
+      logApiUsage(process.env.CHAT_LITE_MODEL || 'gemini-3.5-flash-lite', 'chat', `test_paper_grade:${grade || 'unknown'}`, 0, 'success', profileId);
     }
 
     res.json({
@@ -1425,4 +1483,5 @@ router.assembleReliableExamPaper = assembleReliableExamPaper;
 router.getExamDuration = getExamDuration;
 router.getGeneratePrompt = getGeneratePrompt;
 
+router.reconcileChoiceAnswerWithExplanation = reconcileChoiceAnswerWithExplanation;
 module.exports = router;

@@ -30,6 +30,8 @@ data/gaokao_physics.json
 data/valid.ape.json
 api_token
 db_key
+parent_session_secret
+parent_view_secret
 
 # Build output
 # client/dist/

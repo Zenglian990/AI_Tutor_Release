@@ -123,41 +123,44 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
               </div>
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
             <button
               type="button"
               onClick={handleVoiceNarration}
               style={{
                 background: isSpeaking ? '#ffffff' : 'rgba(255, 255, 255, 0.25)',
                 color: isSpeaking ? '#ea580c' : '#ffffff',
-                border: '1px solid rgba(255, 255, 255, 0.4)',
-                borderRadius: '20px',
-                padding: '5px 14px',
-                fontSize: '0.82rem',
+                border: '1px solid rgba(255, 255, 255, 0.45)',
+                borderRadius: '18px',
+                padding: '5px 10px',
+                fontSize: '0.78rem',
                 fontWeight: '700',
                 cursor: 'pointer',
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
+                gap: '4px',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
                 boxShadow: isSpeaking ? '0 0 12px rgba(255, 255, 255, 0.8)' : 'none'
               }}
             >
               <span>{isSpeaking ? '🛑 停止伴读' : '🔊 名师伴读引导'}</span>
             </button>
-            <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.4rem', cursor: 'pointer' }}>✕</button>
+            <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.3rem', cursor: 'pointer', flexShrink: 0 }}>✕</button>
           </div>
         </div>
 
-        {/* Tab switcher */}
-        <div style={{ display: 'flex', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', padding: '6px 16px', gap: '8px' }}>
+        {/* Tab switcher（移动端横向胶囊滑动，彻底消灭 184px 高单字竖排） */}
+        <div style={{ display: 'flex', flexWrap: 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', padding: '8px 12px', gap: '6px' }}>
           <button
             onClick={() => setActiveTab('blocks')}
             style={{
-              padding: '8px 16px', borderRadius: '12px', border: 'none',
-              background: activeTab === 'blocks' ? '#f59e0b' : 'transparent',
-              color: activeTab === 'blocks' ? '#fff' : '#64748b',
-              fontWeight: '700', fontSize: '0.9rem', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: '6px'
+              padding: '7px 12px', borderRadius: '10px', border: 'none', flexShrink: 0, whiteSpace: 'nowrap',
+              background: activeTab === 'blocks' ? '#f59e0b' : '#ffffff',
+              color: activeTab === 'blocks' ? '#fff' : '#475569',
+              fontWeight: '700', fontSize: '0.84rem', cursor: 'pointer',
+              display: 'inline-flex', alignItems: 'center', gap: '5px',
+              boxShadow: activeTab === 'blocks' ? '0 2px 6px rgba(245,158,11,0.3)' : '0 0 0 1px #e2e8f0'
             }}
           >
             <span>🧱</span>
@@ -166,11 +169,12 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
           <button
             onClick={() => setActiveTab('balance')}
             style={{
-              padding: '8px 16px', borderRadius: '12px', border: 'none',
-              background: activeTab === 'balance' ? '#ea580c' : 'transparent',
-              color: activeTab === 'balance' ? '#fff' : '#64748b',
-              fontWeight: '700', fontSize: '0.9rem', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: '6px'
+              padding: '7px 12px', borderRadius: '10px', border: 'none', flexShrink: 0, whiteSpace: 'nowrap',
+              background: activeTab === 'balance' ? '#ea580c' : '#ffffff',
+              color: activeTab === 'balance' ? '#fff' : '#475569',
+              fontWeight: '700', fontSize: '0.84rem', cursor: 'pointer',
+              display: 'inline-flex', alignItems: 'center', gap: '5px',
+              boxShadow: activeTab === 'balance' ? '0 2px 6px rgba(234,88,12,0.3)' : '0 0 0 1px #e2e8f0'
             }}
           >
             <span>⚖️</span>
@@ -179,11 +183,12 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
           <button
             onClick={() => setActiveTab('partition')}
             style={{
-              padding: '8px 16px', borderRadius: '12px', border: 'none',
-              background: activeTab === 'partition' ? '#10b981' : 'transparent',
-              color: activeTab === 'partition' ? '#fff' : '#64748b',
-              fontWeight: '700', fontSize: '0.9rem', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: '6px'
+              padding: '7px 12px', borderRadius: '10px', border: 'none', flexShrink: 0, whiteSpace: 'nowrap',
+              background: activeTab === 'partition' ? '#10b981' : '#ffffff',
+              color: activeTab === 'partition' ? '#fff' : '#475569',
+              fontWeight: '700', fontSize: '0.84rem', cursor: 'pointer',
+              display: 'inline-flex', alignItems: 'center', gap: '5px',
+              boxShadow: activeTab === 'partition' ? '0 2px 6px rgba(16,185,129,0.3)' : '0 0 0 1px #e2e8f0'
             }}
           >
             <span>🍎</span>

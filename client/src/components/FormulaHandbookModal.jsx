@@ -206,15 +206,6 @@ const FORMULA_DATABASE = {
         { name: '等比数列通项与求和（分 q=1 与 q≠1）', formula: 'S_n = \\begin{cases} na_1 & (q = 1) \\\\ \\frac{a_1(1 - q^n)}{1 - q} & (q \\ne 1) \\end{cases}', desc: '讨论公比 q 千万不要漏掉 q = 1 的特殊情况！' },
         { name: '二项式展开通项公式', formula: 'T_{r+1} = C_n^r a^{n - r} b^r', desc: '(a+b)^n 的第 r+1 项，快速求特定幂次系数与常数项' }
       ]
-    },
-    {
-      stage: 'primary',
-      category: '🎒 小学 1-6 年级周长、面积与经典应用题',
-      items: [
-        { name: '长方形与正方形周长面积', formula: 'C_{\\text{长}} = 2(a+b), \\; S_{\\text{长}} = ab, \\quad C_{\\text{正}} = 4a, \\; S_{\\text{正}} = a^2', desc: '先统一长度单位再代公式计算' },
-        { name: '三角形、梯形与圆面积', formula: 'S_{\\triangle} = \\frac{1}{2}ah, \\quad S_{\\text{梯}} = \\frac{(a+b)h}{2}, \\quad S_{\\text{圆}} = \\pi r^2', desc: '三角形和梯形面积切记要除以 2！' },
-        { name: '行程相遇与追及公式', formula: 's_{\\text{相遇}} = (v_1 + v_2)t, \\quad s_{\\text{追及}} = (v_{\\text{快}} - v_{\\text{慢}})t', desc: '路程 = 速度 × 时间；相遇用速度和，追及用速度差' }
-      ]
     }
   ],
   physics: [
@@ -490,14 +481,15 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
               <button
                 key={st.id}
                 type="button"
+                aria-pressed={stageFilter === st.id}
                 onClick={() => setStageFilter(st.id)}
                 style={{
                   flex: 1,
                   padding: '5px 8px',
                   borderRadius: '8px',
-                  border: stageFilter === st.id ? '1px solid #8b5cf6' : '1px solid var(--border-color, rgba(255,255,255,0.1))',
-                  background: stageFilter === st.id ? 'linear-gradient(135deg, #7c3aed, #6366f1)' : 'var(--bg-secondary, rgba(255,255,255,0.04))',
-                  color: stageFilter === st.id ? '#ffffff' : 'var(--text-secondary, #94a3b8)',
+                  border: stageFilter === st.id ? '1px solid #8b5cf6' : '1px solid var(--border-color, rgba(148,163,184,0.35))',
+                  background: stageFilter === st.id ? 'linear-gradient(135deg, #7c3aed, #6366f1)' : 'var(--bg-secondary, rgba(255,255,255,0.06))',
+                  color: stageFilter === st.id ? '#ffffff' : 'var(--text-primary, #cbd5e1)',
                   fontSize: '0.78rem',
                   fontWeight: 700,
                   cursor: 'pointer'
@@ -511,14 +503,15 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
           <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
             <button
               type="button"
+              aria-pressed={activeTab === 'math'}
               onClick={() => setActiveTab('math')}
               style={{
                 flex: 1,
                 padding: '7px 0',
                 borderRadius: '10px',
-                background: activeTab === 'math' ? 'linear-gradient(135deg, #2563eb, #3b82f6)' : 'rgba(255, 255, 255, 0.06)',
-                color: activeTab === 'math' ? '#ffffff' : '#94a3b8',
-                border: activeTab === 'math' ? '1px solid #60a5fa' : '1px solid transparent',
+                background: activeTab === 'math' ? 'linear-gradient(135deg, #2563eb, #3b82f6)' : 'var(--bg-secondary, rgba(148, 163, 184, 0.14))',
+                color: activeTab === 'math' ? '#ffffff' : 'var(--text-primary, #cbd5e1)',
+                border: activeTab === 'math' ? '1px solid #60a5fa' : '1px solid var(--border-color, rgba(148, 163, 184, 0.35))',
                 fontWeight: 600,
                 fontSize: '0.86rem',
                 cursor: 'pointer'
@@ -528,14 +521,15 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
             </button>
             <button
               type="button"
+              aria-pressed={activeTab === 'physics'}
               onClick={() => setActiveTab('physics')}
               style={{
                 flex: 1,
                 padding: '7px 0',
                 borderRadius: '10px',
-                background: activeTab === 'physics' ? 'linear-gradient(135deg, #0ea5e9, #0284c7)' : 'rgba(255, 255, 255, 0.06)',
-                color: activeTab === 'physics' ? '#ffffff' : '#94a3b8',
-                border: activeTab === 'physics' ? '1px solid #38bdf8' : '1px solid transparent',
+                background: activeTab === 'physics' ? 'linear-gradient(135deg, #0ea5e9, #0284c7)' : 'var(--bg-secondary, rgba(148, 163, 184, 0.14))',
+                color: activeTab === 'physics' ? '#ffffff' : 'var(--text-primary, #cbd5e1)',
+                border: activeTab === 'physics' ? '1px solid #38bdf8' : '1px solid var(--border-color, rgba(148, 163, 184, 0.35))',
                 fontWeight: 600,
                 fontSize: '0.86rem',
                 cursor: 'pointer'
@@ -545,14 +539,15 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
             </button>
             <button
               type="button"
+              aria-pressed={activeTab === 'chemistry'}
               onClick={() => setActiveTab('chemistry')}
               style={{
                 flex: 1,
                 padding: '7px 0',
                 borderRadius: '10px',
-                background: activeTab === 'chemistry' ? 'linear-gradient(135deg, #10b981, #059669)' : 'rgba(255, 255, 255, 0.06)',
-                color: activeTab === 'chemistry' ? '#ffffff' : '#94a3b8',
-                border: activeTab === 'chemistry' ? '1px solid #34d399' : '1px solid transparent',
+                background: activeTab === 'chemistry' ? 'linear-gradient(135deg, #10b981, #059669)' : 'var(--bg-secondary, rgba(148, 163, 184, 0.14))',
+                color: activeTab === 'chemistry' ? '#ffffff' : 'var(--text-primary, #cbd5e1)',
+                border: activeTab === 'chemistry' ? '1px solid #34d399' : '1px solid var(--border-color, rgba(148, 163, 184, 0.35))',
                 fontWeight: 600,
                 fontSize: '0.86rem',
                 cursor: 'pointer'

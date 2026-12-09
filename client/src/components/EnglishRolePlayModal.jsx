@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { authFetch } from '../store/useStore';
 
 /**
@@ -266,10 +266,81 @@ export default function EnglishRolePlayModal({
     }
   };
 
+  const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+
+  const stopMediaFallback = () => {
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+    } catch {}
+    try {
+      mediaStreamRef.current?.getTracks?.().forEach(t => t.stop());
+    } catch {}
+    mediaStreamRef.current = null;
+  };
+
+  const startServerTranscribeFallback = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setMicError('当前环境不支持麦克风录音，请直接在输入框中键入英文句子提交评估。');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const chunks = [];
+      recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+      recorder.onstop = async () => {
+        setIsRecording(false);
+        try { stream.getTracks().forEach(t => t.stop()); } catch {}
+        mediaStreamRef.current = null;
+        if (chunks.length === 0) return;
+        const audioBlob = new Blob(chunks, { type: mimeType || 'audio/webm' });
+        const fd = new FormData();
+        fd.append('audio', audioBlob, 'english_roleplay.webm');
+        fd.append('lang', 'en-US');
+        try {
+          const res = await authFetch('/api/transcribe', { method: 'POST', body: fd });
+          const data = await res.json().catch(() => ({}));
+          const text = String(data?.text || data?.transcript || '').trim();
+          if (res.ok && text) {
+            setStudentInput(text);
+            evaluateViaServer(text, 'speech');
+          } else {
+            setMicError(data?.error || '未能清晰识别英文语音，请靠近麦克风重说或直接输入英文。');
+          }
+        } catch {
+          setMicError('语音转写连接波动，请重试或直接输入英文句子提交。');
+        }
+      };
+      mediaRecorderRef.current = recorder;
+      setIsRecording(true);
+      recorder.start();
+      // 最多自动录制 8 秒，避免忘记停止
+      setTimeout(() => {
+        if (mediaRecorderRef.current === recorder && recorder.state === 'recording') {
+          try { recorder.stop(); } catch {}
+        }
+      }, 8000);
+    } catch {
+      setIsRecording(false);
+      setMicError('请授予麦克风录音权限，或直接输入英文句子提交评估。');
+    }
+  };
+
   const handleSpeechRecognition = () => {
     setMicError('');
-    if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
-      setMicError('当前浏览器不支持原生英文语音识别，请直接在输入框中键入英文句子提交评估（绝不自动代填标准答案）。');
+    if (isRecording) {
+      stopMediaFallback();
+      setIsRecording(false);
+      return;
+    }
+    const isNativeAndroid = Boolean(window.Capacitor?.isNativePlatform?.());
+    if (isNativeAndroid || !('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
+      startServerTranscribeFallback();
       return;
     }
 
@@ -289,15 +360,16 @@ export default function EnglishRolePlayModal({
           evaluateViaServer(transcript, 'speech');
         }
       };
-      recognition.onerror = (evt) => {
+      recognition.onerror = () => {
         setIsRecording(false);
-        setMicError(`麦克风录音未成功（${evt?.error || '权限或设备不可用'}），请允许麦克风权限或直接输入英文作答。`);
+        // 浏览器内置识别失败（如国内无 Google 语音服务）时无缝回退云端录音转写
+        startServerTranscribeFallback();
       };
       recognition.onend = () => setIsRecording(false);
       recognition.start();
-    } catch (e) {
+    } catch {
       setIsRecording(false);
-      setMicError('无法启动浏览器语音识别，请直接输入英文作答。');
+      startServerTranscribeFallback();
     }
   };
 
@@ -325,14 +397,14 @@ export default function EnglishRolePlayModal({
 
   return (
     <div style={{
-      position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
+      position: 'fixed', inset: 0, width: '100%', height: '100dvh',
       background: 'rgba(15, 23, 42, 0.88)', backdropFilter: 'blur(10px)',
       display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '10px', boxSizing: 'border-box'
+      padding: '10px', paddingBottom: 'max(10px, env(safe-area-inset-bottom))', boxSizing: 'border-box'
     }}>
       <div style={{
         background: '#ffffff', borderRadius: '20px', width: '100%', maxWidth: 'min(740px, calc(100vw - 20px))',
-        maxHeight: '94vh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
+        maxHeight: '92dvh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
         display: 'flex', flexDirection: 'column', boxSizing: 'border-box', color: '#1e293b'
       }}>
         {/* Header */}

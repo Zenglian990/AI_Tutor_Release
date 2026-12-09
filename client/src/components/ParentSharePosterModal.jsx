@@ -353,7 +353,7 @@ export default function ParentSharePosterModal({ isOpen, onClose }) {
           background: '#f8fafc', borderBottom: '1px solid #e2e8f0', padding: '12px 20px',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px'
         }}>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <button
               onClick={() => setTemplate('primary')}
               style={{

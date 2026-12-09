@@ -28,7 +28,7 @@ function walk(dir, exts) {
 test('v1.8.7 Gate-1: 品牌单一真相源、唯一 Manifest 且全仓零无空格旧品牌变体残留', () => {
   const brandJs = fs.readFileSync(path.join(ROOT, 'client/src/config/brand.js'), 'utf8');
   assert.match(brandJs, /BRAND_NAME\s*=\s*['"]曾练私教['"]/);
-  assert.match(brandJs, /APP_VERSION\s*=\s*['"]1\.8\.7['"]/);
+  assert.match(brandJs, /APP_VERSION\s*=\s*['"]1\.8\.8['"]/);
 
   const viteCfg = fs.readFileSync(path.join(ROOT, 'client/vite.config.js'), 'utf8');
   assert.ok(viteCfg.includes("short_name: '曾练私教'"), 'VitePWA short_name must be 曾练私教');
@@ -200,15 +200,15 @@ test('v1.8.7 Gate-4 & Gate-5: 小学天平 360px 响应式防裁切 & APK 安全
     const verRes = await fetch(`${baseUrl}/api/system/version`);
     assert.equal(verRes.status, 200);
     const verJson = await verRes.json();
-    assert.equal(verJson.version, '1.8.7');
-    assert.equal(verJson.apkDownloadUrl, 'https://github.com/Zenglian990/AI_Tutor_Release/releases/download/v1.8.7/AI_Tutor_v1.8.7.apk');
+    assert.equal(verJson.version, '1.8.8');
+    assert.equal(verJson.apkDownloadUrl, 'https://github.com/Zenglian990/AI_Tutor_Release/releases/download/v1.8.8/AI_Tutor_v1.8.8.apk');
 
     // 合法白名单 APK 请求应 302 重定向到官方 GitHub Release
-    const apkRes = await fetch(`${baseUrl}/AI_Tutor_v1.8.7.apk`, { redirect: 'manual' });
+    const apkRes = await fetch(`${baseUrl}/AI_Tutor_v1.8.8.apk`, { redirect: 'manual' });
     assert.equal(apkRes.status, 302);
     assert.equal(
       apkRes.headers.get('location'),
-      'https://github.com/Zenglian990/AI_Tutor_Release/releases/download/v1.8.7/AI_Tutor_v1.8.7.apk'
+      'https://github.com/Zenglian990/AI_Tutor_Release/releases/download/v1.8.8/AI_Tutor_v1.8.8.apk'
     );
 
     // 非白名单恶意文件名绝不允许开放重定向

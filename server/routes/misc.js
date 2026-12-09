@@ -122,7 +122,7 @@ router.get('/system/network-info', async (req, res) => {
 // GET /api/system/version — Version and update info for client apps
 router.get('/system/version', (req, res) => {
   const pkg = require('../../package.json');
-  const currentVersion = pkg.version || '1.8.7';
+  const currentVersion = pkg.version || '1.8.8';
   const apkFileName = `AI_Tutor_v${currentVersion}.apk`;
   const githubRepo = 'Zenglian990/AI_Tutor_Release';
   res.json({
@@ -135,7 +135,7 @@ router.get('/system/version', (req, res) => {
     apkFileName,
     apkDownloadUrl: `https://github.com/${githubRepo}/releases/download/v${currentVersion}/${apkFileName}`,
     releasePageUrl: `https://github.com/${githubRepo}/releases/tag/v${currentVersion}`,
-    releaseNotes: '2026.12 v1.8.7 架构根治加固版：统一全站品牌常量与单 PWA Manifest 清单、根治单元测评跨册超纲与 4 条错题旁路 500 降级、修复小学天平教具 360px 窄屏裁切并打通原生 APK 版本检测与下载跳转'
+    releaseNotes: '2026.12 v1.8.8 真人全链路深度体验与数据安全根治版：修复流式切科历史覆写、Cloud Run 密钥挂载卷持久化与 VIP 恢复、免费额度公平计费、AI 出卷先解析后答案自洽校准、全学段全学科零错配与 8_up 枚举净化、360px 全弹窗零溢出与深浅墨水屏三态高对比度统一、Android APK 打印/存图/软键盘/双语语音真机闭环'
   });
 });
 
@@ -414,7 +414,7 @@ router.get('/quota/status', async (req, res) => {
           }
         }
         const usageRow = await sqliteDb.get(
-          `SELECT COUNT(*) as cnt FROM api_usage WHERE profile_id = ? AND date(timestamp, '+8 hours') = date('now', '+8 hours')`,
+          `SELECT COUNT(*) as cnt FROM api_usage WHERE profile_id = ? AND (status IS NULL OR status = 'success') AND date(timestamp, '+8 hours') = date('now', '+8 hours')`,
           [quotaPid]
         );
         todayUsed = usageRow?.cnt || 0;
@@ -1706,23 +1706,8 @@ router.post('/admin/errors', async (req, res) => {
     const safeUrl = String(url || 'unknown').slice(0, 500);
     const safeProfileId = String(profile_id || 'unknown').slice(0, 100);
 
+    // 统一走自带 5MB×5 轮转与 Cloud Logging 输出的 logger.error，禁止无上限追加写入容器内存盘
     logger.error(`[Client-APM] Error from profile ${safeProfileId} on ${safeUrl}: ${safeMessage}\nStack: ${safeStack}`);
-    
-    const clientLogDir = path.join(__dirname, '..', '..', 'logs');
-    if (!fs.existsSync(clientLogDir)) {
-      fs.mkdirSync(clientLogDir, { recursive: true });
-    }
-    const logEntry = JSON.stringify({
-      timestamp: new Date().toISOString(),
-      profile_id: safeProfileId,
-      url: safeUrl,
-      message: safeMessage,
-      stack: safeStack
-    }) + '\n';
-    
-    fs.appendFile(path.join(clientLogDir, 'client_errors.log'), logEntry, 'utf8', (err) => {
-      if (err) logger.error('Failed to write client_errors.log:', err);
-    });
 
     res.json({ success: true });
   } catch (err) {

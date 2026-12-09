@@ -368,17 +368,28 @@ export default function WelcomeDashboard({
           </div>
         )}
 
-        {/* 3. 60秒趣味口算天天练 (小学 1-6 年级数学及初一强化) */}
-        {onOpenMentalMath && isFeatureVisible('mentalMath', selectedGrade, selectedSubject) && (
-          <div className="action-card" onClick={onOpenMentalMath} role="button" tabIndex={0} style={{ borderColor: 'rgba(56, 189, 248, 0.4)', background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(16, 185, 129, 0.05))' }}>
-            <div className="action-card-header">
-              <span className="action-card-icon">⚡</span>
-              <span className="action-card-name" style={{ color: '#38bdf8' }}>60秒趣味口算天天练</span>
+        {/* 3. 60秒口算/速算天天练（按小初高学段自适应名称，杜绝高一出现“小学趣味口算”） */}
+        {onOpenMentalMath && isFeatureVisible('mentalMath', selectedGrade, selectedSubject) && (() => {
+          const isHighMath = ['10', '11', '12'].some(num => gradeStr.startsWith(num));
+          const isJuniorMath = ['7', '8', '9'].some(num => gradeStr.startsWith(num));
+          const cardTitle = isHighMath
+            ? '60秒核心公式与代数速算'
+            : (isJuniorMath ? '60秒代数运算速算训练' : '60秒趣味口算天天练');
+          const cardDesc = isHighMath
+            ? '指对数、三角函数、数列与向量限时速算，打牢高考运算速度与准确度'
+            : (isJuniorMath ? '有理数、整式乘法、平方根与方程限时速算，消灭初中粗心算错' : '自适应速算冲刺，移动端九宫格大键盘，连对暴击获EXP');
+          const cardCta = isHighMath ? '限时速算 →' : (isJuniorMath ? '运算特训 →' : '口算冲刺 →');
+          return (
+            <div className="action-card" onClick={onOpenMentalMath} role="button" tabIndex={0} style={{ borderColor: 'rgba(56, 189, 248, 0.4)', background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(16, 185, 129, 0.05))' }}>
+              <div className="action-card-header">
+                <span className="action-card-icon">⚡</span>
+                <span className="action-card-name" style={{ color: '#38bdf8' }}>{cardTitle}</span>
+              </div>
+              <p className="action-card-desc">{cardDesc}</p>
+              <div className="action-card-cta" style={{ color: '#38bdf8' }}>{cardCta}</div>
             </div>
-            <p className="action-card-desc">自适应速算冲刺，移动端九宫格大键盘，连对暴击获EXP</p>
-            <div className="action-card-cta" style={{ color: '#38bdf8' }}>口算冲刺 →</div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* 4. 动点压轴几何沙盒 (初高中 7-12 年级数学) */}
         {onOpenGeometrySandbox && isFeatureVisible('geometrySandbox', selectedGrade, selectedSubject) && (

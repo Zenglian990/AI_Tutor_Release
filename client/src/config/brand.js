@@ -4,7 +4,7 @@
  */
 export const BRAND_NAME = '曾练私教';
 export const BRAND_FULL_NAME = '曾练私教 (1-12年级)';
-export const APP_VERSION = '1.8.7';
+export const APP_VERSION = '1.8.8';
 export const GITHUB_REPO = 'Zenglian990/AI_Tutor_Release';
 
 /**

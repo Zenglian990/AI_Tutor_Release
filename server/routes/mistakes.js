@@ -12,7 +12,7 @@ const { clampInt } = require('../utils/paramValidator');
 const { resolveAuthorizedProfileId } = require('../middleware/auth');
 const { requireQuotaOrVip } = require('../middleware/quota');
 const dbQueue = require('../services/dbQueue');
-const { pickSemesterVariantFallback } = require('../services/semesterFallbackBank');
+const { pickSemesterVariantFallback, getSemesterFallbackPool } = require('../services/semesterFallbackBank');
 
 const SYSTEM_ERROR_MISTAKE_PATTERNS = [
   /未检测到可用大模型\s*API\s*Key/i,
@@ -24,6 +24,8 @@ function isSafeMistakeImageUrl(url) {
   if (!url || typeof url !== 'string') return true;
   const trimmed = url.trim();
   if (!trimmed) return true;
+  // 严控单图存储体积 <= 450KB，防止超大 Base64 撑爆容器 SQLite 内存库
+  if (trimmed.length > 450 * 1024) return false;
   if (/^data:image\/(png|jpeg|jpg|webp|gif|bmp);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) return true;
   if (/^https:\/\/[^\s"'<>]+$/i.test(trimmed)) return true;
   return false;
@@ -170,7 +172,7 @@ router.get('/mistakes/review-challenge', requireQuotaOrVip('mistake_review'), as
   try {
     const sqliteDb = getSqliteDb();
     if (!sqliteDb) return res.status(503).json({ error: "Database not ready" });
-    const { profile_id = 'default', grade = 'unknown' } = req.query;
+    const { profile_id = 'default', grade = 'unknown', subject = '' } = req.query;
     const authCheck = resolveAuthorizedProfileId(req, profile_id);
     if (!authCheck.ok) return res.status(authCheck.status || 403).json({ error: authCheck.error });
     const targetPid = authCheck.profileId;
@@ -184,6 +186,11 @@ router.get('/mistakes/review-challenge', requireQuotaOrVip('mistake_review'), as
     if (grade && grade !== 'unknown') {
       reviewSQL += ` AND grade = ?`;
       reviewParams.push(grade);
+    }
+    const cleanReqSubject = String(subject || '').trim();
+    if (cleanReqSubject && cleanReqSubject !== 'unknown' && cleanReqSubject !== '全部学科') {
+      reviewSQL += ` AND (subject = ? OR subject IS NULL OR subject = '' OR subject = 'unknown')`;
+      reviewParams.push(cleanReqSubject);
     }
     reviewSQL += ` ORDER BY next_review_date ASC LIMIT 1`;
 
@@ -226,7 +233,8 @@ router.get('/mistakes/review-challenge', requireQuotaOrVip('mistake_review'), as
     }
 
     const fallbackGrade = row.grade || (grade && grade !== 'unknown' ? grade : '7_up');
-    const fallbackSubject = row.subject || req.query.subject || '数学';
+    const rowSubj = (row.subject && row.subject !== 'unknown') ? row.subject : '';
+    const fallbackSubject = rowSubj || (cleanReqSubject && cleanReqSubject !== 'unknown' ? cleanReqSubject : '数学');
     const fb = pickSemesterVariantFallback(fallbackGrade, fallbackSubject, decryptedQuery);
     const fallbackChallenge = fb
       ? `🎯 **今日艾宾浩斯巩固挑战（同步母题保底）**\n\n之前我们在类似考点卡壳过，现在来试着独立拿下这道同册经典题吧：\n\n${fb.question}\n\n💡 先在草稿纸上圈出已知条件，把你的第一步思路发给老师！`
@@ -527,20 +535,10 @@ ${rootCauseDiagnosis && rootCauseDiagnosis.hasCrossGradeGap ? `【知识图谱�
       return res.json({ success: true, data: parsed });
     }
 
-    // 优雅降级：优先从本学期零超纲母题库抽取 2 道精准同册练习题，彻底杜绝上游 503 导致前端 500 红框
-    const { getMathSemesterPools, getNonMathSemesterBank } = require('../services/semesterFallbackBank');
+    // 优雅降级：直接复用 semesterFallbackBank.getSemesterFallbackPool 抽取本学期零超纲母题（杜绝重复代码与跨科串题）
     let semesterPool = [];
     try {
-      if (!subject || subject === '数学') {
-        const mathPools = getMathSemesterPools(grade);
-        semesterPool = [
-          ...(mathPools?.choices || []),
-          ...(mathPools?.blanks || []),
-          ...(mathPools?.essays || [])
-        ];
-      } else {
-        semesterPool = getNonMathSemesterBank(grade, subject, grade) || [];
-      }
+      semesterPool = getSemesterFallbackPool(grade, subject) || [];
     } catch {}
 
     const fallbackVariants = [];

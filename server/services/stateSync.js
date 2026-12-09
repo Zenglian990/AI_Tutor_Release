@@ -63,7 +63,7 @@ function computeLocalDbSignature() {
 /**
  * 冷启动恢复：若配置了 PERSIST_STATE_DIR 且存在有效持久化数据库快照，则在 SQLite 打开前恢复到本地高速盘
  */
-function restoreSqliteFromPersistDir() {
+async function restoreSqliteFromPersistDir() {
   if (!PERSIST_STATE_DIR) return false;
   const remoteDbPath = path.join(PERSIST_STATE_DIR, 'mistakes.db');
   try {
@@ -82,9 +82,8 @@ function restoreSqliteFromPersistDir() {
         fs.unlinkSync(sidecar);
       }
     }
-    // 纯读取+写入规避跨文件系统 copyFileSync 权限元操作
-    const buf = fs.readFileSync(remoteDbPath);
-    fs.writeFileSync(SQLITE_DB_PATH, buf);
+    // 纯流式恢复，避免全量同步 readFileSync 引发冷启动双倍内存峰值与事件循环阻塞
+    await streamCopyFile(remoteDbPath, SQLITE_DB_PATH);
     lastSyncedSignature = computeLocalDbSignature();
     const sizeMB = (fs.statSync(SQLITE_DB_PATH).size / (1024 * 1024)).toFixed(2);
     logger.info(`[StateSync] Restored SQLite snapshot from ${remoteDbPath} (${sizeMB} MB).`);

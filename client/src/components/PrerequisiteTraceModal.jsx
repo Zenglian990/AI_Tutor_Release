@@ -51,8 +51,23 @@ export default function PrerequisiteTraceModal({
         setRevealedAnswers({});
         return;
       }
-      
-      setError(data.error || '未找到该考点的递归先修链，请尝试输入核心考点关键词或切换学科。');
+
+      // 若按限定学科未命中，自动放宽一次全学科检索（避免英语等暂无独立图谱节点的学科一打开就冷冰冰 404 红框）
+      if (filterSubject && filterSubject !== '全部学科' && !queryTopicId) {
+        const fallbackParams = new URLSearchParams();
+        if (queryKeyword) fallbackParams.append('keyword', queryKeyword);
+        fallbackParams.append('max_depth', '6');
+        const retryRes = await authFetch(`${getApiUrl()}/api/knowledge-graph/trace?${fallbackParams.toString()}`);
+        const retryData = await retryRes.json().catch(() => ({}));
+        if (retryRes.ok && retryData.success && Array.isArray(retryData.chain) && retryData.chain.length > 0) {
+          setTargetTopic(retryData.target_topic || retryData.chain[0]);
+          setChain(retryData.chain);
+          setRevealedAnswers({});
+          return;
+        }
+      }
+
+      setError(data.error || `当前「${filterSubject || '该学科'}」暂无此关键词的跨年级知识星图，请尝试切换学科或点击上方精选考点探索。`);
       setChain([]);
       setTargetTopic(null);
     } catch (err) {
@@ -135,10 +150,11 @@ export default function PrerequisiteTraceModal({
     const rawGradeNum = parseInt(String(initialGrade || '').split('_')[0], 10) || 7;
     const isHigh = rawGradeNum >= 10;
     const subjDefaults = {
-      '数学': isHigh ? '导数的概念与函数单调性、极值' : '二次函数的概念',
-      '物理': isHigh ? '万有引力' : '欧姆定律',
+      '数学': isHigh ? '导数的概念与函数单调性、极值' : (rawGradeNum <= 6 ? '分数的加法和减法' : '二次函数的概念'),
+      '物理': isHigh ? '洛伦兹力' : '欧姆定律',
       '化学': isHigh ? '化学平衡' : '化学方程式',
       '语文': isHigh ? '文言文' : '修辞',
+      '英语': isHigh ? '定语从句' : (rawGradeNum <= 6 ? '一般现在时' : '时态'),
       '生物': isHigh ? '光合作用' : '细胞',
       '生物学': isHigh ? '光合作用' : '细胞',
       '历史': isHigh ? '中央集权' : '秦朝',

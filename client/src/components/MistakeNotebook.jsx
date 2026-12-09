@@ -223,17 +223,38 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
     return true;
   });
 
-  const allTags = Array.from(new Set(mistakes.flatMap(m => m.tags ? m.tags.split(',').map(t => t.trim()).filter(Boolean) : [])));
+  const isInternalRawTag = (t) => /^(?:[1-9]|1[0-2])_(?:up|down)$/i.test(t) || t.toLowerCase() === 'unknown';
+  const allTags = Array.from(new Set(
+    mistakes.flatMap(m => m.tags ? m.tags.split(',').map(t => t.trim()).filter(t => t && !isInternalRawTag(t)) : [])
+  ));
 
-  const handlePrint = () => window.print();
+  const handlePrint = () => {
+    const isMobileOrNative = /Android|webOS|iPhone|iPad|iPod|MicroMessenger/i.test(navigator.userAgent || '') ||
+      Boolean(window.Capacitor?.isNativePlatform?.()) ||
+      window.innerWidth < 768;
+    if (isMobileOrNative) {
+      setVariantPaperQuestions([]);
+      setShowA4Modal(true);
+      return;
+    }
+    window.print();
+  };
 
   const handleGenerateVariation = async (mistake) => {
     setGeneratingVarId(mistake.id);
     try {
+      const effectiveSubject = (mistake.subject && mistake.subject !== 'unknown')
+        ? mistake.subject
+        : (filterSubject || defaultSubject || '数学');
       const res = await authFetch('/api/generate-variation', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: mistake.query, answer: mistake.answer, grade: mistake.grade })
+        body: JSON.stringify({
+          query: mistake.query,
+          answer: mistake.answer,
+          grade: mistake.grade,
+          subject: effectiveSubject
+        })
       });
       const data = await res.json();
       if (res.ok) {
@@ -489,9 +510,9 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
                           onClick={() => setEditingTagsId(null)}
                           style={{
                             padding: '2px 8px',
-                            background: 'rgba(255, 255, 255, 0.1)',
-                            color: 'white',
-                            border: 'none',
+                            background: 'var(--bg-tertiary, #e2e8f0)',
+                            color: 'var(--text-primary, #334155)',
+                            border: '1px solid var(--border-color, rgba(148, 163, 184, 0.35))',
                             borderRadius: '4px',
                             cursor: 'pointer',
                             fontSize: '0.75rem'
@@ -502,21 +523,24 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}>
-                        {m.tags ? m.tags.split(',').map(t => t.trim()).filter(Boolean).map(tag => (
-                          <span key={tag} style={{
-                            padding: '2px 6px',
-                            borderRadius: '10px',
-                            background: 'rgba(167, 139, 250, 0.15)',
-                            border: '1px solid rgba(167, 139, 250, 0.3)',
-                            color: '#c084fc',
-                            fontSize: '0.7rem',
-                            fontWeight: '500'
-                          }}>
-                            #{tag}
-                          </span>
-                        )) : (
-                          <span style={{ color: 'var(--text-secondary, #94a3b8)', fontSize: '0.72rem', fontStyle: 'italic' }}>无标签</span>
-                        )}
+                        {(() => {
+                          const visibleTags = m.tags ? m.tags.split(',').map(t => t.trim()).filter(t => t && !isInternalRawTag(t)) : [];
+                          return visibleTags.length > 0 ? visibleTags.map(tag => (
+                            <span key={tag} style={{
+                              padding: '2px 6px',
+                              borderRadius: '10px',
+                              background: 'rgba(167, 139, 250, 0.15)',
+                              border: '1px solid rgba(167, 139, 250, 0.3)',
+                              color: '#7c3aed',
+                              fontSize: '0.7rem',
+                              fontWeight: '600'
+                            }}>
+                              #{tag}
+                            </span>
+                          )) : (
+                            <span style={{ color: 'var(--text-secondary, #64748b)', fontSize: '0.72rem', fontStyle: 'italic' }}>无标签</span>
+                          );
+                        })()}
                         <button
                           onClick={() => {
                             setEditingTagsId(m.id);

@@ -92,6 +92,58 @@ const proxyUrl = (() => {
   return null;
 })();
 
+/**
+ * 统一密钥持久化读写助手：
+ * - 若配置了 PERSIST_STATE_DIR（如 Cloud Run 的 /mnt/ai-tutor-state），生产环境亦优先读写该目录，确保容器缩容/冷启动后会话令牌与同步恢复码持续有效；
+ * - 未配置 PERSIST_STATE_DIR 且处于非生产环境时，回退至项目本地 data/ 目录；
+ * - 严禁打印任何密钥明文。
+ */
+function resolveSecretPersistDirs() {
+  const dirs = [];
+  if (PERSIST_STATE_DIR) dirs.push(PERSIST_STATE_DIR);
+  const localDataDir = path.join(__dirname, '..', '..', 'data');
+  if (NODE_ENV !== 'production' || !PERSIST_STATE_DIR) {
+    dirs.push(localDataDir);
+  }
+  return dirs;
+}
+
+function loadPersistedSecret(fileName, validate) {
+  for (const dir of resolveSecretPersistDirs()) {
+    const fp = path.join(dir, fileName);
+    try {
+      if (fs.existsSync(fp)) {
+        const raw = fs.readFileSync(fp, 'utf8').trim();
+        const valid = validate(raw);
+        if (valid) return valid;
+      }
+    } catch {
+      // 忽略单目录读取失败，尝试下一候选路径
+    }
+  }
+  return null;
+}
+
+function persistSecretFile(fileName, valueStr) {
+  // 生产环境仅在显式配置了 PERSIST_STATE_DIR 时持久化；非生产环境持久化至 PERSIST_STATE_DIR 或 data/
+  const targetDir = PERSIST_STATE_DIR || (NODE_ENV !== 'production' ? path.join(__dirname, '..', '..', 'data') : '');
+  if (!targetDir) return false;
+  try {
+    if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
+    const fp = path.join(targetDir, fileName);
+    try {
+      fs.writeFileSync(fp, valueStr, { mode: 0o600 });
+    } catch {
+      // 兼容 GCS FUSE 等不支持 POSIX mode 变更的挂载卷
+      fs.writeFileSync(fp, valueStr);
+    }
+    return true;
+  } catch (err) {
+    logger.warn(`[Config] Failed to persist ${fileName} to ${targetDir}: ${err.message}`);
+    return false;
+  }
+}
+
 // 主管理员 API_TOKEN —— 仅从高强度环境变量或非黑名单持久文件读取，绝不回退静态默认串
 const API_TOKEN = (() => {
   const rawEnv = process.env.API_TOKEN;
@@ -101,30 +153,14 @@ const API_TOKEN = (() => {
   const validEnv = normalizeSecret(rawEnv, 24);
   if (validEnv) return validEnv;
 
-  const tokenFilePath = path.join(__dirname, '..', '..', 'data', 'api_token');
-  try {
-    if (fs.existsSync(tokenFilePath)) {
-      const savedToken = fs.readFileSync(tokenFilePath, 'utf8').trim();
-      const validFile = normalizeSecret(savedToken, 32);
-      if (validFile) return validFile;
-    }
-  } catch (e) {
-    // 忽略读取异常
-  }
+  const savedToken = loadPersistedSecret('api_token', raw => normalizeSecret(raw, 32));
+  if (savedToken) return savedToken;
 
   const generatedToken = `ait_${crypto.randomBytes(32).toString('hex')}`;
-  if (NODE_ENV === 'production') {
-    logger.warn('[Config] 生产环境未配置有效 API_TOKEN，已启用进程内存随机高强度 API_TOKEN。');
-    return generatedToken;
-  }
-
-  try {
-    const dataDir = path.join(__dirname, '..', '..', 'data');
-    if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
-    fs.writeFileSync(tokenFilePath, generatedToken, { mode: 0o600 });
-    logger.info('   [SUCCESS] Rotated and persisted fresh random API_TOKEN to data/api_token');
-  } catch (err) {
-    logger.warn('   Failed to persist API_TOKEN to data/api_token:', err.message);
+  if (persistSecretFile('api_token', generatedToken)) {
+    logger.info('   [SUCCESS] Persisted fresh random API_TOKEN to secret store');
+  } else if (NODE_ENV === 'production') {
+    logger.warn('[Config] 生产环境未配置有效 API_TOKEN 且无 PERSIST_STATE_DIR，已启用进程内存随机高强度 API_TOKEN。');
   }
 
   return generatedToken;
@@ -133,24 +169,34 @@ const API_TOKEN = (() => {
 // 首次初始化管理员 PIN 所需部署口令
 const ADMIN_SETUP_SECRET = normalizeSecret(process.env.ADMIN_SETUP_SECRET, 8);
 
-// 家长管理员会话签名密钥（30分钟短期会话），未配置时使用进程内存随机 32 字节密钥（不依赖 API_TOKEN）
+// 家长/学生会话与同步码主签名密钥：优先环境变量 -> 其次 PERSIST_STATE_DIR 持久化 -> 最后内存随机
 const PARENT_SESSION_SECRET = (() => {
   const fromEnv = normalizeSecret(process.env.PARENT_SESSION_SECRET, 16);
   if (fromEnv) return fromEnv;
-  if (NODE_ENV === 'production') {
-    logger.warn('[Config] 未配置 PARENT_SESSION_SECRET，已启用进程内存随机签名密钥（重启后会话将失效）。');
+  const saved = loadPersistedSecret('parent_session_secret', raw => normalizeSecret(raw, 32));
+  if (saved) return saved;
+  const generated = crypto.randomBytes(32).toString('hex');
+  if (persistSecretFile('parent_session_secret', generated)) {
+    logger.info('   [SUCCESS] Persisted PARENT_SESSION_SECRET to secret store');
+  } else if (NODE_ENV === 'production') {
+    logger.warn('[Config] 未配置 PARENT_SESSION_SECRET 且无 PERSIST_STATE_DIR，已启用进程内存随机签名密钥（重启后会话将失效）。');
   }
-  return crypto.randomBytes(32).toString('hex');
+  return generated;
 })();
 
-// 家长远程伴学视图令牌签名密钥，未配置时使用独立进程内存随机 32 字节密钥（不依赖 API_TOKEN）
+// 家长远程伴学视图令牌签名密钥：优先环境变量 -> 其次 PERSIST_STATE_DIR 持久化 -> 最后内存随机
 const PARENT_VIEW_SECRET = (() => {
   const fromEnv = normalizeSecret(process.env.PARENT_VIEW_SECRET, 16);
   if (fromEnv) return fromEnv;
-  if (NODE_ENV === 'production') {
-    logger.warn('[Config] 未配置 PARENT_VIEW_SECRET，已启用进程内存随机远程视图密钥。');
+  const saved = loadPersistedSecret('parent_view_secret', raw => normalizeSecret(raw, 32));
+  if (saved) return saved;
+  const generated = crypto.randomBytes(32).toString('hex');
+  if (persistSecretFile('parent_view_secret', generated)) {
+    logger.info('   [SUCCESS] Persisted PARENT_VIEW_SECRET to secret store');
+  } else if (NODE_ENV === 'production') {
+    logger.warn('[Config] 未配置 PARENT_VIEW_SECRET 且无 PERSIST_STATE_DIR，已启用进程内存随机远程视图密钥。');
   }
-  return crypto.randomBytes(32).toString('hex');
+  return generated;
 })();
 
 // 学生/设备隔离会话密钥（基于环境变量或由非公开密钥域分离派生）
@@ -176,36 +222,18 @@ const DB_ENCRYPTION_KEY = (() => {
     return buf;
   }
 
-  // 检查持久化卷密钥文件
-  const keyFilePath = path.join(__dirname, '..', '..', 'data', 'db_key');
-  try {
-    if (fs.existsSync(keyFilePath)) {
-      const savedKeyHex = fs.readFileSync(keyFilePath, 'utf8').trim();
-      if (HEX64_REGEX.test(savedKeyHex)) {
-        const buf = Buffer.from(savedKeyHex, 'hex');
-        if (buf.length === 32) return buf;
-      } else {
-        logger.warn('[Config] data/db_key 文件格式非法，已忽略。');
-      }
-    }
-  } catch (e) {
-    // 忽略读取失败
+  // 检查持久化卷（PERSIST_STATE_DIR 或本地 data/）密钥文件
+  const savedHex = loadPersistedSecret('db_key', raw => (HEX64_REGEX.test(raw) ? raw : null));
+  if (savedHex) {
+    const buf = Buffer.from(savedHex, 'hex');
+    if (buf.length === 32) return buf;
   }
 
   const keyBuf = crypto.randomBytes(32);
-  if (NODE_ENV === 'production') {
-    logger.warn('[Config] 生产环境未配置 DB_ENCRYPTION_KEY 且无持久化 data/db_key，已使用临时内存随机密钥（重启后无法解密旧数据）。');
-    return keyBuf;
-  }
-
-  // 非生产环境下自动持久化至 data/db_key（不写入 .env，严禁打印密钥明文）
-  try {
-    const dataDir = path.join(__dirname, '..', '..', 'data');
-    if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
-    fs.writeFileSync(keyFilePath, keyBuf.toString('hex'), { mode: 0o600 });
-    logger.info('   [SUCCESS] Persisted DB_ENCRYPTION_KEY to data/db_key');
-  } catch (err) {
-    logger.warn('   Failed to persist DB_ENCRYPTION_KEY to data/db_key:', err.message);
+  if (persistSecretFile('db_key', keyBuf.toString('hex'))) {
+    logger.info('   [SUCCESS] Persisted DB_ENCRYPTION_KEY to secret store');
+  } else if (NODE_ENV === 'production') {
+    logger.warn('[Config] 生产环境未配置 DB_ENCRYPTION_KEY 且无持久化 db_key，已使用临时内存随机密钥（重启后无法解密旧数据）。');
   }
 
   return keyBuf;

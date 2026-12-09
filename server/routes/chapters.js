@@ -115,6 +115,7 @@ ${boundaryRule}
       const response = await fetchWithKeyRotation(buildChatURL, {
         method: 'POST',
         profileId: req.auth?.activeProfileId || 'default',
+        skipQuotaCount: true,
         totalBudgetMs: 36000,
         headers: {
           'Content-Type': 'application/json',

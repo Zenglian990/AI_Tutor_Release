@@ -499,8 +499,8 @@ async function initSqlite() {
       if (!fs.existsSync(dbDir)) {
         fs.mkdirSync(dbDir, { recursive: true });
       }
-      // 若配置了云端持久化卷目录，在打开 SQLite 前恢复最新快照
-      restoreSqliteFromPersistDir();
+      // 若配置了云端持久化卷目录，在打开 SQLite 前异步流式恢复最新快照
+      await restoreSqliteFromPersistDir();
       const db = await open({
         filename: SQLITE_DB_PATH,
         driver: sqlite3.Database

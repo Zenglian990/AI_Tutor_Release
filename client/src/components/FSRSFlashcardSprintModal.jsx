@@ -178,7 +178,7 @@ export default function FSRSFlashcardSprintModal({
             </p>
 
             <div style={{
-              display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px',
+              display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '10px',
               maxWidth: '460px', margin: '0 auto 28px'
             }}>
               <div style={{ background: '#fef2f2', padding: '12px', borderRadius: '12px', border: '1px solid #fee2e2' }}>
@@ -330,7 +330,7 @@ export default function FSRSFlashcardSprintModal({
                 <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#475569', marginBottom: '8px', textAlign: 'center' }}>
                   评估你的回忆准确度与流畅度 (FSRS-v4.5)：
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '8px' }}>
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); handleRate(1); }}

@@ -53,10 +53,10 @@ describe('ChapterStepper Component', () => {
     const passBtn = screen.getByText('🏆 通关');
     fireEvent.click(passBtn);
 
-    // Modal should appear
+    // Modal should appear and show questions once async quiz request settles (preventing mid-answer replacement)
     expect(screen.getByText('🏆 单元通关测评')).toBeDefined();
     expect(screen.getByText(/答对 2 题及以上即可点亮本单元通关金星/)).toBeDefined();
-    expect(screen.getByText(/第 1 题:/)).toBeDefined();
+    expect(await screen.findByText(/第 1 题:/)).toBeDefined();
     expect(screen.getByText(/第 2 题:/)).toBeDefined();
     expect(screen.getByText(/第 3 题:/)).toBeDefined();
 

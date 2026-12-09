@@ -113,45 +113,49 @@ jobs:
 
       - name: Prepare APK release artifact
         run: |
-          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.8.7.apk
-          ls -lh ./AI_Tutor_v1.8.7.apk
+          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.8.8.apk
+          ls -lh ./AI_Tutor_v1.8.8.apk
 
       - name: Upload APK as Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AI_Tutor_v1.8.7
-          path: ./AI_Tutor_v1.8.7.apk
+          name: AI_Tutor_v1.8.8
+          path: ./AI_Tutor_v1.8.8.apk
           retention-days: 30
 
-      - name: Create or Update v1.8.7 Latest Release
+      - name: Create or Update v1.8.8 Latest Release
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         with:
-          tag_name: v1.8.7
-          name: "曾练私教 (1-12年级) v1.8.7 - 架构根治与零超纲加固版：品牌单一真相源 · 单Manifest · 单元测评与4条旁路零500 · APK自动升级闭环"
+          tag_name: v1.8.8
+          name: "曾练私教 (1-12年级) v1.8.8 - 真人体验与全链路数据安全根治版：流式切科防覆写 · 答案解析自洽 · 360px全弹窗零溢出 · 三态高对比度 · APK真机闭环"
           draft: false
           prerelease: false
           make_latest: true
           body: |
-            ## 🚀 曾练私教（1-12年级全学段）v1.8.7 架构根治与零超纲加固版
+            ## 🚀 曾练私教（1-12年级全学段）v1.8.8 真人体验与全链路数据安全根治版
 
-            - 🎯 **24 分册单元通关测评彻底零超纲**：
-              - 后端 `/api/chapters/quiz` 上游抖动时接入 24 分册零超纲母题库，绝不返回空题集；
-              - 前端离线兜底严格按 `1–2` / `3–6` / `7_up` / `7_down` / `8–9` / `10–12` 分层，彻底杜绝一年级出现直角/轴对称或初一上册出现平方差/分式增根。
-            - 🏷️ **品牌单一真相源与单 PWA Manifest**：
-              - 抽取 `client/src/config/brand.js` 并修复 `VitePWA` manifest 旧名与双 manifest 冲突，全仓 100% 清零无空格旧品牌变体（含隐私确认按钮、海报/周报下载文件名与热敏打印抬头）。
-            - 🛡️ **4 条错题变式/复测/批改旁路全部零 `500` 降级**：
-              - 统一加固 `/api/generate-variation`、`/api/grade-variation`、`/api/mistakes/review-challenge`、`/api/mistakes/check-variant-answer`，上游高峰抖动时自动无缝切换本学期零超纲题库或保守核对。
-            - 📱 **窄屏教具自适配 & 原生 APK 升级闭环**：
-              - 修复小学等式天平教具在 `360px` 手机屏左右秤盘裁切；
-              - 打通前后端 `/api/system/version` 升级感知横幅、设置页「检查更新」按钮与服务端安全白名单 `.apk` 302 跳转。
+            - 🔒 **数据零损毁与云端重启恒定**：
+              - 修复 AI 流式输出途中切换学科/档案覆盖清空新学科历史对话的竞态缺陷；
+              - Cloud Run 生产环境密钥优先持久化至挂载卷 `PERSIST_STATE_DIR`，并修复 `ZL1-...` 同步恢复 VIP 列名 `expire_at` 拼写 Bug；
+              - 修复单题拍照标记错题 `imageUrl` vs `image` 字段错位导致丢图，并加固 SQLite 定时清理队列串行化与日志轮转。
+            - ⚖️ **免费伴学额度公平计费护栏**：
+              - 上游超时/报错及离线保底降级绝不白扣额度；整套试卷提交批改统一最多计 1 次额度；A4 衡水双栏变式改为按需手动生成；章节 3 题通关小测免扣额度。
+            - 🎯 **全学段全学科精准对齐与答案解析自洽**：
+              - 试卷出题改为“先严谨推导解析，再输出唯一答案”并新增后置自洽校准器，杜绝答案与解析打架；
+              - 小学默认落地“单元阶段测试”不再展示中考模考，全站同步权威章节库、清空 `8_up` 内部枚举泄露、修复非数学错题变式与根因串入七上数学，纯概念物理题不再误挂 CAS 代数演算纸。
+            - 📱 **`360x800` 手机全弹窗零溢出 & 深/浅/墨水屏三态高对比度**：
+              - 重构错题本顶栏（3×2 矩阵）、设置底栏、A4 导出栏、草稿纸双行紧凑工具栏（释放 `600px+` 画布）与小学教具胶囊，彻底消除按钮飞出屏幕、单字竖排与顶栏双下拉箭头；
+              - 根治默认深色模式下 VIP 弹窗白底白字、浅色模式暗底暗字，及墨水屏护眼模式下考卷选项选中态反色高亮。
+            - 🤖 **Android APK / 微信 WebView 真机兼容**：
+              - 修复挖孔屏重叠与软键盘遮挡输入框，全站打印与保存图片接入移动端高清长图导出，修复 TTS 念出 Mermaid 源码与英语朗读中式腔，补齐国产安卓英语口语录音转写兜底。
 
             ---
             ### 📥 安装与使用
-            - **Android 端**：下载下方 **`AI_Tutor_v1.8.7.apk`**（`versionCode 42`，正式密钥签名）覆盖安装即可；
-            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.8.7.ipa`；
+            - **Android 端**：下载下方 **`AI_Tutor_v1.8.8.apk`**（`versionCode 43`，正式密钥签名）覆盖安装即可；
+            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.8.8.ipa`；
             - **Web / PC 端**：直达 [https://ai-tutor-79709693345.asia-east1.run.app](https://ai-tutor-79709693345.asia-east1.run.app)。
           files: |
-            ./AI_Tutor_v1.8.7.apk
+            ./AI_Tutor_v1.8.8.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

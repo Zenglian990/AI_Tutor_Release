@@ -480,76 +480,78 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
 
   return (
     <div style={{
-      position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
+      position: 'fixed', inset: 0, width: '100%', height: '100dvh',
       background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(8px)',
       display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '16px'
+      padding: '12px', paddingBottom: 'max(12px, env(safe-area-inset-bottom))', boxSizing: 'border-box'
     }}>
       <div style={{
-        background: '#ffffff', borderRadius: '24px', width: '100%', maxWidth: '840px',
-        maxHeight: '92vh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.35)',
+        background: '#ffffff', color: '#0f172a', borderRadius: '20px', width: '100%', maxWidth: '840px',
+        maxHeight: '92dvh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.35)',
         display: 'flex', flexDirection: 'column'
       }}>
         {/* Header */}
         <div style={{
           background: 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%)',
-          color: '#fff', padding: '18px 24px',
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+          color: '#fff', padding: '14px 18px',
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '1.6rem' }}>📐</span>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: '800' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <span style={{ fontSize: '1.5rem', flexShrink: 0 }}>📐</span>
+            <div style={{ minWidth: 0 }}>
+              <h3 style={{ margin: 0, fontSize: 'clamp(1rem, 3.6vw, 1.25rem)', fontWeight: '800' }}>
                 {isHighSchool ? '高中解析几何圆锥曲线与函数极值沙盒' : '初中压轴动点与函数动态沙盒'}
               </h3>
-              <div style={{ fontSize: '0.82rem', color: '#bfdbfe', marginTop: '2px' }}>
+              <div style={{ fontSize: '0.8rem', color: '#bfdbfe', marginTop: '2px' }}>
                 {isHighSchool ? '10-12年级椭圆焦点轨迹 · 离心率演化与抛物线极值可视化探究' : '7-9年级动点轨迹模拟 · 直观攻克中考压轴综合题'}
               </div>
             </div>
           </div>
-          <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.4rem', cursor: 'pointer' }}>✕</button>
+          <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.4rem', cursor: 'pointer', flexShrink: 0 }}>✕</button>
         </div>
 
-        {/* Tab switcher */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', padding: '6px 16px', gap: '8px' }}>
-          <button
-            onClick={() => setActiveTab('conic_ellipse')}
-            style={{
-              padding: '8px 14px', borderRadius: '12px', border: 'none',
-              background: activeTab === 'conic_ellipse' ? '#7c3aed' : 'transparent',
-              color: activeTab === 'conic_ellipse' ? '#fff' : '#64748b',
-              fontWeight: '700', fontSize: '0.88rem', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: '6px'
-            }}
-          >
-            <span>🪐</span>
-            <span>高中圆锥曲线与离心率</span>
-          </button>
+        {/* Tab switcher（严格按学段排序过滤：初中生不再在首位看到高中圆锥曲线，防止超纲错配） */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', padding: '8px 12px', gap: '6px' }}>
+          {isHighSchool && (
+            <button
+              onClick={() => setActiveTab('conic_ellipse')}
+              style={{
+                padding: '7px 12px', borderRadius: '10px', border: 'none',
+                background: activeTab === 'conic_ellipse' ? '#7c3aed' : 'transparent',
+                color: activeTab === 'conic_ellipse' ? '#fff' : '#475569',
+                fontWeight: '700', fontSize: '0.84rem', cursor: 'pointer',
+                display: 'flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap'
+              }}
+            >
+              <span>🪐</span>
+              <span>圆锥曲线与离心率</span>
+            </button>
+          )}
           <button
             onClick={() => setActiveTab('moving_point')}
             style={{
-              padding: '8px 16px', borderRadius: '12px', border: 'none',
+              padding: '7px 12px', borderRadius: '10px', border: 'none',
               background: activeTab === 'moving_point' ? '#2563eb' : 'transparent',
-              color: activeTab === 'moving_point' ? '#fff' : '#64748b',
-              fontWeight: '700', fontSize: '0.9rem', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: '6px'
+              color: activeTab === 'moving_point' ? '#fff' : '#475569',
+              fontWeight: '700', fontSize: '0.84rem', cursor: 'pointer',
+              display: 'flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap'
             }}
           >
             <span>🏃</span>
-            <span>初中动点几何轨迹演练</span>
+            <span>动点几何轨迹</span>
           </button>
           <button
             onClick={() => setActiveTab('parabola')}
             style={{
-              padding: '8px 16px', borderRadius: '12px', border: 'none',
+              padding: '7px 12px', borderRadius: '10px', border: 'none',
               background: activeTab === 'parabola' ? '#2563eb' : 'transparent',
-              color: activeTab === 'parabola' ? '#fff' : '#64748b',
-              fontWeight: '700', fontSize: '0.9rem', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: '6px'
+              color: activeTab === 'parabola' ? '#fff' : '#475569',
+              fontWeight: '700', fontSize: '0.84rem', cursor: 'pointer',
+              display: 'flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap'
             }}
           >
             <span>📈</span>
-            <span>二次函数抛物线沙盒</span>
+            <span>二次函数抛物线</span>
           </button>
           <button
             onClick={() => setActiveTab('auxiliary_line')}
@@ -752,7 +754,7 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
             /* Auxiliary Line Reasoning Controls */
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {/* 4 Models Selector */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(132px, 1fr))', gap: '8px' }}>
                 {Object.values(AUXILIARY_LINE_MODELS).map(m => {
                   const isSelected = auxiliaryModelKey === m.id;
                   return (

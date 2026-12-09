@@ -712,38 +712,38 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(6px)',
       display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '10px', userSelect: 'none', WebkitUserSelect: 'none', boxSizing: 'border-box'
+      padding: '8px', paddingBottom: 'max(8px, env(safe-area-inset-bottom))', userSelect: 'none', WebkitUserSelect: 'none', boxSizing: 'border-box'
     }}>
       <div style={{
-        width: '100%', maxWidth: '960px', height: '90vh', maxHeight: '720px',
-        background: '#ffffff', borderRadius: '16px', overflow: 'hidden',
+        width: '100%', maxWidth: '960px', height: '94dvh', maxHeight: '780px',
+        background: '#ffffff', color: '#0f172a', borderRadius: '14px', overflow: 'hidden',
         display: 'flex', flexDirection: 'column', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)'
       }}>
-        {/* Header toolbar */}
+        {/* Header toolbar（单行紧凑防挤占手机画布） */}
         <div style={{
-          background: '#0f172a', color: 'white', padding: '12px 16px',
-          display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px'
+          background: '#0f172a', color: 'white', padding: '8px 12px',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexShrink: 0
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '1.2rem', fontWeight: 600 }}>📝 沉浸式演练草稿纸与白板</span>
-            <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>支持手写演算、几何辅助线与函数画图</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
+            <span style={{ fontSize: 'clamp(0.9rem, 3.4vw, 1.12rem)', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>📝 沉浸式演练草稿纸与白板</span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
             <button
               onClick={handleSendToTutor}
               style={{
                 background: 'linear-gradient(135deg, #10b981, #059669)',
-                color: 'white', border: 'none', padding: '8px 16px', borderRadius: '8px',
-                fontWeight: 600, fontSize: '0.9rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px'
+                color: 'white', border: 'none', padding: '6px 10px', borderRadius: '8px',
+                fontWeight: 600, fontSize: '0.82rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap'
               }}
               title="一键将演算草稿发送给AI导师点评指点"
             >
-              🚀 请名师批改草稿
+              🚀 发给名师
             </button>
             <button
               onClick={handleCloseSafely}
-              style={{ background: 'transparent', border: 'none', color: '#94a3b8', fontSize: '1.4rem', cursor: 'pointer', padding: '0 6px' }}
+              aria-label="关闭草稿纸"
+              style={{ background: 'rgba(255,255,255,0.12)', border: 'none', color: '#f8fafc', fontSize: '1.1rem', cursor: 'pointer', width: '30px', height: '30px', borderRadius: '8px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
               title="关闭"
             >
               ✕
@@ -751,21 +751,21 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
           </div>
         </div>
 
-        {/* Secondary Tools Palette */}
+        {/* Secondary Tools Palette（精简为单/双行紧凑横向可滑工具栏，在 360px 手机上总高 <=100px，释放 600px+ 书写画布） */}
         <div style={{
-          background: '#f8fafc', borderBottom: '1px solid #e2e8f0', padding: '10px 14px',
-          display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px',
+          background: '#f8fafc', borderBottom: '1px solid #e2e8f0', padding: '6px 10px',
+          display: 'flex', flexDirection: 'column', gap: '5px', flexShrink: 0,
           color: '#1e293b'
         }}>
-          {/* Tools */}
-          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+          {/* Row 1: 核心画笔、颜色、粗细 */}
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', gap: '5px', paddingBottom: '1px' }}>
             <button
               onClick={() => setTool('pen')}
               style={{
-                padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1',
+                padding: '4px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', flexShrink: 0,
                 background: tool === 'pen' ? '#3b82f6' : '#ffffff',
                 color: tool === 'pen' ? '#ffffff' : '#334155',
-                cursor: 'pointer', fontWeight: 600, fontSize: '0.82rem', whiteSpace: 'nowrap'
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap'
               }}
             >
               ✏️ 铅笔
@@ -773,10 +773,10 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
             <button
               onClick={() => setTool('line')}
               style={{
-                padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1',
+                padding: '4px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', flexShrink: 0,
                 background: tool === 'line' ? '#3b82f6' : '#ffffff',
                 color: tool === 'line' ? '#ffffff' : '#334155',
-                cursor: 'pointer', fontWeight: 600, fontSize: '0.82rem', whiteSpace: 'nowrap'
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap'
               }}
             >
               📏 直尺
@@ -784,14 +784,42 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
             <button
               onClick={() => setTool('eraser')}
               style={{
-                padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1',
+                padding: '4px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', flexShrink: 0,
                 background: tool === 'eraser' ? '#3b82f6' : '#ffffff',
                 color: tool === 'eraser' ? '#ffffff' : '#334155',
-                cursor: 'pointer', fontWeight: 600, fontSize: '0.82rem', whiteSpace: 'nowrap'
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap'
               }}
             >
               🧹 橡皮
             </button>
+
+            {/* Colors */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0, padding: '0 2px' }}>
+              {['#1e293b', '#2563eb', '#dc2626', '#16a34a', '#d97706'].map(c => (
+                <div
+                  key={c}
+                  onClick={() => { setColor(c); if (tool === 'eraser') setTool('pen'); }}
+                  style={{
+                    width: '18px', height: '18px', borderRadius: '50%', background: c, cursor: 'pointer', flexShrink: 0,
+                    border: color === c && tool !== 'eraser' ? '2px solid #000000' : '1px solid #cbd5e1',
+                    transform: color === c && tool !== 'eraser' ? 'scale(1.15)' : 'scale(1)'
+                  }}
+                />
+              ))}
+            </div>
+
+            <select
+              aria-label="画笔粗细"
+              value={lineWidth}
+              onChange={e => setLineWidth(Number(e.target.value))}
+              style={{ padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', background: '#ffffff', color: '#1e293b', flexShrink: 0 }}
+            >
+              <option value="2">细(2px)</option>
+              <option value="3">中(3px)</option>
+              <option value="5">粗(5px)</option>
+              <option value="8">标重点</option>
+            </select>
+
             <button
               onClick={() => {
                 setPalmRejection(prev => {
@@ -801,30 +829,82 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
                 });
               }}
               style={{
-                padding: '6px 12px', borderRadius: '6px',
+                padding: '4px 8px', borderRadius: '6px', flexShrink: 0, whiteSpace: 'nowrap',
                 border: palmRejection ? '1px solid #059669' : '1px solid #cbd5e1',
                 background: palmRejection ? '#ecfdf5' : '#ffffff',
                 color: palmRejection ? '#047857' : '#334155',
-                cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem',
-                display: 'flex', alignItems: 'center', gap: '4px'
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem'
               }}
-              title="平板手写笔防掌触模式：手掌贴在屏幕上不误画，仅响应 Apple Pencil / S-Pen 等压感手写笔与鼠标"
+              title="平板手写笔防掌触模式"
             >
-              <span>✍️</span>
-              <span>{palmRejection ? '防掌触: 开' : '防掌触: 关'}</span>
+              ✍️ {palmRejection ? '防掌触: 开' : '防掌触: 关'}
+            </button>
+          </div>
+
+          {/* Row 2: 底纹、撤销/重做、沙盘与清屏 */}
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', gap: '5px', paddingBottom: '1px' }}>
+            <select
+              aria-label="草稿纸底纹模式"
+              value={gridMode}
+              onChange={e => setGridMode(e.target.value)}
+              style={{ padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', background: '#ffffff', color: '#1e293b', flexShrink: 0 }}
+            >
+              <option value="blank">⬜ 纯白</option>
+              <option value="grid">📐 方格纸</option>
+              <option value="coordinate">📈 坐标系</option>
+              <option value="tian">📝 田字格</option>
+            </select>
+
+            <button
+              onClick={handleUndo}
+              disabled={historyStep <= 0}
+              style={{
+                padding: '4px 8px', borderRadius: '6px', border: '1px solid #94a3b8', flexShrink: 0, whiteSpace: 'nowrap',
+                background: historyStep <= 0 ? '#f1f5f9' : '#ffffff',
+                color: historyStep <= 0 ? '#475569' : '#0f172a',
+                fontWeight: 600, fontSize: '0.78rem',
+                cursor: historyStep <= 0 ? 'not-allowed' : 'pointer',
+                opacity: historyStep <= 0 ? 0.65 : 1
+              }}
+              title="撤销"
+            >
+              ↩️ 撤销
+            </button>
+            <button
+              onClick={handleCleanScribbles}
+              style={{
+                padding: '4px 8px', borderRadius: '6px', border: '1px solid #f59e0b', flexShrink: 0, whiteSpace: 'nowrap',
+                background: '#fffbeb', color: '#b45309', cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem'
+              }}
+              title="智能检测并清除涂改废迹"
+            >
+              🧹 净化
+            </button>
+            <button
+              onClick={handleReplayStrokes}
+              style={{
+                padding: '4px 8px', borderRadius: '6px', flexShrink: 0, whiteSpace: 'nowrap',
+                border: isReplaying ? '1px solid #ef4444' : '1px solid #3b82f6',
+                background: isReplaying ? '#fef2f2' : '#eff6ff',
+                color: isReplaying ? '#dc2626' : '#1d4ed8',
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem'
+              }}
+              title="按笔迹时间轨迹动态回放演算推导过程"
+            >
+              {isReplaying ? '⏹️ 停止' : '▶️ 回放'}
             </button>
             <button
               onClick={() => setDynamicSandbox(prev => prev === 'dynamic_point' ? null : 'dynamic_point')}
               style={{
-                padding: '6px 12px', borderRadius: '6px',
+                padding: '4px 8px', borderRadius: '6px', flexShrink: 0, whiteSpace: 'nowrap',
                 border: dynamicSandbox === 'dynamic_point' ? '1px solid #8b5cf6' : '1px solid #cbd5e1',
                 background: dynamicSandbox === 'dynamic_point' ? 'linear-gradient(135deg, #8b5cf6, #6366f1)' : '#ffffff',
-                color: dynamicSandbox === 'dynamic_point' ? '#ffffff' : '#7c3aed',
-                cursor: 'pointer', fontWeight: 'bold', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '4px'
+                color: dynamicSandbox === 'dynamic_point' ? '#ffffff' : '#6d28d9',
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem'
               }}
-              title="开启几何动点探究沙盘（类似几何画板/Khanmigo）"
+              title="开启几何动点探究沙盘"
             >
-              <span>📍 几何动点沙盘</span>
+              📍 动点
             </button>
             <button
               onClick={() => {
@@ -832,104 +912,34 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
                 setGridMode('coordinate');
               }}
               style={{
-                padding: '6px 12px', borderRadius: '6px',
+                padding: '4px 8px', borderRadius: '6px', flexShrink: 0, whiteSpace: 'nowrap',
                 border: dynamicSandbox === 'parabola_slider' ? '1px solid #059669' : '1px solid #cbd5e1',
                 background: dynamicSandbox === 'parabola_slider' ? 'linear-gradient(135deg, #10b981, #059669)' : '#ffffff',
-                color: dynamicSandbox === 'parabola_slider' ? '#ffffff' : '#059669',
-                cursor: 'pointer', fontWeight: 'bold', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '4px'
+                color: dynamicSandbox === 'parabola_slider' ? '#ffffff' : '#047857',
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem'
               }}
               title="开启二次函数抛物线动态沙盘"
             >
-              <span>📈 抛物线沙盘</span>
-            </button>
-
-            {/* Colors */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginLeft: '8px' }}>
-              {['#1e293b', '#2563eb', '#dc2626', '#16a34a', '#d97706'].map(c => (
-                <div
-                  key={c}
-                  onClick={() => { setColor(c); if (tool === 'eraser') setTool('pen'); }}
-                  style={{
-                    width: '20px', height: '20px', borderRadius: '50%', background: c, cursor: 'pointer',
-                    border: color === c && tool !== 'eraser' ? '2px solid #000000' : '1px solid #cbd5e1',
-                    transform: color === c && tool !== 'eraser' ? 'scale(1.2)' : 'scale(1)'
-                  }}
-                />
-              ))}
-            </div>
-
-            {/* Line width (显式指定白底黑字，杜绝暗色模式继承白字白底不可读) */}
-            <select
-              aria-label="画笔粗细"
-              value={lineWidth}
-              onChange={e => setLineWidth(Number(e.target.value))}
-              style={{ marginLeft: '4px', padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', background: '#ffffff', color: '#1e293b' }}
-            >
-              <option value="2">细线 (2px)</option>
-              <option value="3">中线 (3px)</option>
-              <option value="5">粗线 (5px)</option>
-              <option value="8">重点标记 (8px)</option>
-            </select>
-          </div>
-
-          {/* Background grid modes & History */}
-          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
-            <span style={{ fontSize: '0.84rem', color: '#475569', whiteSpace: 'nowrap' }}>底纹:</span>
-            <select
-              aria-label="草稿纸底纹模式"
-              value={gridMode}
-              onChange={e => setGridMode(e.target.value)}
-              style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', background: '#ffffff', color: '#1e293b' }}
-            >
-              <option value="blank">⬜ 纯白画板</option>
-              <option value="grid">📐 方格演算纸 (数学/竖式)</option>
-              <option value="coordinate">📈 直角坐标系 (几何/函数)</option>
-              <option value="tian">📝 田字格 (拼音/字形)</option>
-            </select>
-
-            <button
-              onClick={handleCleanScribbles}
-              style={{
-                padding: '5px 10px', borderRadius: '6px', border: '1px solid #f59e0b',
-                background: '#fffbeb', color: '#b45309', cursor: 'pointer', fontWeight: 600,
-                display: 'flex', alignItems: 'center', gap: '4px'
-              }}
-              title="智能检测并清除乱涂乱抹/来回划掉的涂改废迹，保留清晰工整计算"
-            >
-              <span>🧹 净化涂改</span>
-            </button>
-            <button
-              onClick={handleReplayStrokes}
-              style={{
-                padding: '5px 10px', borderRadius: '6px',
-                border: isReplaying ? '1px solid #ef4444' : '1px solid #3b82f6',
-                background: isReplaying ? '#fef2f2' : '#eff6ff',
-                color: isReplaying ? '#dc2626' : '#1d4ed8',
-                cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px'
-              }}
-              title="按笔迹时间轨迹动态回放演算推导过程"
-            >
-              <span>{isReplaying ? '⏹️ 停止回放' : '▶️ 过程回放'}</span>
-            </button>
-            <button
-              onClick={handleUndo}
-              disabled={historyStep <= 0}
-              style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', cursor: historyStep <= 0 ? 'not-allowed' : 'pointer', opacity: historyStep <= 0 ? 0.4 : 1 }}
-              title="撤销"
-            >
-              ↩️ 撤销
+              📈 抛物线
             </button>
             <button
               onClick={handleRedo}
               disabled={historyStep >= history.length - 1}
-              style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', cursor: historyStep >= history.length - 1 ? 'not-allowed' : 'pointer', opacity: historyStep >= history.length - 1 ? 0.4 : 1 }}
+              style={{
+                padding: '4px 8px', borderRadius: '6px', border: '1px solid #94a3b8', flexShrink: 0, whiteSpace: 'nowrap',
+                background: historyStep >= history.length - 1 ? '#f1f5f9' : '#ffffff',
+                color: historyStep >= history.length - 1 ? '#475569' : '#0f172a',
+                fontWeight: 600, fontSize: '0.78rem',
+                cursor: historyStep >= history.length - 1 ? 'not-allowed' : 'pointer',
+                opacity: historyStep >= history.length - 1 ? 0.65 : 1
+              }}
               title="重做"
             >
               ↪️ 重做
             </button>
             <button
               onClick={handleClear}
-              style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', color: '#dc2626', cursor: 'pointer' }}
+              style={{ padding: '4px 8px', borderRadius: '6px', border: '1px solid #fca5a5', background: '#fff', color: '#dc2626', fontWeight: 600, fontSize: '0.78rem', cursor: 'pointer', flexShrink: 0, whiteSpace: 'nowrap' }}
               title="清空画板"
             >
               🗑️ 清空

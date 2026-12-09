@@ -306,13 +306,17 @@ export default function Header({
         {onOpenEyeCare && (
           <button
             onClick={onOpenEyeCare}
-            className="header-btn-icon header-btn-eyecare"
+            className={`header-btn-icon header-btn-eyecare ${eyeCareBadgeText ? 'is-running' : ''}`}
             title={eyeCareBadgeText ? `视力守护运行中 (${eyeCareBadgeText})，点击打开` : '国际眼科 20-20-20 视力守护与专注番茄钟'}
             aria-label="打开视力守护番茄钟"
             style={eyeCareBadgeText ? { position: 'relative', width: 'auto', padding: '0 8px', gap: '4px', fontSize: '0.76rem', color: '#34d399', borderColor: 'rgba(16,185,129,0.4)' } : undefined}
           >
             <span>🌿</span>
-            {eyeCareBadgeText && <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>{eyeCareBadgeText}</span>}
+            {eyeCareBadgeText && (
+              <span className="eyecare-countdown-text" style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>
+                {eyeCareBadgeText.split(':')[0]}m
+              </span>
+            )}
           </button>
         )}
         {onOpenDailyCard && (

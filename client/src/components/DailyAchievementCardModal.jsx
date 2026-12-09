@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import html2canvas from 'html2canvas';
 import { BRAND_NAME } from '../config/brand';
+import { saveOrShareImage } from '../utils/nativeShare';
 
 function getStageLabel(gradeCode) {
   const num = parseInt(String(gradeCode || '7').replace(/\D/g, ''), 10) || 7;
@@ -43,10 +44,12 @@ export default function DailyAchievementCardModal({
         backgroundColor: '#ffffff',
         useCORS: true
       });
-      const link = document.createElement('a');
-      link.download = `${BRAND_NAME}战报_${studentName}_${new Date().toISOString().slice(0, 10)}.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
+      await saveOrShareImage({
+        dataUrl: canvas.toDataURL('image/png'),
+        filename: `${BRAND_NAME}战报_${studentName}_${new Date().toISOString().slice(0, 10)}.png`,
+        title: `${studentName}的${BRAND_NAME}今日战报`,
+        text: `${studentName}今日在${BRAND_NAME}的学习成果战报，请查收！`
+      });
     } catch (err) {
       console.warn('[DailyCard] Export image failed:', err);
     } finally {
@@ -83,14 +86,14 @@ export default function DailyAchievementCardModal({
 
   return (
     <div style={{
-      position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
+      position: 'fixed', inset: 0, width: '100%', height: '100dvh',
       background: 'rgba(15, 23, 42, 0.88)', backdropFilter: 'blur(10px)',
       display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '16px'
+      padding: '12px', paddingBottom: 'max(12px, env(safe-area-inset-bottom))', boxSizing: 'border-box'
     }}>
       <div style={{
-        background: '#ffffff', borderRadius: '24px', width: '100%', maxWidth: '480px',
-        maxHeight: '94vh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
+        background: '#ffffff', color: '#0f172a', borderRadius: '24px', width: '100%', maxWidth: '480px',
+        maxHeight: '92dvh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
         display: 'flex', flexDirection: 'column'
       }}>
         {/* Full Printable Poster Wrapper */}

@@ -10,6 +10,7 @@ import { inspectImageQuality } from '../utils/imageQualityInspector';
 import { preprocessLatex } from '../utils/math';
 import A4PrintModal from './A4PrintModal';
 import VariantPracticeModal from './VariantPracticeModal';
+import { saveOrShareImage } from '../utils/nativeShare';
 
 /**
  * Robust Client-Side JSON Recovery Safeguard
@@ -711,7 +712,7 @@ export default function HomeworkBatchModal({
                 gap: '14px'
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-                  <div style={{ maxWidth: '60%' }}>
+                  <div style={{ flex: '1 1 200px', minWidth: 0 }}>
                     <span style={{ fontSize: '0.8rem', color: '#38bdf8', fontWeight: 600, letterSpacing: '0.5px' }}>
                       【{subject}】整卷智能诊断报告
                     </span>
@@ -1468,10 +1469,12 @@ export default function HomeworkBatchModal({
       {showCleanModal && cleanedPaperUrl && (
         <div style={{
           position: 'fixed',
-          top: 0,
-          left: 0,
-          width: '100vw',
-          height: '100vh',
+          inset: 0,
+          width: '100%',
+          height: '100dvh',
+          padding: '12px',
+          paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
+          boxSizing: 'border-box',
           background: 'rgba(0,0,0,0.85)',
           backdropFilter: 'blur(10px)',
           display: 'flex',
@@ -1482,16 +1485,17 @@ export default function HomeworkBatchModal({
           <div style={{
             background: '#fff',
             color: '#0f172a',
-            width: '92%',
+            width: '100%',
             maxWidth: '720px',
-            maxHeight: '90vh',
+            maxHeight: '90dvh',
             borderRadius: '20px',
-            padding: '24px',
+            padding: 'clamp(14px, 4vw, 24px)',
             display: 'flex',
             flexDirection: 'column',
-            gap: '16px',
+            gap: '14px',
             boxShadow: '0 25px 50px rgba(0,0,0,0.4)',
-            overflow: 'hidden'
+            overflow: 'hidden',
+            boxSizing: 'border-box'
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1525,41 +1529,63 @@ export default function HomeworkBatchModal({
               />
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
-              <a
-                href={cleanedPaperUrl}
-                download={`${studentName}_空白翻新重练卷_${Date.now()}.jpg`}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => saveOrShareImage({
+                  dataUrl: cleanedPaperUrl,
+                  filename: `${studentName}_空白翻新重练卷_${Date.now()}.jpg`,
+                  title: '空白翻新重练卷',
+                  text: '已抹除手写字迹与红笔批改，可直接发送微信打印重练'
+                })}
                 style={{
                   background: 'linear-gradient(135deg, #0284c7, #2563eb)',
                   color: '#fff',
-                  padding: '10px 20px',
+                  border: 'none',
+                  padding: '9px 16px',
                   borderRadius: '10px',
-                  textDecoration: 'none',
                   fontWeight: 700,
-                  fontSize: '0.9rem',
+                  fontSize: '0.86rem',
+                  cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '6px'
                 }}
               >
                 <span>💾</span>
-                <span>保存/下载高清图片</span>
-              </a>
+                <span>保存 / 分享高清图</span>
+              </button>
               <button
+                type="button"
                 onClick={() => {
-                  const w = window.open(cleanedPaperUrl);
-                  if (w) {
-                    setTimeout(() => w.print(), 300);
+                  const isMobileOrNative = /Android|webOS|iPhone|iPad|iPod|MicroMessenger/i.test(navigator.userAgent || '') ||
+                    Boolean(window.Capacitor?.isNativePlatform?.()) ||
+                    window.innerWidth < 768;
+                  if (isMobileOrNative) {
+                    saveOrShareImage({
+                      dataUrl: cleanedPaperUrl,
+                      filename: `${studentName}_空白翻新重练卷_${Date.now()}.jpg`,
+                      title: '空白翻新重练卷',
+                      text: '直接保存高清空白卷并发送到微信/打印机打印'
+                    });
+                    return;
+                  }
+                  const printWin = window.open('', '_blank');
+                  if (printWin) {
+                    printWin.document.write(`<!doctype html><html><body style="margin:0;text-align:center;"><img src="${cleanedPaperUrl}" style="max-width:100%;height:auto;" onload="window.print()" /></body></html>`);
+                    printWin.document.close();
+                  } else {
+                    window.print();
                   }
                 }}
                 style={{
                   background: '#10b981',
                   color: '#fff',
                   border: 'none',
-                  padding: '10px 20px',
+                  padding: '9px 16px',
                   borderRadius: '10px',
                   fontWeight: 700,
-                  fontSize: '0.9rem',
+                  fontSize: '0.86rem',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -1567,7 +1593,7 @@ export default function HomeworkBatchModal({
                 }}
               >
                 <span>🖨️</span>
-                <span>直接打印</span>
+                <span>打印 / 发微信</span>
               </button>
               <button
                 onClick={() => setShowCleanModal(false)}

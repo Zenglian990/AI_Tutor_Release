@@ -139,18 +139,18 @@ function MermaidChart({ chart }) {
       )}
 
       {showSaveModal && generatedPngUrl && (
-        <div className="mistake-overlay" style={{ zIndex: 9999, display: 'flex', justifyContent: 'center', alignItems: 'center', position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(8px)' }}>
-          <div className="glass-panel" style={{ padding: '24px', background: 'var(--card-bg, #1e293b)', maxWidth: '480px', width: '90%', borderRadius: '16px', border: '1px solid var(--glass-border, rgba(255,255,255,0.1))', textAlign: 'center', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)', color: 'white' }}>
-            <h3 style={{ color: '#fbbf24', marginBottom: '12px', fontSize: '1.2rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+        <div className="mistake-overlay" style={{ zIndex: 9999, display: 'flex', justifyContent: 'center', alignItems: 'center', position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(8px)' }}>
+          <div className="glass-panel" style={{ padding: '24px', background: 'var(--card-bg, #1e293b)', maxWidth: '480px', width: '90%', borderRadius: '16px', border: '1px solid var(--border-color, rgba(255,255,255,0.12))', textAlign: 'center', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)', color: 'var(--text-primary, #f8fafc)' }}>
+            <h3 style={{ color: 'var(--accent-color, #2563eb)', marginBottom: '12px', fontSize: '1.15rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
               🧠 专属思维导图已生成
             </h3>
-            <p style={{ color: '#cbd5e1', fontSize: '13px', lineHeight: '1.6', marginBottom: '16px', textAlign: 'left' }}>
+            <p style={{ color: 'var(--text-secondary, #64748b)', fontSize: '13px', lineHeight: '1.6', marginBottom: '16px', textAlign: 'left' }}>
               💡 <b>保存指引：</b><br />
               • <b>手机端/临时包：</b>请【长按下方图片】，选择【保存到手机相册】或【分享给微信好友】。<br />
               • <b>电脑端：</b>如果未触发自动下载，可点击下方【💾 下载图片】按钮保存。
             </p>
             
-            <div style={{ maxHeight: '45vh', overflowY: 'auto', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)', background: '#ffffff', padding: '10px', marginBottom: '20px', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+            <div style={{ maxHeight: '45vh', overflowY: 'auto', borderRadius: '8px', border: '1px solid var(--border-color, rgba(148,163,184,0.25))', background: '#ffffff', padding: '10px', marginBottom: '20px', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
               <img 
                 src={generatedPngUrl} 
                 alt="思维导图" 
@@ -158,11 +158,11 @@ function MermaidChart({ chart }) {
               />
             </div>
             
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
               <button 
                 onClick={() => setShowSaveModal(false)}
                 className="mistake-btn"
-                style={{ padding: '8px 20px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.2)', background: 'transparent', color: 'white', cursor: 'pointer', fontSize: '14px' }}
+                style={{ padding: '8px 20px', borderRadius: '8px', border: '1px solid var(--border-color, rgba(148,163,184,0.35))', background: 'var(--bg-tertiary, rgba(148,163,184,0.14))', color: 'var(--text-primary, #f8fafc)', cursor: 'pointer', fontSize: '14px', fontWeight: 600 }}
               >
                 关闭
               </button>
@@ -332,7 +332,11 @@ const ChatMessage = React.memo(function ChatMessage({
     Boolean(msg.isError) ||
     /未检测到可用大模型\s*API\s*Key|请点击右上角设置.*配置有效密钥|今日免费体验额度.*已用完|连接超时|请求失败|对不起，系统忙碌中/i.test(displayMessageText)
   );
-  const canUseStepScratchpad = isFeatureVisible('stepScratchpad', activeGrade, selectedSubject || '数学');
+  const baseStepScratchpadVisible = isFeatureVisible('stepScratchpad', activeGrade, selectedSubject || '数学');
+  // 非数学学科（如物理/化学）仅在问答含可演算方程、公式计算或定量求解时才挂载 CAS 代数演算纸，杜绝“水开了冒白气”纯概念题误挂 CAS
+  const hasAlgebraicCalculationContext = (selectedSubject || '数学') === '数学' ||
+    /[=＝]\s*[-+]?\d|\d\s*[+\-*/×÷^]\s*\d|\\frac|解方程|求.{0,8}(?:值|解|速度|密度|压强|电流|电阻|质量|功率|浓度)/i.test(`${msg.originalQuestion || ''} ${cleanAiBody || ''}`);
+  const canUseStepScratchpad = baseStepScratchpadVisible && hasAlgebraicCalculationContext;
 
   return (
     <div className={`message-wrapper ${msg.role} ${animClass}`}>
@@ -762,7 +766,7 @@ const ChatMessage = React.memo(function ChatMessage({
                   {isMistakeMarked ? '✅ 已入错题本' : '🚩 标记错题'}
                 </button>
               )}
-              {msg.role === 'ai' && (
+              {msg.role === 'ai' && !isStreaming && (
                 <button
                   onClick={toggleSpeech}
                   className="tts-btn"
@@ -776,7 +780,7 @@ const ChatMessage = React.memo(function ChatMessage({
                   {isPlaying ? "⏹️ 停止朗读" : isLoadingAudio ? "⏳ 正在加载语音..." : "🔊 语音朗读"}
                 </button>
               )}
-              {msg.role === 'ai' && isPrimary && (
+              {msg.role === 'ai' && !isStreaming && isPrimary && (
                 <button
                   type="button"
                   onClick={() => setPinyinMode(p => !p)}

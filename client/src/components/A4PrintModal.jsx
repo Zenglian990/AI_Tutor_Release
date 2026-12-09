@@ -334,59 +334,47 @@ function A4PrintModalInner({
   const totalScore = displayQuestions.reduce((acc, q) => acc + (q.score || 10), 0);
   const suggestedTime = Math.max(15, Math.min(60, displayQuestions.length * 8));
 
-  // Asynchronously fetch authentic variants from canonical bank when hengshui dual column is active
-  useEffect(() => {
-    if (printMode !== 'hengshui_dual_column' || !isOpen) return;
+  // 公平计费护栏：切到衡水双栏模式不再自动后台连刷 6 次变式接口，改为由用户手动按需触发
+  const missingDualVariantQuestions = useMemo(() => (
+    displayQuestions.filter(q => !q.variant && !q.variantQuestion && !fetchedVariants[q.id])
+  ), [displayQuestions, fetchedVariants]);
 
-    let isCancelled = false;
-    async function loadMissingVariants() {
-      const missingQuestions = displayQuestions.filter(q =>
-        !q.variant && !q.variantQuestion && !fetchedVariants[q.id] && !attemptedVariantIdsRef.current.has(q.id)
-      );
-      if (missingQuestions.length === 0) return;
-
-      setFetchingVariants(true);
-      const targets = missingQuestions.slice(0, 6);
-      const updates = {};
-      for (let idx = 0; idx < targets.length; idx++) {
-        const q = targets[idx];
-        if (!isCancelled) {
-          setVariantProgressText(`正在智能生成衡水双栏同构变式题 (${idx + 1}/${targets.length})...`);
-        }
-        attemptedVariantIdsRef.current.add(q.id);
-        try {
-          const res = await authFetch('/api/mistakes/generate-variants', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              question: q.body || q.title,
-              answer: q.standardAnswer || '',
-              grade,
-              subject
-            })
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.success && data.data?.variants?.length > 0) {
-              updates[q.id] = data.data.variants[0];
-            }
+  const handleGenerateDualVariants = async () => {
+    if (fetchingVariants || missingDualVariantQuestions.length === 0) return;
+    setFetchingVariants(true);
+    const targets = missingDualVariantQuestions.slice(0, 6);
+    const updates = {};
+    for (let idx = 0; idx < targets.length; idx++) {
+      const q = targets[idx];
+      setVariantProgressText(`正在智能生成衡水双栏同构变式题 (${idx + 1}/${targets.length})...`);
+      attemptedVariantIdsRef.current.add(q.id);
+      try {
+        const res = await authFetch('/api/mistakes/generate-variants', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: q.body || q.title,
+            answer: q.standardAnswer || '',
+            grade,
+            subject
+          })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && data.data?.variants?.length > 0) {
+            updates[q.id] = data.data.variants[0];
           }
-        } catch (e) {
-          // Graceful fallback without retry storm
         }
-      }
-      if (!isCancelled && Object.keys(updates).length > 0) {
-        setFetchedVariants(prev => ({ ...prev, ...updates }));
-      }
-      if (!isCancelled) {
-        setFetchingVariants(false);
-        setVariantProgressText('');
+      } catch {
+        // Graceful fallback without retry storm
       }
     }
-
-    loadMissingVariants();
-    return () => { isCancelled = true; };
-  }, [printMode, isOpen, displayQuestions, grade, subject]);
+    if (Object.keys(updates).length > 0) {
+      setFetchedVariants(prev => ({ ...prev, ...updates }));
+    }
+    setFetchingVariants(false);
+    setVariantProgressText('');
+  };
 
   if (!isOpen) return null;
 
@@ -545,9 +533,9 @@ function A4PrintModalInner({
       <style>{`
         @media (max-width: 640px) {
           .a4-print-toolbar {
-            padding: 8px 12px !important;
-            max-height: 28vh !important;
-            overflow-y: auto !important;
+            padding: 8px 10px !important;
+            max-height: none !important;
+            overflow: visible !important;
             gap: 6px !important;
           }
           .a4-print-toolbar p {
@@ -641,7 +629,7 @@ function A4PrintModalInner({
                   纸屏融合：A4 靶向周清试卷排版（周末错题清零卷）
                 </h3>
               </div>
-              <p style={{ margin: '3px 0 0 0', fontSize: '0.82rem', color: '#64748b' }}>
+              <p className="a4-toolbar-subtitle" style={{ margin: '3px 0 0 0', fontSize: '0.82rem', color: '#64748b' }}>
                 {loadingAutoMistakes ? '⏳ 正在同步当前孩子错题本...' : (variantProgressText || '保护孩子视力，脱离屏幕书写；做完后用手机拍一张即可一键秒批')}
               </p>
             </div>
@@ -668,22 +656,24 @@ function A4PrintModalInner({
 
           {/* Mode & Filter Toggles */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', width: '100%' }}>
-            {/* Mode Selector */}
-            <div style={{ display: 'flex', background: '#e2e8f0', padding: '3px', borderRadius: '8px', gap: '2px' }}>
+            {/* Mode Selector（移动端紧凑横向滑动不挤压按钮） */}
+            <div style={{ display: 'flex', background: '#e2e8f0', padding: '3px', borderRadius: '8px', gap: '2px', overflowX: 'auto', maxWidth: '100%', scrollbarWidth: 'none' }}>
               <button
                 onClick={() => setPrintMode('blank_student')}
                 style={{
                   background: printMode === 'blank_student' ? '#2563eb' : 'transparent',
                   color: printMode === 'blank_student' ? '#fff' : '#475569',
                   border: 'none',
-                  padding: '6px 10px',
+                  padding: '5px 9px',
                   borderRadius: '6px',
-                  fontSize: '0.82rem',
+                  fontSize: '0.78rem',
                   fontWeight: 600,
-                  cursor: 'pointer'
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0
                 }}
               >
-                📝 空白重测卷
+                📝 空白卷
               </button>
               <button
                 onClick={() => setPrintMode('hengshui_dual_column')}
@@ -691,11 +681,13 @@ function A4PrintModalInner({
                   background: printMode === 'hengshui_dual_column' ? '#7c3aed' : 'transparent',
                   color: printMode === 'hengshui_dual_column' ? '#fff' : '#475569',
                   border: 'none',
-                  padding: '6px 10px',
+                  padding: '5px 9px',
                   borderRadius: '6px',
-                  fontSize: '0.82rem',
+                  fontSize: '0.78rem',
                   fontWeight: 600,
-                  cursor: 'pointer'
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0
                 }}
               >
                 🏛️ 衡水双栏错题变式重做卷
@@ -706,16 +698,39 @@ function A4PrintModalInner({
                   background: printMode === 'with_answers' ? '#059669' : 'transparent',
                   color: printMode === 'with_answers' ? '#fff' : '#475569',
                   border: 'none',
-                  padding: '6px 10px',
+                  padding: '5px 9px',
                   borderRadius: '6px',
-                  fontSize: '0.82rem',
+                  fontSize: '0.78rem',
                   fontWeight: 600,
-                  cursor: 'pointer'
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0
                 }}
               >
                 📖 答案详析卷
               </button>
             </div>
+
+            {printMode === 'hengshui_dual_column' && missingDualVariantQuestions.length > 0 && (
+              <button
+                type="button"
+                onClick={handleGenerateDualVariants}
+                disabled={fetchingVariants}
+                style={{
+                  background: fetchingVariants ? '#6d28d9' : 'linear-gradient(135deg, #7c3aed, #4f46e5)',
+                  color: '#fff',
+                  border: 'none',
+                  padding: '6px 12px',
+                  borderRadius: '6px',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  cursor: fetchingVariants ? 'wait' : 'pointer',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                {fetchingVariants ? '⏳ 生成变式中...' : `✨ 生成双栏变式题 (${Math.min(6, missingDualVariantQuestions.length)}题)`}
+              </button>
+            )}
 
             {/* Handwriting Eraser Toggle (Cleans handwriting and teacher marks for fresh paper practice) */}
             <button
@@ -854,121 +869,107 @@ function A4PrintModalInner({
               )}
             </div>
 
-            {/* Print Trigger */}
-            <button
-              onClick={handlePrint}
-              style={{
-                background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
-                color: '#fff',
-                border: 'none',
-                padding: '8px 18px',
-                borderRadius: '8px',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '0.9rem',
-                boxShadow: '0 4px 12px rgba(37, 99, 235, 0.35)'
-              }}
-            >
-              🖨️ 打印 / 导出 PDF
-            </button>
+            {/* Primary Export & Print Action Row（移动端 2×2 网格 100% 在视口内零飞出） */}
+            <div className="a4-action-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', width: '100%' }}>
+              {/* Print Trigger */}
+              <button
+                onClick={handlePrint}
+                style={{
+                  background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
+                  color: '#fff',
+                  border: 'none',
+                  padding: '7px 14px',
+                  borderRadius: '8px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  fontSize: '0.84rem',
+                  boxShadow: '0 4px 12px rgba(37, 99, 235, 0.35)'
+                }}
+              >
+                🖨️ 打印 / PDF
+              </button>
 
-            {/* Export High-Res Image for WeChat Printing */}
-            <button
-              onClick={handleExportImage}
-              disabled={exportingImage}
-              title="生成高清 300DPI 试卷长图，直接发微信或微信打印机小程序"
-              style={{
-                background: exportingImage ? '#059669' : 'linear-gradient(135deg, #059669, #10b981)',
-                color: '#fff',
-                border: 'none',
-                padding: '8px 16px',
-                borderRadius: '8px',
-                fontWeight: '700',
-                cursor: exportingImage ? 'wait' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '0.9rem',
-                boxShadow: '0 4px 12px rgba(16, 185, 129, 0.35)'
-              }}
-            >
-              {exportingImage ? (
-                <>
-                  <span className="dot">⏳</span>
-                  <span>渲染长图中...</span>
-                </>
-              ) : (
-                <>
-                  <span>🖼️</span>
-                  <span>导出长图 (发微信打印)</span>
-                </>
-              )}
-            </button>
+              {/* Export High-Res Image for WeChat Printing */}
+              <button
+                onClick={handleExportImage}
+                disabled={exportingImage}
+                title="生成高清 300DPI 试卷长图，直接发微信或微信打印机小程序"
+                style={{
+                  background: exportingImage ? '#059669' : 'linear-gradient(135deg, #059669, #10b981)',
+                  color: '#fff',
+                  border: 'none',
+                  padding: '7px 14px',
+                  borderRadius: '8px',
+                  fontWeight: '700',
+                  cursor: exportingImage ? 'wait' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  fontSize: '0.84rem',
+                  boxShadow: '0 4px 12px rgba(16, 185, 129, 0.35)'
+                }}
+              >
+                {exportingImage ? (
+                  <>
+                    <span className="dot">⏳</span>
+                    <span>渲染长图中...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>🖼️</span>
+                    <span>导出高清长图</span>
+                  </>
+                )}
+              </button>
 
-            {/* Copy All Text for WeChat / Memo */}
-            <button
-              onClick={handleCopyAllText}
-              title="复制全卷题目为纯文本，可直接粘贴到微信或备忘录"
-              style={{
-                background: '#fff',
-                color: '#0284c7',
-                border: '1px solid #7dd3fc',
-                padding: '8px 14px',
-                borderRadius: '8px',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '0.9rem'
-              }}
-            >
-              <span>📋</span>
-              <span>复制全卷纯文本</span>
-            </button>
+              {/* Copy All Text for WeChat / Memo */}
+              <button
+                onClick={handleCopyAllText}
+                title="复制全卷题目为纯文本，可直接粘贴到微信或备忘录"
+                style={{
+                  background: '#fff',
+                  color: '#0284c7',
+                  border: '1px solid #7dd3fc',
+                  padding: '7px 12px',
+                  borderRadius: '8px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  fontSize: '0.84rem'
+                }}
+              >
+                <span>📋</span>
+                <span>复制纯文本</span>
+              </button>
 
-            {/* Direct LAN Network Printer (IPP/RAW 9100) */}
-            <button
-              onClick={() => setShowNetworkPrinterModal(true)}
-              title="通过局域网直接向爱普生、惠普、得力等网络打印机发送试卷任务"
-              style={{
-                background: 'linear-gradient(135deg, #4f46e5, #4338ca)',
-                color: '#fff',
-                border: 'none',
-                padding: '8px 16px',
-                borderRadius: '8px',
-                fontWeight: '700',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '0.9rem',
-                boxShadow: '0 4px 12px rgba(79, 70, 229, 0.35)'
-              }}
-            >
-              <span>🖨️</span>
-              <span>局域网直连打印</span>
-            </button>
-
-            {/* Close Button */}
-            <button
-              onClick={onClose}
-              style={{
-                background: '#f1f5f9',
-                color: '#475569',
-                border: 'none',
-                padding: '8px 14px',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                fontWeight: '600',
-                fontSize: '0.9rem'
-              }}
-            >
-              关闭
-            </button>
+              {/* Direct LAN Network Printer (IPP/RAW 9100) */}
+              <button
+                onClick={() => setShowNetworkPrinterModal(true)}
+                title="通过局域网直接向爱普生、惠普、得力等网络打印机发送试卷任务"
+                style={{
+                  background: 'linear-gradient(135deg, #4f46e5, #4338ca)',
+                  color: '#fff',
+                  border: 'none',
+                  padding: '7px 14px',
+                  borderRadius: '8px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  fontSize: '0.84rem',
+                  boxShadow: '0 4px 12px rgba(79, 70, 229, 0.35)'
+                }}
+              >
+                <span>🖨️</span>
+                <span>局域网打印</span>
+              </button>
+            </div>
           </div>
         </div>
 

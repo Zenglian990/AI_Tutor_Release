@@ -10,6 +10,9 @@ import { initMermaid, sanitizeMermaid, stringHash } from '../utils/mermaid_helpe
 import ExamRoomModal from './ExamRoomModal';
 import ScratchpadModal from './ScratchpadModal';
 import { getLocalChapters } from '../utils/chapterData';
+import html2canvas from 'html2canvas';
+import { saveOrShareImage } from '../utils/nativeShare';
+import { playTTS } from '../utils/tts';
 
 initMermaid();
 
@@ -99,6 +102,19 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
     }
 
     if (testType === 'real_exam') {
+      if (isElementary) {
+        return {
+          title: `🏫 【${selectedRegion}】小学名校期末达标真卷指南：`,
+          btnText: `🏫 依据【${selectedRegion}】生成小学达标测试卷并开考`,
+          desc: (
+            <>
+              • <b>小学名校同步真卷：</b>严格依据人教版小学课标与【{selectedRegion}】期末真题难度梯次，绝不超纲。<br />
+              • <b>温和专注小考场：</b>标准小学 40–60 分钟轻松计时，配备答题卡与草稿纸，帮助孩子养成审题好习惯。<br />
+              • <b>鼓励式名师评阅：</b>交卷后逐题核对解析，用温和亲切的语言指出进步点与小粗心，保护学习信心。
+            </>
+          )
+        };
+      }
       return {
         title: isHighSchool ? `🏛️ 【${selectedRegion}】新高考全真模拟卷指南：` : `🏛️ 【${selectedRegion}】全真模考标准与作答指南：`,
         btnText: isHighSchool ? `🏛️ 依据【${selectedRegion}】生成新高考模拟卷并开考` : `🏛️ 依据【${selectedRegion}】出卷并进入全真模考`,
@@ -106,7 +122,7 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
           <>
             • <b>名校教研真题规格：</b>严格比照【{selectedRegion}】近年{isHighSchool ? '新高考真题与九省联考大卷' : '中考真题及名校密卷'}题型结构、考点分布与梯度设问。<br />
             • <b>沉浸式全真考场：</b>提供全屏防干扰模拟考场、标准{isHighSchool ? '高考' : '中考'}倒计时、右侧交互答题卡与演算草稿纸。<br />
-            • <b>{isHighSchool ? '高考' : '中考'}级步骤给分评阅：</b>交卷后 AI 阅卷老师按真实阅卷标准，细拆“概念公式立意分、逻辑推导演算分、最终结论得分”，诊断提分点到每一步。
+            • <b>{isHighSchool ? '高考' : '中考'}级步骤给分评阅：</b>交卷后 AI 阅卷老师按真实阅卷标准，细拆核心得分要点，诊断提分点到每一步。
           </>
         )
       };
@@ -190,13 +206,43 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
   
   // UI 阶段状态: 'setup' | 'generating' | 'testing' | 'grading' | 'report'
   const [stage, setStage] = useState('setup'); 
-  const [testType, setTestType] = useState('real_exam'); // 'custom' | 'unit' | 'midterm' | 'final' | 'real_exam'
-  const [selectedRegion, setSelectedRegion] = useState(() => (isHighSchool ? '新高考全国一卷示范' : '北京海淀名校密卷'));
+  // 小学 1-6 年级默认落地「📖 单元阶段测试」，杜绝一年级一进弹窗就看到中考模考
+  const [testType, setTestType] = useState(() => (isElementary ? 'unit' : 'real_exam')); // 'custom' | 'unit' | 'midterm' | 'final' | 'real_exam'
+  const [selectedRegion, setSelectedRegion] = useState(() => (
+    isElementary ? '北京海淀小学期末名卷' : (isHighSchool ? '新高考全国一卷示范' : '北京海淀名校密卷')
+  ));
   const generateAbortRef = useRef(null);
+  const paperContentRef = useRef(null);
+
+  const handlePrintOrExportPaper = async () => {
+    const isMobileOrNative = /Android|webOS|iPhone|iPad|iPod|MicroMessenger/i.test(navigator.userAgent || '') ||
+      Boolean(window.Capacitor?.isNativePlatform?.()) ||
+      window.innerWidth < 768;
+    if (isMobileOrNative && paperContentRef.current) {
+      try {
+        const canvas = await html2canvas(paperContentRef.current, { scale: 1.8, backgroundColor: '#ffffff', useCORS: true });
+        await saveOrShareImage({
+          dataUrl: canvas.toDataURL('image/png'),
+          filename: `曾练私教_${selectedSubject || '学科'}_${stage === 'report' ? '成绩报告' : '测试卷'}.png`,
+          title: paper?.title || '曾练私教测试卷',
+          text: '曾练私教测试卷高清图片，可直接转发微信或打印'
+        });
+        return;
+      } catch (err) {
+        console.warn('Mobile test paper export fallback failed:', err);
+      }
+    }
+    window.print();
+  };
 
   useEffect(() => {
-    setSelectedRegion(isHighSchool ? '新高考全国一卷示范' : '北京海淀名校密卷');
-  }, [isHighSchool]);
+    setSelectedRegion(
+      isElementary ? '北京海淀小学期末名卷' : (isHighSchool ? '新高考全国一卷示范' : '北京海淀名校密卷')
+    );
+    if (stage === 'setup' && isElementary && (testType === 'real_exam' || testType === 'gaokao_hit')) {
+      setTestType('unit');
+    }
+  }, [isHighSchool, isElementary]);
   const [showExamRoom, setShowExamRoom] = useState(false);
   const [showExamScratchpad, setShowExamScratchpad] = useState(false);
   const [customKnowledgePoints, setCustomKnowledgePoints] = useState('');
@@ -307,7 +353,7 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
           const list = (data.chapters && data.chapters.length > 0) ? data.chapters : (localList || []);
           setChapters(list);
           if (list.length > 0) {
-            setSelectedChapterId(prev => prev || list[0].id);
+            setSelectedChapterId(prev => (list.some(c => String(c.id) === String(prev)) ? prev : list[0].id));
           }
           setChaptersLoading(false);
         })
@@ -315,7 +361,7 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
           console.warn("Could not sync chapters from cloud, using local fallback:", err);
           if (localList && localList.length > 0) {
             setChapters(localList);
-            setSelectedChapterId(prev => prev || localList[0].id);
+            setSelectedChapterId(prev => (localList.some(c => String(c.id) === String(prev)) ? prev : localList[0].id));
           } else {
             alert(err.message || '获取章节失败，请重新登录或重试');
           }
@@ -324,18 +370,25 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
     }
   }, [testType, currentGrade, selectedSubject, currentEdition, stage]);
 
-  // 动态加载出题文案
+  // 动态加载出题文案（严格区分学段与文理学科，杜绝语文/英语出现几何拓扑与 150 分硬编码）
   useEffect(() => {
     if (stage === 'generating') {
+      const expectedScore = isElementary
+        ? 100
+        : (['历史', '道德与法治', '政治', '道法'].includes(selectedSubject) && !isHighSchool
+            ? 50
+            : (['语文', '数学', '英语'].includes(selectedSubject) ? 150 : 100));
+      const stageTag = isElementary ? '小学同步课标' : (isHighSchool ? '新高考教研大纲' : '初中课标与中考大纲');
+      const isMathOrPhysics = ['数学', '物理'].includes(selectedSubject);
       const statuses = [
-        '🔍 正在严格提取人教版教材知识点库...',
-        '🧠 AI 教研命题官正在依据中考大纲构思题型...',
-        '📐 正在生成严密的几何相交线与截线关系...',
-        '🎨 正在用 Mermaid 绘制严谨的几何拓扑辅助图形...',
-        '✍️ 正在设计 5 道单项选择题（共 40 分）...',
-        '✍️ 正在设计 3 道精细填空题（共 24 分）...',
-        '✍️ 正在规划 3 道解答大题（计算、证明填空、应用题共 86 分）...',
-        '⚖️ 正在核对 150 分试卷总分的科学配比与标准答案...'
+        `🔍 正在严格提取${getGradeName(currentGrade)}·${selectedSubject}同步教材知识点库...`,
+        `🧠 AI 教研命题官正在依据${stageTag}精准构思题型...`,
+        isMathOrPhysics
+          ? `📐 正在严格校验${selectedSubject}概念条件与步骤推演严谨性...`
+          : `📖 正在紧扣${selectedSubject}教材课文、语境与核心考点编写试题...`,
+        `✍️ 正在按难度梯度配置基础题、巩固题与综合探究题...`,
+        `✅ 正在逐题双重核对标准答案与详细解析的 100% 一致性...`,
+        `⚖️ 正在校准 ${expectedScore} 分试卷总分配比与作答规范...`
       ];
       let i = 0;
       setGeneratingStatus(statuses[0]);
@@ -345,17 +398,21 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
       }, 800);
       return () => clearInterval(interval);
     }
-  }, [stage]);
+  }, [stage, currentGrade, selectedSubject, isElementary, isHighSchool]);
 
-  // 动态加载阅卷文案
+  // 动态加载阅卷文案（分学科精准提示）
   useEffect(() => {
     if (stage === 'grading') {
+      const expectedScore = report?.totalMaxScore || paper?.totalScore || (isElementary ? 100 : (['历史', '道德与法治', '政治', '道法'].includes(selectedSubject) && !isHighSchool ? 50 : (['语文', '数学', '英语'].includes(selectedSubject) ? 150 : 100)));
+      const isMathOrPhysics = ['数学', '物理'].includes(selectedSubject);
       const statuses = [
-        '💯 正在自动比对 1-5 题选择题答案...',
-        '🧐 正在智能分析 6-8 题填空题是否完全一致...',
-        '👩‍🏫 AI 阅卷老师正在依据标准得分点，细致批阅计算与证明题...',
-        '📐 正在对几何推理过程的逻辑严密性进行评分...',
-        '💡 正在折算 150 分总成绩，生成全方位的学情诊断报告...'
+        '💯 正在自动比对客观选择题答案...',
+        '🧐 正在逐项核对填空与基础题作答细节...',
+        `👩‍🏫 AI 阅卷老师正在依据${selectedSubject}采分点细致批阅主观题...`,
+        isMathOrPhysics
+          ? '📐 正在对推导步骤与计算准确性进行分步评分...'
+          : '📝 正在结合语境立意与表述完整性进行综合评阅...',
+        `💡 正在汇总 ${expectedScore} 分制总成绩，生成专属学情诊断报告...`
       ];
       let i = 0;
       setGradingStatus(statuses[0]);
@@ -468,7 +525,8 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
           student_name: currentProfile?.name || '同学',
           answers: sanitizedAnswers,
           questions: paper.questions,
-          grade: currentGrade
+          grade: currentGrade,
+          subject: selectedSubject
         })
       });
       clearTimeout(timer);
@@ -581,10 +639,10 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
 
   return (
     <div className="mistake-overlay" style={{ zIndex: 1000, padding: '8px', boxSizing: 'border-box' }}>
-      <div className="mistake-modal knowledge-test-modal" style={{
+      <div ref={paperContentRef} className="mistake-modal knowledge-test-modal" style={{
         width: '100%',
         maxWidth: 'min(850px, calc(100vw - 16px))',
-        maxHeight: '92vh',
+        maxHeight: '92dvh',
         background: '#111827',
         color: '#f9fafb',
         padding: 'clamp(12px, 3vw, 24px)',
@@ -597,20 +655,22 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
         boxSizing: 'border-box',
         backdropFilter: 'blur(20px)'
       }}>
-        {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', marginBottom: '14px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '12px', minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', flex: 1, minWidth: 0 }}>
-            <span style={{ fontSize: '22px', flexShrink: 0 }}>📝</span>
+        {/* Header（窄屏允许打印按钮与标题舒适换行，杜绝标题被挤成 5 行） */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px', marginBottom: '14px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '12px', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', flex: '1 1 200px', minWidth: 0 }}>
+            <span style={{ fontSize: '20px', flexShrink: 0 }}>📝</span>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <h2 style={{ margin: 0, fontSize: 'clamp(1rem, 3.5vw, 1.25rem)', fontWeight: 'bold', color: '#fbbf24', overflowWrap: 'anywhere', lineHeight: 1.35 }}>
+              <h2 className="kt-header-title" style={{ margin: 0, fontSize: 'clamp(0.98rem, 3.5vw, 1.22rem)', fontWeight: 'bold', color: '#fbbf24', overflowWrap: 'anywhere', lineHeight: 1.35 }}>
                 {stage === 'testing' ? paper?.title : '真题测试中心'}
               </h2>
               {(() => {
                 const rawGrade = currentGrade ? String(currentGrade).split('_')[0] : '';
                 const isElementary = ['1', '2', '3', '4', '5', '6'].includes(rawGrade);
                 const isHighSchool = ['10', '11', '12'].includes(rawGrade);
-                const actualMax = paperActualTotal || (isElementary ? 100 : (isHighSchool && !['语文', '数学', '英语'].includes(selectedSubject) ? 100 : 150));
-                const dur = paper?.duration || (isElementary ? 60 : (isHighSchool ? 120 : 90));
+                const isJunior50 = !isElementary && !isHighSchool && ['历史', '道德与法治', '政治', '道法'].includes(selectedSubject);
+                const isCore150 = !isElementary && ['语文', '数学', '英语'].includes(selectedSubject);
+                const actualMax = paperActualTotal || (isElementary ? 100 : (isJunior50 ? 50 : (isCore150 ? 150 : 100)));
+                const dur = paper?.duration || (isElementary ? (['1', '2', '3'].includes(rawGrade) ? 40 : 60) : (isHighSchool ? 120 : 90));
                 const scoreText = `考试时间：${dur}分钟 · 满分：${actualMax}分`;
                 return (
                   <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#9ca3af', overflowWrap: 'anywhere' }}>
@@ -623,10 +683,10 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
             {(stage === 'testing' || stage === 'report') && (
               <button
-                onClick={() => window.print()}
+                onClick={handlePrintOrExportPaper}
                 className="mistake-btn no-print"
                 style={{
-                  padding: '6px 12px',
+                  padding: '5px 10px',
                   fontSize: '12px',
                   borderColor: '#60a5fa',
                   color: '#60a5fa',
@@ -636,7 +696,8 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                   fontWeight: 'bold',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '4px'
+                  gap: '4px',
+                  whiteSpace: 'nowrap'
                 }}
               >
                 🖨️ {stage === 'report' ? '打印成绩报告' : '打印空白卷'}
@@ -669,6 +730,12 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                   { id: 'unit', label: '📖 单元阶段测试' },
                   { id: 'midterm', label: '📅 期中阶段大考' },
                   { id: 'final', label: '🎓 期末综合检测' }
+                ] : isElementary ? [
+                  { id: 'unit', label: '📖 单元阶段测试' },
+                  { id: 'real_exam', label: '🏫 名校期末真卷' },
+                  { id: 'custom', label: '✨ 自定义知识点' },
+                  { id: 'midterm', label: '📅 期中达标检测' },
+                  { id: 'final', label: '🎓 期末综合测评' }
                 ] : [
                   { id: 'real_exam', label: '🏛️ 名校全真模考' },
                   { id: 'custom', label: '✨ 自定义知识点' },
@@ -737,15 +804,29 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
 
               {testType === 'real_exam' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '16px', background: 'rgba(245, 158, 11, 0.05)', padding: '14px', borderRadius: '12px', border: '1px solid rgba(245, 158, 11, 0.2)' }}>
-                  <label style={{ fontSize: '13px', color: '#fbbf24', fontWeight: 'bold' }}>🏛️ 选择名校教研真题密卷题源：</label>
+                  <label style={{ fontSize: '13px', color: '#fbbf24', fontWeight: 'bold' }}>
+                    {isElementary ? '🏫 选择小学同步名校期末真卷题源：' : '🏛️ 选择名校教研真题密卷题源：'}
+                  </label>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    {[
-                      isHighSchool ? '新高考全国一卷示范' : '北京海淀名校密卷',
-                      isHighSchool ? '华师大附中压轴精选' : '湖北黄冈中考模考',
-                      isHighSchool ? '江苏南通百校大联考' : '江苏启东实验真卷',
-                      isHighSchool ? '成都七中高三模拟卷' : '四川成都七中示范',
-                      isHighSchool ? '全国重点名校大联考' : '全国重点名校联考'
-                    ].map(region => (
+                    {(isElementary ? [
+                      '北京海淀小学期末名卷',
+                      '上海徐汇实验小学真卷',
+                      '杭州求是小学达标卷',
+                      '南京琅琊路小学同步卷',
+                      '全国百强小学期末联考'
+                    ] : isHighSchool ? [
+                      '新高考全国一卷示范',
+                      '华师大附中压轴精选',
+                      '江苏南通百校大联考',
+                      '成都七中高三模拟卷',
+                      '全国重点名校大联考'
+                    ] : [
+                      '北京海淀名校密卷',
+                      '湖北黄冈中考模考',
+                      '江苏启东实验真卷',
+                      '四川成都七中示范',
+                      '全国重点名校联考'
+                    ]).map(region => (
                       <button
                         key={region}
                         type="button"
@@ -795,7 +876,7 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                       }}
                     >
                       {chapters.map(ch => (
-                        <option key={ch.id} value={ch.id}>{ch.name} ({ch.difficulty})</option>
+                        <option key={ch.id} value={ch.id}>{ch.name}{ch.difficulty ? ` (${ch.difficulty})` : ''}</option>
                       ))}
                     </select>
                   )}
@@ -980,9 +1061,30 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                         return (
                         <div key={q.id} style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '14px', borderRadius: '16px', border: '1px solid rgba(255, 255, 255, 0.08)', minWidth: 0, overflow: 'hidden' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
-                            <span style={{ fontSize: '13px', color: '#f3f4f6', fontWeight: 'bold' }}>
-                              第 {q.id} 题{isMulti ? '（多选）' : ''}
-                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <span style={{ fontSize: '13px', color: '#f3f4f6', fontWeight: 'bold' }}>
+                                第 {q.id} 题{isMulti ? '（多选）' : ''}
+                              </span>
+                              {['1', '2', '3'].includes(rawGrade) && (
+                                <button
+                                  type="button"
+                                  onClick={() => playTTS(`${q.question}。${Array.isArray(q.options) ? q.options.join('。') : ''}`, currentGrade)}
+                                  title="语音读题"
+                                  style={{
+                                    padding: '2px 8px',
+                                    borderRadius: '10px',
+                                    border: '1px solid rgba(96, 165, 250, 0.45)',
+                                    background: 'rgba(59, 130, 246, 0.16)',
+                                    color: '#60a5fa',
+                                    fontSize: '11px',
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                >
+                                  🔊 读题
+                                </button>
+                              )}
+                            </div>
                             <span style={{ background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', padding: '2px 8px', borderRadius: '8px', fontSize: '11px', fontWeight: 'bold', flexShrink: 0 }}>
                               {parseQuestionScore(q) || 5} 分
                             </span>
@@ -1042,6 +1144,8 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                                 return (
                                   <button
                                     key={opt}
+                                    type="button"
+                                    aria-pressed={isSelected}
                                     onClick={() => setAnswers(prev => ({ ...prev, [q.id]: opt }))}
                                     style={{
                                       flex: 1,

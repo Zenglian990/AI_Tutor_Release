@@ -340,22 +340,39 @@ router.post('/auth/restore-session', async (req, res) => {
     buildCookieHeaderValue(STUDENT_SESSION_COOKIE, sessionToken, STUDENT_SESSION_TTL_SECONDS, '/api', req)
   );
 
-  // 附带查询云端错题数与 VIP 剩余天数，给家长/学生即时可视化确认
+  // 附带查询云端错题数、VIP 剩余天数及最新活跃学期册次，给家长/学生即时可视化确认且不倒退升学年级
   let mistakeCount = 0;
   let isVip = false;
   let vipDaysRemaining = 0;
+  let resolvedGrade = String(decoded.grade || '7_up').slice(0, 16);
+  const VALID_SEMESTER_RE = /^(?:[1-9]|1[0-2])_(?:up|down)$/;
   try {
     const sqliteDb = getSqliteDb();
     if (sqliteDb) {
       const mRow = await sqliteDb.get('SELECT COUNT(*) AS cnt FROM mistakes WHERE profile_id = ?', [restoredPid]);
       mistakeCount = Number(mRow?.cnt || 0);
-      const vipRow = await sqliteDb.get('SELECT tier, expires_at FROM memberships WHERE profile_id = ?', [restoredPid]);
-      if (vipRow && vipRow.expires_at) {
-        const msLeft = new Date(vipRow.expires_at).getTime() - Date.now();
+      const vipRow = await sqliteDb.get('SELECT tier, expire_at FROM memberships WHERE profile_id = ?', [restoredPid]);
+      if (vipRow && vipRow.expire_at) {
+        const msLeft = new Date(vipRow.expire_at).getTime() - Date.now();
         if (msLeft > 0) {
           isVip = true;
           vipDaysRemaining = Math.ceil(msLeft / (24 * 60 * 60 * 1000));
         }
+      }
+      // 优先采用云端最近活跃的有效学期册次（避免半年前旧同步码覆盖升学后的新年级）
+      const latestChat = await sqliteDb.get(
+        `SELECT grade FROM chat_history WHERE profile_id = ? AND grade IS NOT NULL AND grade != '' AND grade != 'unknown' ORDER BY id DESC LIMIT 1`,
+        [restoredPid]
+      );
+      const latestMistake = (!latestChat || !VALID_SEMESTER_RE.test(String(latestChat.grade)))
+        ? await sqliteDb.get(
+            `SELECT grade FROM mistakes WHERE profile_id = ? AND grade IS NOT NULL AND grade != '' AND grade != 'unknown' ORDER BY id DESC LIMIT 1`,
+            [restoredPid]
+          )
+        : null;
+      const candidateGrade = String(latestChat?.grade || latestMistake?.grade || '').trim();
+      if (VALID_SEMESTER_RE.test(candidateGrade)) {
+        resolvedGrade = candidateGrade;
       }
     }
   } catch {}
@@ -365,7 +382,7 @@ router.post('/auth/restore-session', async (req, res) => {
     profile: {
       id: restoredPid,
       name: String(decoded.name || '同学').slice(0, 24),
-      grade: String(decoded.grade || '7_up').slice(0, 16),
+      grade: resolvedGrade,
       edition: String(decoded.edition || '人教版').slice(0, 20)
     },
     profile_id: restoredPid,

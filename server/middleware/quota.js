@@ -105,9 +105,9 @@ function requireQuotaOrVip(featureName = 'ai', allowedByokHeaders = null) {
 
       req.hasPremiumModelAccess = false;
 
-      // 2. 校验免费用户当日累计调用次数（严格使用北京时间 UTC+8 防止凌晨 0-8 点跨日错位）
+      // 2. 校验免费用户当日累计成功调用次数（严格使用北京时间 UTC+8，报错/降级不白扣额度）
       const usageRow = await sqliteDb.get(
-        `SELECT COUNT(*) as cnt FROM api_usage WHERE profile_id = ? AND date(timestamp, '+8 hours') = date('now', '+8 hours')`,
+        `SELECT COUNT(*) as cnt FROM api_usage WHERE profile_id = ? AND (status IS NULL OR status = 'success') AND date(timestamp, '+8 hours') = date('now', '+8 hours')`,
         [profileId]
       );
       const todayUsed = usageRow?.cnt || 0;

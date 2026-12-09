@@ -631,10 +631,12 @@ async function fetchDeepSeek(urlType, originalOptions, modelName = null, timeout
     const text = data.choices?.[0]?.message?.content || '';
 
     const usageProfileId = originalOptions?.profileId || originalOptions?.headers?.['x-internal-profile-id'] || 'default';
-    try {
-      logApiUsage(selectedModel, 'chat', geminiPayload.contents?.[0]?.parts?.[0]?.text || '', text, 'success', usageProfileId);
-    } catch (err) {
-      logger.error('[API Usage Log Failed]', err);
+    if (!originalOptions?.skipQuotaCount) {
+      try {
+        logApiUsage(selectedModel, 'chat', geminiPayload.contents?.[0]?.parts?.[0]?.text || '', text, 'success', usageProfileId);
+      } catch (err) {
+        logger.error('[API Usage Log Failed]', err);
+      }
     }
 
     const geminiMockData = {
@@ -999,8 +1001,9 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
       const adaptedBody = urlType === 'embed'
         ? options.body
         : adaptGeminiPayloadForModel(options.body, currentModel);
+      const { skipQuotaCount: _skipQuota, profileId: _pidOpt, allowLongGeneration: _algOpt, totalBudgetMs: _tbmOpt, ...cleanFetchOpts } = options || {};
       const fetchOptions = {
-        ...options,
+        ...cleanFetchOpts,
         body: adaptedBody,
         headers: { ...cleanOutboundHeaders, 'x-goog-api-key': key },
         signal: controller.signal
@@ -1011,8 +1014,8 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
       if (response.ok) {
         cleanup();
         consecutiveErrors = 0;
-        // 补全非流式 Gemini 计费记账（作文/组卷/批卷/整页作业/识题/错题变式等），确保免费配额真实累加且按 profileId 隔离
-        if (urlType === 'chat' && !isIsolatedClient) {
+        // 补全非流式 Gemini 计费记账（作文/组卷/批卷/整页作业/识题/错题变式等）；支持 skipQuotaCount 防止单次整卷批改或免费章节小测重复扣费
+        if (urlType === 'chat' && !isIsolatedClient && !options?.skipQuotaCount) {
           let promptText = '';
           try {
             const parsedReq = typeof options?.body === 'string' ? JSON.parse(options.body) : options?.body;

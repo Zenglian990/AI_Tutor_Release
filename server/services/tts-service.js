@@ -48,10 +48,18 @@ async function synthesizeViaEdge(text, voice = 'zh-CN-XiaoxiaoNeural') {
   const connId = crypto.randomUUID().replace(/-/g, '');
   const wsUrl = `wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=${TRUSTED_TOKEN}&ConnectionId=${connId}`;
 
+  // 自动语种识别：英文主体文本放行并使用纯正 en-US 神经音色，彻底消除云端朗读英语锁死中式发音
+  const latinChars = (String(text || '').match(/[A-Za-z]/g) || []).length;
+  const cjkChars = (String(text || '').match(/[\u4e00-\u9fa5]/g) || []).length;
+  const isEnglishDominant = latinChars > 8 && latinChars > cjkChars * 1.5;
+
   let selectedEdgeVoice = voice;
-  if (!selectedEdgeVoice.startsWith('zh-CN-')) {
+  if (isEnglishDominant && (!selectedEdgeVoice || !selectedEdgeVoice.startsWith('en-'))) {
+    selectedEdgeVoice = 'en-US-JennyNeural';
+  } else if (!selectedEdgeVoice || (!selectedEdgeVoice.startsWith('zh-CN-') && !selectedEdgeVoice.startsWith('en-'))) {
     selectedEdgeVoice = 'zh-CN-XiaoxiaoNeural';
   }
+  const ssmlLang = selectedEdgeVoice.startsWith('en-') ? 'en-US' : 'zh-CN';
 
   return new Promise((resolve, reject) => {
     let ws;
@@ -97,7 +105,7 @@ async function synthesizeViaEdge(text, voice = 'zh-CN-XiaoxiaoNeural') {
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
-      const ssmlMsg = `X-RequestId:${reqId}\r\nContent-Type:application/ssml+xml\r\nPath:ssml\r\n\r\n<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='zh-CN'><voice name='${selectedEdgeVoice}'><prosody rate='+4%' pitch='+0Hz'>${escapedText}</prosody></voice></speak>`;
+      const ssmlMsg = `X-RequestId:${reqId}\r\nContent-Type:application/ssml+xml\r\nPath:ssml\r\n\r\n<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${ssmlLang}'><voice name='${selectedEdgeVoice}'><prosody rate='+4%' pitch='+0Hz'>${escapedText}</prosody></voice></speak>`;
       ws.send(ssmlMsg);
     };
 
@@ -303,9 +311,11 @@ function cleanTextForTTS(text) {
   // 1 & 2. Remove all code blocks (Mermaid and others) via safe split utility (removes ReDoS risk)
   cleaned = removeCodeBlocks(cleaned);
 
-  // 3. Remove illustrations like [插图：xxx] or [插图]
+  // 3. Remove illustrations like [插图：xxx] or [插图] and IPA phonetic symbols /ˈθɪŋk/
   cleaned = cleaned.replace(/\[插图[：:][^\]]*\]/g, '');
   cleaned = cleaned.replace(/\[插图\]/g, '');
+  cleaned = cleaned.replace(/\/[^/\n]{1,36}[ˈˌɑɔɜæʌəɪʊθðʃʒŋ][^/\n]{0,36}\//g, ' ');
+  cleaned = cleaned.replace(/\[[^\]\n]{1,36}[ˈˌɑɔɜæʌəɪʊθðʃʒŋ][^\]\n]{0,36}\]/g, ' ');
 
   // 4. Handle LaTeX formulas translation to natural speech
   // Replace block formulas \[ ... \]

@@ -105,7 +105,7 @@ function playServerAudio(cleanText, grade, onStart, onEnd, ctrl) {
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      text: cleanText.slice(0, 600),
+      text: cleanText.slice(0, 1500),
       grade: grade || ''
     })
   })
@@ -271,7 +271,9 @@ export function playTTS(text, gradeOrOnStart, onStartOrOnEnd, maybeOnEnd) {
     onEnd = maybeOnEnd;
   }
 
-  let cleanText = text
+  // 必须先完整移除 ```mermaid / 代码块，再删单反引号，防止把思维导图源码整段念出声
+  let cleanText = String(text || '')
+    .replace(/```[\s\S]*?```/g, ' ')
     .replace(/<[^>]+>/g, '')
     .replace(/!\[.*?\]\(.*?\)/g, '')
     .replace(/\[.*?\]\(.*?\)/g, '')

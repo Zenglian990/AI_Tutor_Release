@@ -934,20 +934,58 @@ body.light-mode .chat-textarea::placeholder {
 @media (max-width: 600px) {
   .settings-modal-footer {
     padding: 8px 12px !important;
-    gap: 6px !important;
+    gap: 8px !important;
   }
   .settings-footer-links {
-    flex-wrap: nowrap !important;
-    overflow-x: auto !important;
-    scrollbar-width: none;
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
     max-width: 100% !important;
+    width: 100% !important;
+    gap: 6px !important;
     padding-bottom: 2px;
-  }
-  .settings-footer-links::-webkit-scrollbar {
-    display: none;
   }
   .settings-footer-links > * {
     flex-shrink: 0 !important;
+  }
+  .a4-print-toolbar {
+    padding: 8px 10px !important;
+    gap: 6px !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .a4-print-toolbar .a4-toolbar-subtitle {
+    display: none !important;
+  }
+  .a4-print-toolbar .a4-action-row {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+  .a4-print-toolbar .a4-action-row > button {
+    padding: 6px 8px !important;
+    font-size: 0.76rem !important;
+    justify-content: center !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .header-btn-eyecare.is-running {
+    width: 32px !important;
+    padding: 0 !important;
+    position: relative !important;
+  }
+  .header-btn-eyecare.is-running .eyecare-countdown-text {
+    position: absolute !important;
+    bottom: -4px !important;
+    right: -4px !important;
+    background: #059669 !important;
+    color: #ffffff !important;
+    font-size: 9px !important;
+    line-height: 1.1 !important;
+    padding: 1px 3px !important;
+    border-radius: 6px !important;
+    pointer-events: none !important;
   }
 }
 
@@ -1250,9 +1288,14 @@ body.light-mode .chat-textarea::placeholder {
   color: #000;
   font-size: 0.68rem;
   font-weight: 800;
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 6px;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.2;
 }
 
 .camera-card-desc {
@@ -1642,6 +1685,13 @@ body.eink-mode .capsule-profile-item .capsule-select,
 body.eink-mode .capsule-grade-item .capsule-select,
 body.eink-mode .capsule-subject-item .capsule-select {
   color: #000000 !important;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  background-color: transparent !important;
+  background-repeat: no-repeat !important;
+  background-position: right 5px center !important;
+  background-size: 11px 11px !important;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23000000' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
 }
 
@@ -1803,6 +1853,76 @@ body.light-mode .formula-item-card button {
   border-color: #cbd5e1 !important;
 }
 
+body.light-mode .message blockquote {
+  background: #f1f5f9 !important;
+  border-left-color: #2563eb !important;
+  color: #1e293b !important;
+}
+
+body.light-mode .message code {
+  background: #e2e8f0 !important;
+  color: #b91c1c !important;
+}
+
+body.light-mode .message pre {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+
+body.light-mode .message pre code {
+  background: transparent !important;
+  color: #0f172a !important;
+}
+
+/* ☀️ 浅色模式穿透适配：家长锁与 PIN 圆点高对比度（深色沉浸考场 .knowledge-test-modal 保持护眼暗底亮金高对比度） */
+body.light-mode .parent-gate-card {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2) !important;
+}
+
+body.light-mode .parent-gate-card h3 {
+  color: #0f172a !important;
+}
+
+body.light-mode .parent-gate-card .reason-text {
+  color: #b45309 !important;
+}
+
+body.light-mode .parent-gate-card .sub-text {
+  color: #475569 !important;
+}
+
+body.light-mode .parent-gate-card .gate-close-btn {
+  background: #f1f5f9 !important;
+  color: #334155 !important;
+  border-color: #cbd5e1 !important;
+}
+
+body.light-mode .parent-gate-card input,
+body.light-mode .parent-gate-card select {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  border-color: #94a3b8 !important;
+}
+
+body.light-mode .parent-gate-card .pin-dot {
+  border: 2px solid #475569 !important;
+  background: #e2e8f0 !important;
+}
+
+body.light-mode .parent-gate-card .pin-dot.filled {
+  background: #2563eb !important;
+  border-color: #1d4ed8 !important;
+}
+
+body.light-mode .parent-gate-card .numpad-btn {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
 body.light-mode .settings-modal .settings-cancel-btn {
   background: #f1f5f9 !important;
   color: #334155 !important;
@@ -1882,9 +2002,21 @@ body.eink-mode select,
 body.eink-mode input,
 body.eink-mode textarea {
   border: 1.5px solid #000000 !important;
-  background: #ffffff !important;
+  background-color: #ffffff !important;
   color: #000000 !important;
   font-weight: 700 !important;
+}
+
+body.eink-mode .capsule-select {
+  border: none !important;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  background-color: transparent !important;
+  background-repeat: no-repeat !important;
+  background-position: right 5px center !important;
+  background-size: 11px 11px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23000000' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
 }
 
 /* 根治墨水屏按钮内部子元素继承内联 #ffffff 导致“白底白字”盲块 */
@@ -1958,6 +2090,20 @@ body.eink-mode .trace-modal-card div,
 body.eink-mode .formula-modal-card div {
   background-color: transparent !important;
   background-image: none !important;
+}
+
+/* 墨水屏护眼模式选中态强反差黑底白字（压过上方通配 *，确保考卷单选/多选/判断与公式 Tab 选中一目了然） */
+body.eink-mode button[aria-pressed="true"],
+body.eink-mode button[aria-pressed="true"] *,
+body.eink-mode .knowledge-test-modal button[aria-pressed="true"],
+body.eink-mode .knowledge-test-modal button[aria-pressed="true"] *,
+body.eink-mode .formula-modal-card button[aria-pressed="true"],
+body.eink-mode .formula-modal-card button[aria-pressed="true"] * {
+  background: #000000 !important;
+  background-color: #000000 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  border-color: #000000 !important;
 }
 
 body.eink-mode .mistake-item {

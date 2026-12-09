@@ -415,7 +415,7 @@ export default function ParentalGate({
     }
     if (isAdminScope && resetUseSecret) {
       if (!resetSecretInput.trim()) {
-        setErrorMsg('请输入站长管理密钥 (ADMIN_SETUP_SECRET 或 API_TOKEN)');
+        setErrorMsg('请输入有效的站长管理密钥或系统访问令牌');
         return;
       }
     } else if (!securityAnswer.trim()) {
@@ -590,7 +590,7 @@ export default function ParentalGate({
               <span className="gate-shield-icon" style={{ fontSize: '2.2rem' }}>🔑</span>
               <h3 style={{ margin: '6px 0 4px', color: '#f8fafc' }}>站长密钥直登</h3>
               <p style={{ margin: 0, fontSize: '0.84rem', color: '#94a3b8' }}>
-                支持粘贴服务端初始化密钥 (ADMIN_SETUP_SECRET) 或主令牌直登管理控制台
+                支持粘贴站长管理密钥或系统主令牌直登管理控制台
               </p>
             </div>
             {errorMsg && (
@@ -756,7 +756,7 @@ export default function ParentalGate({
             {isAdminScope && resetUseSecret ? (
               <input
                 type="password"
-                placeholder="请输入站长密钥 (ADMIN_SETUP_SECRET 或 API_TOKEN)"
+                placeholder="请输入站长管理密钥或系统主令牌"
                 aria-label="站长重置密钥"
                 value={resetSecretInput}
                 onChange={e => { setResetSecretInput(e.target.value); setErrorMsg(''); }}
@@ -871,7 +871,7 @@ export default function ParentalGate({
                     type="password"
                     value={setupSecret}
                     onChange={e => { setSetupSecret(e.target.value); setErrorMsg(''); }}
-                    placeholder="🔑 站长初始化密钥 (ADMIN_SETUP_SECRET)"
+                    placeholder="🔑 请输入站长管理初始化密钥"
                     aria-label="服务端初始化密钥"
                     style={{ ...inputStyle, textAlign: 'center', fontSize: '0.84rem' }}
                   />

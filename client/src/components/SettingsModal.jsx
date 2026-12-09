@@ -697,7 +697,7 @@ export default function SettingsModal({
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
                     <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      ☁️ 换机 / 清缓存防丢（同步错题本与 VIP）
+                      ☁️ 换机 / 清缓存防丢（当前孩子档案同步，多孩请分别生成）
                     </span>
                     <button
                       type="button"
@@ -710,9 +710,9 @@ export default function SettingsModal({
                           setRecoveryCode(data.recovery_code);
                           try {
                             await navigator.clipboard.writeText(data.recovery_code);
-                            setRecoveryStatus({ type: 'success', text: '✅ 已生成并复制档案同步码！请发到微信备忘保存，1 年内可在任意设备一键找回错题本与 VIP。' });
+                            setRecoveryStatus({ type: 'success', text: `✅ 已生成并复制「${currentProfile?.name || '当前孩子'}」专属同步码！多孩家庭请切换档案分别生成保存，1 年内可一键找回错题本与 VIP。` });
                           } catch {
-                            setRecoveryStatus({ type: 'success', text: '✅ 已生成档案同步码，请长按下方输入框全选复制保存。' });
+                            setRecoveryStatus({ type: 'success', text: `✅ 已生成「${currentProfile?.name || '当前孩子'}」专属同步码，请长按下方输入框全选复制保存。` });
                           }
                         } catch (err) {
                           setRecoveryStatus({ type: 'error', text: `❌ ${err?.message || '生成同步码失败'}` });
@@ -728,10 +728,11 @@ export default function SettingsModal({
                         borderRadius: '8px',
                         fontSize: '0.78rem',
                         fontWeight: 700,
-                        cursor: recoveryBusy ? 'wait' : 'pointer'
+                        cursor: recoveryBusy ? 'wait' : 'pointer',
+                        whiteSpace: 'nowrap'
                       }}
                     >
-                      🔑 生成并复制同步码
+                      🔑 生成「{currentProfile?.name || '当前'}」同步码
                     </button>
                   </div>
 
@@ -1818,15 +1819,15 @@ export default function SettingsModal({
                   保障学生端与后端 API 安全通信的身份凭据。留空或点击右侧按钮可填入出厂官方标准令牌。
                 </p>
 
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <input
                     type={showApiToken ? 'text' : 'password'}
                     value={localApiToken}
                     onChange={(e) => setLocalApiToken(e.target.value)}
                     placeholder="API Token (如: ait_...)"
                     style={{
-                      flex: 1,
-                      minWidth: 0,
+                      flex: '1 1 200px',
+                      minWidth: '180px',
                       padding: '10px 12px',
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',
@@ -1896,15 +1897,15 @@ export default function SettingsModal({
                   留空默认为当前同源相对路径；打包为原生移动端 App 或跨域局域网时，可填写谷歌云或内网 IP 地址。
                 </p>
 
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <input
                     type="text"
                     value={localBackendUrl}
                     onChange={(e) => setLocalBackendUrl(e.target.value)}
                     placeholder="如: https://ai-tutor-79709693345.asia-east1.run.app (留空为同源)"
                     style={{
-                      flex: 1,
-                      minWidth: 0,
+                      flex: '1 1 200px',
+                      minWidth: '180px',
                       padding: '10px 12px',
                       borderRadius: '10px',
                       background: 'rgba(0, 0, 0, 0.35)',
@@ -1974,7 +1975,7 @@ export default function SettingsModal({
           }}
         >
           <div className="settings-footer-links" style={{ fontSize: '0.75rem', color: 'var(--text-secondary, #94a3b8)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span>曾练私教 v1.8.7</span>
+            <span>曾练私教 v1.8.8</span>
             <span style={{ opacity: 0.75 }}>· 1-12年级全科全版本</span>
             <button
               type="button"

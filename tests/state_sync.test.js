@@ -29,14 +29,14 @@ describe('Cloud StateSync SQLite Persistence Tests', () => {
       const badFile = path.join(persistDir, 'mistakes.db');
       fs.writeFileSync(badFile, 'not-a-sqlite-file');
       assert.equal(isValidSqliteFile(badFile), false, 'Corrupted small file must be rejected');
-      assert.equal(restoreSqliteFromPersistDir(), false, 'Corrupted snapshot must not overwrite local DB');
+      assert.equal(await restoreSqliteFromPersistDir(), false, 'Corrupted snapshot must not overwrite local DB');
 
       // 构造合法 SQLite 3 文件头且大小 >= 4096 字节
       const fakeValid = Buffer.alloc(8192, 0);
       Buffer.from('SQLite format 3\0', 'utf8').copy(fakeValid, 0);
       fs.writeFileSync(badFile, fakeValid);
       assert.equal(isValidSqliteFile(badFile), true, 'Valid SQLite header file should pass');
-      assert.equal(restoreSqliteFromPersistDir(), true, 'Should restore valid persisted snapshot to local path');
+      assert.equal(await restoreSqliteFromPersistDir(), true, 'Should restore valid persisted snapshot to local path');
       assert.equal(fs.existsSync(localDbPath), true, 'Restored local DB file should exist');
       assert.equal(fs.statSync(localDbPath).size, 8192);
     } finally {

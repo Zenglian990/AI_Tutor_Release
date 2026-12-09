@@ -10,6 +10,10 @@ client/node_modules/
 # Secrets
 .env
 .env.*
+data/api_token
+data/db_key
+data/parent_session_secret
+data/parent_view_secret
 
 # Logs & temp
 logs/

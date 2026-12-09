@@ -18,9 +18,9 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Native status bar & navigation bar immersion
+        // 适配挖孔屏安全区与系统软键盘 adjustResize，避免顶栏与状态栏重叠或软键盘遮挡底部输入框
         Window window = getWindow();
-        WindowCompat.setDecorFitsSystemWindows(window, false);
+        WindowCompat.setDecorFitsSystemWindows(window, true);
         window.setStatusBarColor(Color.parseColor("#0f172a"));
         window.setNavigationBarColor(Color.parseColor("#0a0f1d"));
 

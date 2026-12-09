@@ -110,6 +110,9 @@ function AppInner() {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [viewDashboard, setViewDashboard] = useState(false);
   const isSubmittingRef = useRef(false);
+  const streamAbortRef = useRef(null);
+  const chatContainerRef = useRef(null);
+  const activeContextRef = useRef({ pid: '', grade: '7_up', subject: '数学' });
   const [showReportModal, setShowReportModal] = useState(false);
   const [showKnowledgeTest, setShowKnowledgeTest] = useState(false);
   const [showScratchpad, setShowScratchpad] = useState(false);
@@ -511,20 +514,52 @@ function AppInner() {
     if (!isLoading) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, isLoading]);
 
+  // 实时同步当前活跃上下文（档案/年级/学科），供流式回调校验防跨科串档
+  activeContextRef.current = {
+    pid: currentProfileId,
+    grade: currentProfile?.grade || '7_up',
+    subject: selectedSubject
+  };
+
+  // 返回今日看板时滚回顶部，防止顶部问候语被顶栏裁切一半
+  useEffect(() => {
+    if (viewDashboard && chatContainerRef.current) {
+      try {
+        chatContainerRef.current.scrollTop = 0;
+      } catch {}
+    }
+  }, [viewDashboard]);
+
   // Sync messages to server (exclude transient offline guidance & error notices)
-  const syncMessages = useCallback(async (currentMessages, explicitGrade = currentProfile?.grade || '7_up', explicitSubject = selectedSubject) => {
+  const syncMessages = useCallback(async (
+    currentMessages,
+    explicitGrade = currentProfile?.grade || '7_up',
+    explicitSubject = selectedSubject,
+    explicitProfileId = currentProfileId
+  ) => {
     try {
       const persistableMessages = (currentMessages || []).filter(m => !m.isTransient && m.role !== 'system_notice');
       await authFetch('/api/chat-history', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile_id: currentProfileId, messages: persistableMessages, grade: explicitGrade, subject: explicitSubject })
+        body: JSON.stringify({
+          profile_id: explicitProfileId || currentProfileId,
+          messages: persistableMessages,
+          grade: explicitGrade,
+          subject: explicitSubject
+        })
       });
     } catch (e) { console.error('Failed to sync messages:', e); }
   }, [currentProfileId, currentProfile?.grade, selectedSubject]);
 
-  // 切换档案/年级/科目时，清理残留的章节导航、待发预览题图和错因标签浮层，防止跨科串图/串章
+  // 切换档案/年级/科目时，立即中止旧流式响应并清理残留的章节导航、待发预览题图和错因标签浮层，防止跨科串档覆盖历史
   useEffect(() => {
+    if (streamAbortRef.current) {
+      try { streamAbortRef.current.abort(); } catch {}
+      streamAbortRef.current = null;
+      isSubmittingRef.current = false;
+      setIsLoading(false);
+    }
     setActiveChapterData(null);
     setMistakeTagPrompt(null);
     setImageFile(null);
@@ -599,7 +634,7 @@ function AppInner() {
       isCancelled = true;
       controller.abort();
       if (messagesRef.current.length > 0) {
-        syncMessages(messagesRef.current, activeGrade, activeSubject);
+        syncMessages(messagesRef.current, activeGrade, activeSubject, activeProfileId);
       }
     };
   }, [currentProfileId, currentProfile?.grade, selectedSubject, syncMessages, sessionReady]);
@@ -1074,6 +1109,22 @@ function AppInner() {
 
     setMessages(prev => [...prev, { id: genMsgId(), role: 'ai', text: '思考中...', sources: [] }]);
 
+    const reqCtx = {
+      pid: currentProfileId,
+      grade: gradeRef.current || currentProfile?.grade || '7_up',
+      subject: subjectRef.current || selectedSubject
+    };
+    const streamController = new AbortController();
+    if (streamAbortRef.current) {
+      try { streamAbortRef.current.abort(); } catch {}
+    }
+    streamAbortRef.current = streamController;
+    const isSameReqCtx = () => {
+      if (streamController.signal.aborted) return false;
+      const cur = activeContextRef.current;
+      return cur.pid === reqCtx.pid && cur.grade === reqCtx.grade && cur.subject === reqCtx.subject;
+    };
+
     let response;
     let uploadedImageForRetry = currentImage;
     const isTransientFetchFailure = (err) => {
@@ -1139,10 +1190,10 @@ function AppInner() {
           fd.append('image', uploadImageFile);
           fd.append('query', userQuery);
           fd.append('history', JSON.stringify(historyContext));
-          fd.append('profile_id', currentProfileId);
+          fd.append('profile_id', reqCtx.pid);
           fd.append('student_name', currentProfile?.name || '');
-          if (gradeRef.current) fd.append('grade', gradeRef.current);
-          if (subjectRef.current) fd.append('subject', subjectRef.current);
+          if (reqCtx.grade) fd.append('grade', reqCtx.grade);
+          if (reqCtx.subject) fd.append('subject', reqCtx.subject);
           if (editionRef.current) fd.append('edition', editionRef.current);
           fd.append('socratic', socraticLevel);
           fd.append('model', visionModel);
@@ -1152,9 +1203,10 @@ function AppInner() {
         // 瞬时网络波动/Cloud Run冷启动自动退避重试 1 次，显著降低手机拍题偶发掉线
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
-            response = await authFetch('/api/chat-vision', { method: 'POST', body: buildVisionFormData() });
+            response = await authFetch('/api/chat-vision', { method: 'POST', body: buildVisionFormData(), signal: streamController.signal });
             break;
           } catch (visionFetchErr) {
+            if (visionFetchErr?.name === 'AbortError' || !isSameReqCtx()) return;
             if (attempt === 0 && isTransientFetchFailure(visionFetchErr)) {
               setMessages(prev => {
                 const lastMsg = prev[prev.length - 1];
@@ -1172,10 +1224,10 @@ function AppInner() {
       } else {
         const chatPayload = JSON.stringify({
           query: userQuery,
-          grade: gradeRef.current || undefined,
-          subject: subjectRef.current || undefined,
+          grade: reqCtx.grade || undefined,
+          subject: reqCtx.subject || undefined,
           history: historyContext,
-          profile_id: currentProfileId,
+          profile_id: reqCtx.pid,
           student_name: currentProfile?.name || '',
           socratic: socraticLevel,
           feynman_mode: isFeynmanMode,
@@ -1189,10 +1241,12 @@ function AppInner() {
             response = await authFetch('/api/chat', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: chatPayload
+              body: chatPayload,
+              signal: streamController.signal
             });
             break;
           } catch (chatFetchErr) {
+            if (chatFetchErr?.name === 'AbortError' || !isSameReqCtx()) return;
             if (attempt === 0 && isTransientFetchFailure(chatFetchErr)) {
               await new Promise(r => setTimeout(r, 1000));
               continue;
@@ -1201,6 +1255,7 @@ function AppInner() {
           }
         }
       }
+      if (!isSameReqCtx()) return;
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
         throw new Error(String(errorData.error || `服务器响应错误 (状态码: ${response.status})`));
@@ -1218,6 +1273,7 @@ function AppInner() {
       let lastFlushTime = 0;
 
       const flushUpdate = () => {
+        if (!isSameReqCtx()) return;
         setMessages(prev => {
           const lastMsg = prev[prev.length - 1];
           if (lastMsg && lastMsg.role === 'ai') return [...prev.slice(0, -1), { ...lastMsg, text: answerText, sources }];
@@ -1229,8 +1285,13 @@ function AppInner() {
 
       try {
         while (!done) {
+          if (!isSameReqCtx()) {
+            try { await reader.cancel(); } catch {}
+            return;
+          }
           const { value, done: doneReading } = await reader.read();
           done = doneReading;
+          if (!isSameReqCtx()) return;
           if (value) {
             const chunk = decoder.decode(value, { stream: !done });
             const lines = (partialLine + chunk).split('\n');
@@ -1292,8 +1353,9 @@ function AppInner() {
       } finally {
         try { reader.releaseLock(); } catch {}
       }
+      if (!isSameReqCtx()) return;
       flushUpdate(); // Ensure complete stream content is committed to state
-      // 修复持久化竞态覆盖 Bug：使用最终完整回答构造 finalMessages，严禁同步滞后的 messagesRef.current
+      // 修复持久化竞态覆盖 Bug：使用最终完整回答及请求快照 reqCtx 落盘，严禁把旧学科流覆盖写入新学科历史
       const finalAiText = answerText || '抱歉，未能收到有效回复，请重试。';
       const isStreamErr = /未检测到可用大模型\s*API\s*Key|请点击右上角设置.*配置有效密钥/i.test(finalAiText);
       const finalMessages = [
@@ -1303,7 +1365,7 @@ function AppInner() {
       setMessages(finalMessages);
       messagesRef.current = finalMessages;
       if (!isStreamErr) {
-        syncMessages(finalMessages, gradeRef.current, subjectRef.current);
+        syncMessages(finalMessages, reqCtx.grade, reqCtx.subject, reqCtx.pid);
       }
 
       // Proactive Spoken Question & Handover Trigger
@@ -1315,7 +1377,7 @@ function AppInner() {
           setVoiceDialogueMode('speaking');
 
           // Play TTS, and when finished speaking, automatically hand over microphone to student
-          playTTS(answerText, gradeRef.current, () => {
+          playTTS(answerText, reqCtx.grade, () => {
             setVoiceDialogueMode('speaking');
           }, () => {
             // Mentor finishes speaking -> immediately hand over mic to student
@@ -1325,6 +1387,7 @@ function AppInner() {
         }
       }
     } catch (error) {
+      if (error?.name === 'AbortError' || !isSameReqCtx()) return;
       console.error(error);
       const isNetError = isTransientFetchFailure(error);
       if (isNetError && hasImage) {
@@ -1345,8 +1408,8 @@ function AppInner() {
         // Fallback to pure client-side offline Socratic engine for text-only questions
         const offlineSocraticText = generateOfflineSocraticResponse({
           query: userQuery,
-          grade: gradeRef.current || currentProfile?.grade || '7',
-          subject: subjectRef.current || selectedSubject || '数学',
+          grade: reqCtx.grade || '7_up',
+          subject: reqCtx.subject || '数学',
           persona: tutorPersona,
           studentName: currentProfile?.name || '同学'
         });
@@ -1376,8 +1439,11 @@ function AppInner() {
         });
       }
     } finally {
-      isSubmittingRef.current = false;
-      setIsLoading(false);
+      if (streamAbortRef.current === streamController) {
+        streamAbortRef.current = null;
+        isSubmittingRef.current = false;
+        setIsLoading(false);
+      }
     }
   }, [imageFile, isLoading, previewImage, currentProfileId, currentProfile, socraticLevel, syncMessages, isOffline, language, autoRead, startVoiceRecording, chatModel, tutorPersona, selectedSubject, isFeynmanMode]);
 
@@ -1444,8 +1510,32 @@ function AppInner() {
         for (let i = idx - 1; i >= 0; i--) {
           if (msgs[i].role === 'user') {
             if (!userQuery) userQuery = msgs[i].text || '';
-            if (typeof msgs[i].image === 'string' && msgs[i].image.startsWith('data:image/') && msgs[i].image.length < 400000) {
-              userImageUrl = msgs[i].image;
+            const rawImg = msgs[i].imageUrl || msgs[i].image || '';
+            if (typeof rawImg === 'string' && rawImg.startsWith('data:image/') && rawImg.length < 400000) {
+              userImageUrl = rawImg;
+            } else if (typeof rawImg === 'string' && (rawImg.startsWith('data:image/') || rawImg.startsWith('blob:'))) {
+              try {
+                userImageUrl = await new Promise((resolve) => {
+                  const imgEl = new Image();
+                  imgEl.onload = () => {
+                    try {
+                      const maxDim = 960;
+                      const scale = Math.min(1, maxDim / Math.max(imgEl.width || 1, imgEl.height || 1));
+                      const canvas = document.createElement('canvas');
+                      canvas.width = Math.max(1, Math.round(imgEl.width * scale));
+                      canvas.height = Math.max(1, Math.round(imgEl.height * scale));
+                      const ctx = canvas.getContext('2d');
+                      ctx.drawImage(imgEl, 0, 0, canvas.width, canvas.height);
+                      const compressed = canvas.toDataURL('image/jpeg', 0.72);
+                      resolve(compressed.length < 420000 ? compressed : '');
+                    } catch {
+                      resolve('');
+                    }
+                  };
+                  imgEl.onerror = () => resolve('');
+                  imgEl.src = rawImg;
+                });
+              } catch {}
             }
             break;
           }
@@ -1670,7 +1760,7 @@ function AppInner() {
       />
 
       {/* Chat messages */}
-      <div className="chat-container">
+      <div className="chat-container" ref={chatContainerRef}>
         {(messages.length === 0 || viewDashboard) ? (
           <WelcomeDashboard
             currentProfile={currentProfile}

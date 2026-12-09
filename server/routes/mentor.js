@@ -88,9 +88,16 @@ router.get('/mentor/daily-briefing', async (req, res) => {
       const decTags = decryptField(topMistake.tags);
       const decReason = decryptField(topMistake.reason);
       const decQuery = decryptField(topMistake.query);
+      // 净化内部枚举（如 8_up / 7_down / unknown）及重复学科名，杜绝“今日靶向狙击：数学,整页批改,8_up待复盘”
+      const INTERNAL_GRADE_RE = /^(?:[1-9]|1[0-2])_(?:up|down)$/i;
+      const cleanedTagList = String(decTags || '')
+        .split(/[,，、]+/)
+        .map(t => t.trim())
+        .filter(t => t && !INTERNAL_GRADE_RE.test(t) && t.toLowerCase() !== 'unknown' && t !== subject);
+      const displayTarget = cleanedTagList.slice(0, 2).join(' · ') || decReason || `${subject || '核心'}易错题`;
       suggestedMission = {
         type: 'mistake_sniper',
-        title: `今日靶向狙击：${decTags || decReason || '巩固易错题'}`,
+        title: `今日靶向狙击：${displayTarget}`,
         query: decQuery,
         reason: decReason || '曾在该题型存在思维卡点，今天花 3 分钟彻底攻克它！',
         mistakeId: topMistake.id,

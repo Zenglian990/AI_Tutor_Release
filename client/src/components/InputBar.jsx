@@ -132,6 +132,15 @@ const InputBar = React.memo(function InputBar({
     setLocalVal(input);
   }, [input]);
 
+  // 切到语文/英语/历史等非数理学科时自动收起数学符号吸附条，杜绝符号条卡死在文科输入框上方无法关闭
+  const canShowMathSymbols = !isLowerPrimary && isFeatureVisible('mathSymbols', activeGrade, activeSubject);
+  const isHumanitiesSubject = ['语文', '英语', '历史', '地理', '道德与法治', '政治', '思想政治', '道法'].includes(activeSubject || '');
+  useEffect(() => {
+    if (!canShowMathSymbols && showSymbols) {
+      setShowSymbols(false);
+    }
+  }, [canShowMathSymbols, showSymbols]);
+
   const handleFormSubmit = (e) => {
     e.preventDefault();
     if ((localVal.trim() || previewImage) && !isLoading) {
@@ -333,20 +342,24 @@ const InputBar = React.memo(function InputBar({
           <button
             type="button"
             className="quick-hint-chip"
-            title={isLowerPrimary ? '给我第一步画图或列式小提示，不要直接给答案' : '给草稿纸上的第一步画线或公式支架，不要直接给答案'}
+            title={isHumanitiesSubject ? '帮我拆解本题审题关键词与答题切入思路，不要直接给答案' : (isLowerPrimary ? '给我第一步画图或列式小提示，不要直接给答案' : '给草稿纸上的第一步画线或公式支架，不要直接给答案')}
             disabled={isLoading}
-            onClick={() => onSubmit(null, isLowerPrimary
-              ? '老师，请教我画个小图或列出第一步算式，让我自己算出来！'
-              : '老师，请给我草稿纸上的【第一步动笔支架】（辅助线画法或公式首步），引导我动手算！')}
+            onClick={() => onSubmit(null, isHumanitiesSubject
+              ? '老师，请帮我圈出这道题的关键词并提示第一步审题与答题思路，让我自己先组织答案！'
+              : (isLowerPrimary
+                  ? '老师，请教我画个小图或列出第一步算式，让我自己算出来！'
+                  : '老师，请给我草稿纸上的【第一步动笔支架】（辅助线画法或公式首步），引导我动手算！'))}
           >
-            {isLowerPrimary ? '🖍️ 第一步小提示' : '✏️ 动笔支架'}
+            {isHumanitiesSubject ? '🔍 审题思路提示' : (isLowerPrimary ? '🖍️ 第一步小提示' : '✏️ 动笔支架')}
           </button>
           <button
             type="button"
             className="quick-hint-chip"
             title="出一道同类型母题考考我，检验我是否真正掌握"
             disabled={isLoading}
-            onClick={() => onSubmit(null, "老师，请出一道同类型的【母题变式微测题】考考我，我算完发给您！")}
+            onClick={() => onSubmit(null, isHumanitiesSubject
+              ? '老师，请围绕这个考点出一道同类型的【同步巩固练习题】考考我，我答完发给您点评！'
+              : '老师，请出一道同类型的【母题变式微测题】考考我，我算完发给您！')}
           >
             🔥 举一反三闯关
           </button>
@@ -463,8 +476,8 @@ const InputBar = React.memo(function InputBar({
         </div>
       )}
 
-      {/* 快捷数学理化符号吸附条 */}
-      {showSymbols && (
+      {/* 快捷数学理化符号吸附条（严格受学科门禁控制，切文科自动关闭） */}
+      {showSymbols && canShowMathSymbols && (
         <div className="math-symbols-scroll-bar" style={{
           display: 'flex',
           alignItems: 'center',

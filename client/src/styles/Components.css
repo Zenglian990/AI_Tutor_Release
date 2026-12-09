@@ -107,14 +107,22 @@
     padding: 12px 12px 10px;
   }
   .mistake-header-actions {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    overflow: visible !important;
     padding-bottom: 2px;
   }
-  .mistake-header-actions::-webkit-scrollbar {
-    display: none;
+  .mistake-header-actions .mistake-btn {
+    padding: 6px 4px !important;
+    font-size: 0.72rem !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    justify-content: center !important;
+    text-align: center !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    box-sizing: border-box !important;
   }
 }
 
@@ -213,6 +221,12 @@ body.light-mode .header {
 
 body.light-mode .capsule-select {
   color: #0f172a !important;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  background-repeat: no-repeat !important;
+  background-position: right 5px center !important;
+  background-size: 11px 11px !important;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23334155' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") !important;
 }
 
@@ -227,7 +241,7 @@ body.light-mode .header-btn-icon {
   color: #0f172a;
 }
 
-body.light-mode .mistake-modal h2 {
+body.light-mode .mistake-modal:not(.knowledge-test-modal) h2 {
   color: #1d4ed8 !important;
 }
 

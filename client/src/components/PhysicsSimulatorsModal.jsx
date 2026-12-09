@@ -114,8 +114,8 @@ export default function PhysicsSimulatorsModal({
       padding: '8px', boxSizing: 'border-box'
     }}>
       <div style={{
-        background: '#ffffff', borderRadius: '20px', width: '100%', maxWidth: 'min(780px, calc(100vw - 16px))',
-        maxHeight: '94vh', overflowY: 'auto', overflowX: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
+        background: '#ffffff', color: '#0f172a', borderRadius: '20px', width: '100%', maxWidth: 'min(780px, calc(100vw - 16px))',
+        maxHeight: '94dvh', overflowY: 'auto', overflowX: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
         display: 'flex', flexDirection: 'column', boxSizing: 'border-box'
       }}>
         {/* Top Header */}

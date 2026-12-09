@@ -647,7 +647,7 @@ export default function AdminConsoleModal({
       padding: '16px'
     }}>
       <div className="admin-modal-card" style={{
-        width: '100%', maxWidth: '780px', maxHeight: '92vh', background: '#ffffff',
+        width: '100%', maxWidth: '780px', maxHeight: '92dvh', background: '#ffffff', color: '#0f172a',
         borderRadius: '20px', overflow: 'hidden', display: 'flex', flexDirection: 'column',
         boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.2)'
       }}>

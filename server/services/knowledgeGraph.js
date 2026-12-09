@@ -1388,15 +1388,19 @@ function getCrossGradeRootCause(query, subject = '数学', currentGrade = '7_up'
   }
 
   if (matchedNodes.length === 0) {
-    const fallbackNode = subject === '物理' ? KNOWLEDGE_GRAPH['phys_density'] : KNOWLEDGE_GRAPH['math_rational_operations'];
-    if (!fallbackNode) return null;
-    return {
-      currentNode: fallbackNode,
-      rootCauseNode: fallbackNode,
-      chainPath: [{ id: fallbackNode.id, name: fallbackNode.name, grade: fallbackNode.grade, isCurrent: true, isRoot: true, tag: '底层基石 🌟' }],
-      hasCrossGradeGap: false,
-      remedy: buildRemedyCard(fallbackNode, fallbackNode)
-    };
+    // 严格学科与学段隔离：仅初高中数学（7-12年级）未命中具体节点时允许回退基础运算基石；小学与所有非数学学科一律返回 null，严禁向语文/英语/小学强塞七上数学
+    const gradeNum = parseInt(String(currentGrade || '').replace(/\D/g, ''), 10) || 0;
+    if (subject === '数学' && gradeNum >= 7 && KNOWLEDGE_GRAPH['math_rational_operations']) {
+      const fallbackNode = KNOWLEDGE_GRAPH['math_rational_operations'];
+      return {
+        currentNode: fallbackNode,
+        rootCauseNode: fallbackNode,
+        chainPath: [{ id: fallbackNode.id, name: fallbackNode.name, grade: fallbackNode.grade, isCurrent: true, isRoot: true, tag: '底层基石 🌟' }],
+        hasCrossGradeGap: false,
+        remedy: buildRemedyCard(fallbackNode, fallbackNode)
+      };
+    }
+    return null;
   }
 
   const currentNode = matchedNodes[0];

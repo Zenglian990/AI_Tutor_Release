@@ -80,19 +80,19 @@ export default function StatsDashboard({ currentProfileId, profiles, onClose }) 
         />
       </div>
       <div className="mistake-modal theme-adaptive-modal" style={{ padding: 'clamp(14px, 3vw, 24px)', background: 'var(--bg-secondary, #1e293b)', color: 'var(--text-primary, #f8fafc)', maxWidth: '640px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', gap: '8px', flexWrap: 'wrap' }}>
-          <h2 style={{ color: 'var(--accent-color, #60a5fa)', margin: 0, fontSize: 'clamp(1.05rem, 3.8vw, 1.35rem)' }}>📊 {profileName} 的学习报表</h2>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', gap: '8px', flexWrap: 'nowrap' }}>
+          <h2 style={{ color: 'var(--accent-color, #60a5fa)', margin: 0, fontSize: 'clamp(1rem, 3.6vw, 1.3rem)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>📊 {profileName} 的学习报表</h2>
+          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 }}>
             {stats && !error && (
               <button
                 onClick={handleGenerateShareCard}
                 className="mistake-btn"
-                style={{ borderColor: '#f59e0b', color: '#f59e0b', background: 'rgba(245, 158, 11, 0.1)', display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap', fontSize: '0.82rem', padding: '6px 10px' }}
+                style={{ borderColor: '#f59e0b', color: '#f59e0b', background: 'rgba(245, 158, 11, 0.1)', display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap', fontSize: '0.78rem', padding: '5px 8px' }}
               >
                 📢 伴读周报图
               </button>
             )}
-            <button onClick={onClose} aria-label="关闭数据看板" style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary, #94a3b8)', cursor: 'pointer', fontSize: '20px', padding: '4px 8px' }}>✕</button>
+            <button onClick={onClose} aria-label="关闭数据看板" style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary, #94a3b8)', cursor: 'pointer', fontSize: '20px', padding: '4px 6px', flexShrink: 0 }}>✕</button>
           </div>
         </div>
 

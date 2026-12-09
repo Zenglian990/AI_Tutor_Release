@@ -66,7 +66,7 @@ export default function MembershipModal({ isOpen, onClose }) {
       padding: '16px'
     }}>
       <div style={{
-        width: '100%', maxWidth: '680px', maxHeight: '90vh', background: '#ffffff',
+        width: '100%', maxWidth: '680px', maxHeight: '90dvh', background: '#ffffff', color: '#0f172a',
         borderRadius: '20px', overflow: 'hidden', display: 'flex', flexDirection: 'column',
         boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.2)'
       }}>
@@ -216,15 +216,16 @@ export default function MembershipModal({ isOpen, onClose }) {
                   特权码格式为 VIP-XXXX-XXXX-XXXX（不区分大小写，激活后特权时间自动累加）
                 </div>
 
-                <div style={{ display: 'flex', gap: '10px' }}>
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <input
                     type="text"
                     value={keyCodeInput}
                     onChange={e => setKeyCodeInput(e.target.value)}
                     placeholder="请输入您的特权激活码，如：VIP-A1B2-C3D4-E5F6"
                     style={{
-                      flex: 1, padding: '12px 14px', borderRadius: '10px', border: '1px solid #c084fc',
-                      fontSize: '0.95rem', fontFamily: 'monospace', textTransform: 'uppercase', outline: 'none'
+                      flex: '1 1 200px', minWidth: 0, padding: '12px 14px', borderRadius: '10px', border: '1px solid #c084fc',
+                      background: '#ffffff', color: '#0f172a',
+                      fontSize: '0.95rem', fontFamily: 'monospace', textTransform: 'uppercase', outline: 'none', boxSizing: 'border-box'
                     }}
                   />
                   <button
@@ -232,8 +233,8 @@ export default function MembershipModal({ isOpen, onClose }) {
                     onClick={handleRedeem}
                     style={{
                       background: 'linear-gradient(135deg, #7e22ce, #6b21a8)',
-                      color: '#ffffff', border: 'none', padding: '0 24px', borderRadius: '10px',
-                      fontWeight: 'bold', fontSize: '0.92rem', cursor: redeeming ? 'wait' : 'pointer'
+                      color: '#ffffff', border: 'none', padding: '11px 22px', borderRadius: '10px',
+                      fontWeight: 'bold', fontSize: '0.92rem', cursor: redeeming ? 'wait' : 'pointer', whiteSpace: 'nowrap', flexShrink: 0
                     }}
                   >
                     {redeeming ? '核销中...' : '立即激活'}

@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState, useMemo } from 'react';
 import confetti from 'canvas-confetti';
+import { playTTS } from '../utils/tts';
 
 function buildMasteryQuestions(chapterName, subject = '数学', grade = '7_up') {
   const cName = chapterName || '当前章节';
@@ -96,10 +97,50 @@ function buildMasteryQuestions(chapterName, subject = '数学', grade = '7_up') 
         }
       ];
     }
+    if (s !== '数学') {
+      return [
+        {
+          id: 1,
+          question: `学习小学${s}《${cName}》时，遇到新的字词、句子或课文片段，第一步最有效的方法是：`,
+          options: [
+            'A. 放慢速度朗读两遍，圈出重点字词并结合上下文理解意思',
+            'B. 跳过生字生词，只看图片猜内容',
+            'C. 一遍不读直接背诵结论',
+            'D. 随便抄写两遍就结束'
+          ],
+          correct: 0,
+          explanation: `小学${s}重在多读多悟，圈画关键词语并结合上下文语境理解最扎实。`
+        },
+        {
+          id: 2,
+          question: `在《${cName}》练习中遇到读不懂或记不牢的内容，下面哪种做法最能帮你真正学会？`,
+          options: [
+            'A. 结合生活情景大声读出来，试着用自己的话讲给爸爸妈妈听',
+            'B. 直接看答案抄上去不再思考',
+            'C. 跳过去假装已经学会',
+            'D. 死记硬背不理解意思'
+          ],
+          correct: 0,
+          explanation: '大声朗读并用自己的话复述，能帮小朋友把语文和英语知识记得又快又牢。'
+        },
+        {
+          id: 3,
+          question: `完成《${cName}》课后作业后，怎样检查才能减少漏字、错字或审题粗心？`,
+          options: [
+            'A. 把写好的答案小声通读一遍，检查有没有漏字、错别字和标点',
+            'B. 写完马上合上作业本',
+            'C. 只看第一题不管后面',
+            'D. 随便改几个字交差'
+          ],
+          correct: 0,
+          explanation: '出声复读检查错别字、漏字与标点，是小学语言学科零粗心拿满分的好习惯。'
+        }
+      ];
+    }
     return [
       {
         id: 1,
-        question: `学习小学《${cName}》这一单元时，遇到应用题或计算题，第一步应该先做什么？`,
+        question: `学习小学数学《${cName}》这一单元时，遇到应用题或计算题，第一步应该先做什么？`,
         options: [
           'A. 认真读两遍题目，圈出已知数字和问题要求',
           'B. 不看题目条件，直接把所有数字加起来',
@@ -107,11 +148,11 @@ function buildMasteryQuestions(chapterName, subject = '数学', grade = '7_up') 
           'D. 只看最后一个字就下笔'
         ],
         correct: 0,
-        explanation: '审清题目条件与问题，圈画关键词，是小学阶段零粗心拿满分的黄金习惯。'
+        explanation: '审清题目条件与问题，圈画关键词，是小学数学零粗心拿满分的黄金习惯。'
       },
       {
         id: 2,
-        question: `在《${cName}》计算或朗读背诵遇到卡壳时，哪种办法最能帮你真正学会？`,
+        question: `在《${cName}》计算或理解数量关系遇到卡壳时，哪种办法最能帮你真正学会？`,
         options: [
           'A. 借助画图、小棒/计数器等实物模型把道理讲清楚',
           'B. 直接抄写答案不再思考',
@@ -119,11 +160,11 @@ function buildMasteryQuestions(chapterName, subject = '数学', grade = '7_up') 
           'D. 死记结果不问为什么'
         ],
         correct: 0,
-        explanation: '小学阶段通过画图和动手演示把抽象概念可视化，理解最牢固。'
+        explanation: '小学数学通过画图和动手演示把抽象概念可视化，理解最牢固。'
       },
       {
         id: 3,
-        question: `做完《${cName}》练习题之后，怎样检查才能避免“会做却算错”？`,
+        question: `做完《${cName}》数学练习题之后，怎样检查才能避免“会做却算错”？`,
         options: [
           'A. 把答案代回题目条件验证一遍，并检查单位和作答',
           'B. 写完马上合上本子不看',
@@ -131,46 +172,87 @@ function buildMasteryQuestions(chapterName, subject = '数学', grade = '7_up') 
           'D. 不用管题目单位'
         ],
         correct: 0,
-        explanation: '代入检验与核对单位/答语是小学数学和语文阅读答题的满分收官步骤。'
+        explanation: '代入检验与核对单位答语是小学数学答题的满分收官步骤。'
       }
     ];
   }
 
-  // 高中 10–12 年级专属高阶思维题（贴合新高考逻辑，绝不写“中考”）
+  // 高中 10–12 年级专属高阶思维题（按文/理严格分流，杜绝高中语英政史弹出斜率/增根/向量量纲）
   if (isHigh) {
+    const isHighHumanities = ['语文', '英语', '历史', '政治', '思想政治', '道德与法治', '地理'].includes(s);
+    if (isHighHumanities) {
+      return [
+        {
+          id: 1,
+          question: `在高中${s}《${cName}》核心模块中，分析材料题或阅读主观题时，最容易忽略的前提条件是：`,
+          options: [
+            'A. 紧扣题干限定语、时代/语篇背景与材料主旨，分层次提取采分要点',
+            'B. 脱离原文语境，只背一段万能模板直接照搬',
+            'C. 忽略题干设问角度，把背过的知识点全部堆砌上去',
+            'D. 只凭第一印象概括，不回溯原文关键句验证'
+          ],
+          correct: 0,
+          explanation: `新高考${s}主观题高频失分点在于脱离语境套模板，精准审清设问限定与原文依据才是关键。`
+        },
+        {
+          id: 2,
+          question: `在构建高中${s}《${cName}》的知识体系时，实现稳步提分的核心方法是：`,
+          options: [
+            'A. 串联核心主线与常见设问模型，对比高频易混概念并总结规范答题术语',
+            'B. 只机械刷选择题，从不复盘错因与文本逻辑',
+            'C. 只记零散碎点，不梳理篇章结构或时代脉络',
+            'D. 遇到陌生材料题直接放弃思考'
+          ],
+          correct: 0,
+          explanation: '将零散考点串成脉络并积累规范学科术语，才能在陌生情境题中稳定拿高分。'
+        },
+        {
+          id: 3,
+          question: `面对高中${s}《${cName}》综合大题，规范作答以拿满采分点的最佳策略是：`,
+          options: [
+            'A. 分点编号作答，观点先行并结合文本/史实/语境具体阐释，逻辑闭环',
+            'B. 写一大段不分点且无核心关键词的散漫感想',
+            'C. 只写一句宽泛结论，不做任何结合材料的分析',
+            'D. 照抄整段题干原文充字数'
+          ],
+          correct: 0,
+          explanation: '高考人文学科阅卷采点给分，“观点明确 + 分点清晰 + 紧扣材料”是最稳妥的高分规范。'
+        }
+      ];
+    }
     return [
       {
         id: 1,
-        question: `在高中《${cName}》核心模块中，分析关键性质或推导定理时，最容易忽略的前提条件是：`,
+        question: `在高中${s}《${cName}》核心模块中，分析关键性质或推导定理时，最容易忽略的前提条件是：`,
         options: [
-          'A. 定义域边界、特例情况（如参数为 0 / 斜率不存在 / 临界状态）的分类讨论',
-          'B. 只验证一个特殊数值即可推广到全部实数范围',
+          'A. 定义域边界、特例情况（如参数为 0 / 临界状态 / 约束条件）的分类讨论',
+          'B. 只验证一个特殊数值即可推广到全部范围',
           'C. 忽略题目中的隐含约束直接套用二级结论',
-          'D. 无需检验等价变形是否产生增根或漏解'
+          'D. 无需检验推导过程中的等价性与适用条件'
         ],
         correct: 0,
-        explanation: '新高考压轴题高频失分点正是定义域限制与参数分类讨论（如斜率不存在、临界端点）。'
+        explanation: '新高考理科压轴题高频失分点正是定义域限制与临界状态分类讨论。'
       },
       {
         id: 2,
-        question: `在构建《${cName}》的高中知识网络时，实现从“会做单题”到“通解通法”跃升的关键在于：`,
+        question: `在构建高中${s}《${cName}》的知识网络时，实现从“会做单题”到“通解通法”跃升的关键在于：`,
         options: [
-          'A. 提炼核心数学/科学模型，将数形结合、转化与化归思想贯穿同类母题',
+          'A. 提炼核心科学模型，将数形结合、转化与守恒思想贯穿同类母题',
           'B. 机械刷题但不归纳题型结构与错因',
           'C. 只背最终结论，不理解公式推导来源',
           'D. 每次遇到新情境都重新从零试错'
         ],
         correct: 0,
-        explanation: '高中学科强调模型抽象、数形结合与转化化归，掌握母题结构才能以不变应万变。'
+        explanation: '高中理科强调模型抽象、数形结合与转化化归，掌握母题结构才能以不变应万变。'
       },
       {
         id: 3,
-        question: `针对《${cName}》的高考综合压轴题，规范书面表达以拿满步骤分的最佳策略是：`,
+        question: `针对高中${s}《${cName}》的高考综合压轴题，规范书面表达以拿满步骤分的最佳策略是：`,
         options: [
           'A. 关键定理依据、核心方程与必要结论清晰呈现，逻辑链条严密无跳步',
           'B. 只写最终数值结果省略推导过程',
           'C. 把草稿纸上试探的错误思路全部抄到答题卡上',
-          'D. 忽略向量方向、单位量纲或有效数字要求'
+          'D. 忽略方向符号、单位量纲或有效数字要求'
         ],
         correct: 0,
         explanation: '高考阅卷按采分点给分，核心公式、临界判断与严谨结论缺一不可。'
@@ -509,6 +591,7 @@ export default function ChapterStepper({
           .then(d => {
             if (d?.success && Array.isArray(d.questions) && d.questions.length >= 2) {
               const letters = ['A', 'B', 'C', 'D'];
+              setSelectedAnswers({});
               setDynamicQuestions(d.questions.map((q, i) => ({
                 id: q.id || (i + 1),
                 question: q.question,
@@ -576,11 +659,12 @@ export default function ChapterStepper({
     <>
       <div className="chapter-stepper-bar glass-panel animate-fade-in" style={{
         position: 'relative',
+        flexShrink: 0,
         width: 'calc(100% - 24px)',
         maxWidth: '860px',
-        margin: '8px auto 4px',
-        zIndex: 40,
-        padding: '10px 14px',
+        margin: '6px auto',
+        zIndex: 12,
+        padding: '8px 12px',
         display: 'flex',
         flexWrap: 'wrap',
         justifyContent: 'space-between',
@@ -656,12 +740,14 @@ export default function ChapterStepper({
                   <span style={{ fontSize: '0.85rem', color: '#a78bfa' }}>《{activeChapterData.name}》</span>
                 </h3>
                 <p style={{ margin: '4px 0 0', color: '#94a3b8', fontSize: '0.78rem' }}>
-                  答对 2 题及以上即可点亮本单元通关金星，杜绝“无实质学习虚假通关”！
+                  {(parseInt(String(currentGrade || '7').replace(/\D/g, ''), 10) || 7) <= 3
+                    ? '答对 2 道小闯关题，就能点亮本单元通关小金星啦 🌟'
+                    : '答对 2 题及以上即可点亮本单元通关金星，扎实检验掌握度！'}
                 </p>
               </div>
               <button
                 onClick={() => setShowMasteryModal(false)}
-                style={{ background: 'transparent', border: 'none', color: '#94a3b8', fontSize: '1.2rem', cursor: 'pointer' }}
+                style={{ background: 'transparent', border: 'none', color: '#94a3b8', fontSize: '1.2rem', cursor: 'pointer', flexShrink: 0 }}
               >
                 ✕
               </button>
@@ -669,22 +755,44 @@ export default function ChapterStepper({
 
             {/* Questions Body */}
             <div style={{ padding: '20px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              {quizLoading && (
-                <div style={{ textAlign: 'center', padding: '12px', fontSize: '0.84rem', color: '#93c5fd', background: 'rgba(59,130,246,0.1)', borderRadius: '10px' }}>
-                  ⏳ 正在结合当前年级与章节《{activeChapterData.name}》动态生成专属通关测评题...
+              {quizLoading ? (
+                <div style={{ textAlign: 'center', padding: '28px 16px', fontSize: '0.88rem', color: '#93c5fd', background: 'rgba(59,130,246,0.1)', borderRadius: '12px', lineHeight: 1.7 }}>
+                  ⏳ 正在结合当前年级与章节《{activeChapterData.name}》动态生成专属通关测评题，请稍候...
                 </div>
-              )}
-              {questions.map((q, idx) => {
+              ) : questions.map((q, idx) => {
                 const userChoice = selectedAnswers[q.id];
                 const isCorrect = userChoice === q.correct;
+                const isLowerPrimaryGrade = (parseInt(String(currentGrade || '7').replace(/\D/g, ''), 10) || 7) <= 3;
                 return (
                   <div key={q.id} style={{
                     background: 'rgba(255, 255, 255, 0.03)', borderRadius: '12px',
                     border: '1px solid rgba(255, 255, 255, 0.08)', padding: '14px'
                   }}>
-                    <div style={{ color: '#e2e8f0', fontSize: '0.92rem', fontWeight: 600, marginBottom: '10px' }}>
-                      <span style={{ color: '#818cf8', marginRight: '6px' }}>第 {idx + 1} 题:</span>
-                      {q.question}
+                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px', color: '#e2e8f0', fontSize: '0.92rem', fontWeight: 600, marginBottom: '10px' }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ color: '#818cf8', marginRight: '6px' }}>第 {idx + 1} 题:</span>
+                        {q.question}
+                      </div>
+                      {isLowerPrimaryGrade && (
+                        <button
+                          type="button"
+                          onClick={() => playTTS(`${q.question}。${(q.options || []).join('。')}`, currentGrade)}
+                          title="点击语音读题"
+                          style={{
+                            flexShrink: 0,
+                            padding: '3px 8px',
+                            borderRadius: '10px',
+                            border: '1px solid rgba(96, 165, 250, 0.45)',
+                            background: 'rgba(59, 130, 246, 0.16)',
+                            color: '#93c5fd',
+                            fontSize: '0.74rem',
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          🔊 读题
+                        </button>
+                      )}
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {q.options.map((opt, optIdx) => {
