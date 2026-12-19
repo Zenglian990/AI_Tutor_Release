@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { getTranslation } from '../utils/i18n';
 import { useAppStore } from '../store/useStore';
+import { getEyeCareState, subscribeEyeCare, formatEyeCareBadge } from '../utils/eyeCareTimerStore';
 
 export const GRADES = [
   { value: '', label: '全部年级' },
@@ -45,14 +46,25 @@ export function getValidSubjectsForGrade(grade) {
       { value: '道德与法治', label: '思想政治' },
     ];
   }
-  const isPrimary = ['1_', '2_', '3_', '4_', '5_', '6_'].some(prefix => gradeStr.startsWith(prefix)) ||
-                    ['1', '2', '3', '4', '5', '6'].includes(gradeStr);
-  if (isPrimary) {
+  const isPrimaryLower12 = ['1_', '2_'].some(prefix => gradeStr.startsWith(prefix)) ||
+                           ['1', '2'].includes(gradeStr);
+  if (isPrimaryLower12) {
+    // 严格遵守义务教育新课标：小学 1-2 年级不开设英语，仅提供语文/数学
+    return [
+      { value: '', label: '全部科目' },
+      { value: '语文', label: '语文' },
+      { value: '数学', label: '数学' },
+    ];
+  }
+  const isPrimaryUpper36 = ['3_', '4_', '5_', '6_'].some(prefix => gradeStr.startsWith(prefix)) ||
+                           ['3', '4', '5', '6'].includes(gradeStr);
+  if (isPrimaryUpper36) {
     return [
       { value: '', label: '全部科目' },
       { value: '语文', label: '语文' },
       { value: '数学', label: '数学' },
       { value: '英语', label: '英语' },
+      { value: '科学', label: '科学' },
     ];
   }
   if (gradeStr.startsWith('7')) {
@@ -117,6 +129,8 @@ export default function Header({
   onOpenStats, eyeCareBadgeText
 }) {
   const { language, isEinkMode, toggleEinkMode, tutorPersona, setTutorPersona, chatModel, setChatModel } = useAppStore();
+  const liveEyeState = useSyncExternalStore(subscribeEyeCare, getEyeCareState, getEyeCareState);
+  const effectiveEyeBadge = eyeCareBadgeText || formatEyeCareBadge(liveEyeState);
   const normalizedSocratic = socraticLevel === 'socratic' ? 'guided' : socraticLevel;
   const currentSocratic = SOCRATIC_LEVELS.find(l => l.value === normalizedSocratic) || SOCRATIC_LEVELS[1];
   const nextSocratic = SOCRATIC_LEVELS[(SOCRATIC_LEVELS.findIndex(l => l.value === normalizedSocratic) + 1) % SOCRATIC_LEVELS.length];
@@ -179,7 +193,7 @@ export default function Header({
             aria-label="选择学生档案"
             title={`当前学生：${currentProfile?.name || '同学'}`}
           >
-            {profiles?.map(p => <option key={p.id} value={p.id}>👤 {p.name}</option>)}
+            {profiles?.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             <option value="ADD_NEW">➕ 新建档案...</option>
           </select>
         </div>
@@ -203,7 +217,7 @@ export default function Header({
             aria-label="选择年级"
             title="切换年级教材"
           >
-            {GRADES.map(g => <option key={g.value} value={g.value}>{g.label}</option>)}
+            {GRADES.filter(g => g.value !== '').map(g => <option key={g.value} value={g.value}>{g.label}</option>)}
           </select>
         </div>
 
@@ -252,7 +266,7 @@ export default function Header({
           <button
             onClick={onOpenGamification}
             className="header-btn-pill header-btn-streak"
-            title="多邻国式连续学习连胜榜 · 查看连胜周历与同桌小明羁绊"
+            title="连续学习连胜榜 · 查看连胜周历与学伴成长记录"
             aria-label="打开连续学习连胜榜"
             style={{
               background: 'linear-gradient(135deg, rgba(249, 115, 22, 0.25), rgba(234, 88, 12, 0.15))',
@@ -309,15 +323,27 @@ export default function Header({
         {onOpenEyeCare && (
           <button
             onClick={onOpenEyeCare}
-            className={`header-btn-icon header-btn-eyecare ${eyeCareBadgeText ? 'is-running' : ''}`}
-            title={eyeCareBadgeText ? `视力守护运行中 (${eyeCareBadgeText})，点击打开` : '国际眼科 20-20-20 视力守护与专注番茄钟'}
+            className={`header-btn-icon header-btn-eyecare ${effectiveEyeBadge ? 'is-running' : ''}`}
+            title={effectiveEyeBadge ? `视力守护运行中 (${effectiveEyeBadge})，点击打开` : '国际眼科 20-20-20 视力守护与专注番茄钟'}
             aria-label="打开视力守护番茄钟"
-            style={eyeCareBadgeText ? { position: 'relative', width: 'auto', padding: '0 8px', gap: '4px', fontSize: '0.76rem', color: '#34d399', borderColor: 'rgba(16,185,129,0.4)' } : undefined}
+            style={effectiveEyeBadge ? { width: 'auto', padding: '0 7px', gap: '4px', fontSize: '0.76rem', color: '#34d399', borderColor: 'rgba(16,185,129,0.45)' } : undefined}
           >
-            <span>🌿</span>
-            {eyeCareBadgeText && (
-              <span className="eyecare-countdown-text" style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>
-                {eyeCareBadgeText.split(':')[0]}m
+            <span className="eyecare-leaf-icon" aria-hidden="true">🌿</span>
+            {effectiveEyeBadge && (
+              <span
+                className="eyecare-countdown-text"
+                style={{
+                  fontVariantNumeric: 'tabular-nums',
+                  fontWeight: 700,
+                  background: '#059669',
+                  color: '#ffffff',
+                  fontSize: '0.68rem',
+                  lineHeight: 1.2,
+                  padding: '1px 5px',
+                  borderRadius: '999px'
+                }}
+              >
+                {effectiveEyeBadge.split(':')[0]}m
               </span>
             )}
           </button>
@@ -329,7 +355,7 @@ export default function Header({
             title="生成今日微信学情战报海报"
             aria-label="生成今日学情战报"
           >
-            🌟
+            🏅
           </button>
         )}
 

@@ -1,7 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import html2canvas from 'html2canvas';
 import { BRAND_NAME } from '../config/brand';
 import { saveOrShareImage } from '../utils/nativeShare';
+import { computeSafeHtml2CanvasScale } from '../utils/image';
+import { authFetch } from '../store/useStore';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 function getStageLabel(gradeCode) {
   const num = parseInt(String(gradeCode || '7').replace(/\D/g, ''), 10) || 7;
@@ -17,6 +20,7 @@ function getStageLabel(gradeCode) {
 export default function DailyAchievementCardModal({
   isOpen,
   onClose,
+  profileId = '',
   studentName = '同学',
   currentGrade = '7_up',
   subject = '数学',
@@ -27,9 +31,39 @@ export default function DailyAchievementCardModal({
 }) {
   const [copied, setCopied] = useState(false);
   const [exportingImg, setExportingImg] = useState(false);
+  const [serverSummary, setServerSummary] = useState(null);
   const cardRef = useRef(null);
+  useModalBehavior(isOpen, onClose, { label: '今日学情战报海报' });
+
+  // 打开时从后端拉取今日真实全科汇总（与家长便签/统计看板保持单一事实源，切科不归零且不混入昨天历史）
+  useEffect(() => {
+    if (!isOpen || !profileId) return;
+    let active = true;
+    const controller = new AbortController();
+    const qs = new URLSearchParams({
+      profile_id: profileId,
+      grade: currentGrade || '7_up',
+      subject: subject || '数学',
+      student_name: studentName || '同学'
+    });
+    authFetch(`/api/parent/daily-memo?${qs.toString()}`, { signal: controller.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then(json => {
+        if (active && json && json.success) setServerSummary(json);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      try { controller.abort(); } catch {}
+    };
+  }, [isOpen, profileId, currentGrade, subject, studentName]);
 
   if (!isOpen) return null;
+
+  const effectiveMinutes = serverSummary ? (serverSummary.activeMinutes || 0) : studyMinutes;
+  const effectiveTurns = serverSummary ? (serverSummary.todayChatCount || 0) : masteredCount;
+  const effectiveReviewed = serverSummary ? (serverSummary.todayMistakesSolved || 0) : 0;
+  const effectiveSubject = (serverSummary && serverSummary.activeSubject) ? serverSummary.activeSubject : subject;
 
   const cleanTopics = (Array.isArray(recentTopics) ? recentTopics : [])
     .map(t => String(t || '').replace(/\[ACTION_[A-Z0-9_]+\]\s*/g, '').trim())
@@ -39,8 +73,9 @@ export default function DailyAchievementCardModal({
     if (!cardRef.current || exportingImg) return;
     setExportingImg(true);
     try {
+      const safeScale = computeSafeHtml2CanvasScale(cardRef.current, 2);
       const canvas = await html2canvas(cardRef.current, {
-        scale: 2,
+        scale: safeScale,
         backgroundColor: '#ffffff',
         useCORS: true
       });
@@ -65,33 +100,50 @@ export default function DailyAchievementCardModal({
   });
 
   const { stage, examTarget } = getStageLabel(currentGrade);
-  const hasRealStudy = studyMinutes > 0 || masteredCount > 0 || feynmanStars > 0;
   const safeStars = Math.max(0, Math.min(5, Number(feynmanStars) || 0));
+  const hasRealStudy = effectiveMinutes > 0 || effectiveTurns > 0 || effectiveReviewed > 0;
 
   const shareText = hasRealStudy
-    ? `【AI 专属私教 · 今日真实学情日报】\n` +
+    ? `【${BRAND_NAME} · 今日真实学情日报】\n` +
       `📅 日期：${todayStr}\n` +
-      `👤 学生：${studentName}（${stage} · ${subject}）\n` +
-      `⏱️ 今日真实专注：${studyMinutes} 分钟\n` +
-      `🎯 互动攻克题目：${masteredCount} 轮/道\n` +
+      `👤 学生：${studentName}（${stage} · ${effectiveSubject}）\n` +
+      `⏱️ 今日真实专注：${effectiveMinutes} 分钟\n` +
+      `🎯 互动攻克题目：${effectiveTurns} 轮${effectiveReviewed > 0 ? ` · 复盘错题 ${effectiveReviewed} 道` : ''}\n` +
       `🌟 费曼讲题认证：${safeStars > 0 ? '⭐'.repeat(safeStars) : '今日待挑战'}\n` +
       `👨‍🏫 伴学寄语：“保持每日稳步推导与错题复盘，${examTarget}，稳扎稳打！”`
-    : `【AI 专属私教 · 今日学情日报】\n📅 日期：${todayStr}\n👤 学生：${studentName}（${stage}）\n今日暂未产生有效学习记录，完成 1 次名师答疑、口算或错题复盘后即可生成专属战报！`;
+    : `【${BRAND_NAME} · 今日学情日报】\n📅 日期：${todayStr}\n👤 学生：${studentName}（${stage}）\n今日暂未产生有效学习记录，完成 1 次名师答疑、速算或错题复盘后即可生成专属战报！`;
 
   const handleCopyText = () => {
-    navigator.clipboard?.writeText(shareText);
+    try {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(shareText);
+      } else if (typeof document.execCommand === 'function') {
+        const ta = document.createElement('textarea');
+        ta.value = shareText;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+    } catch {}
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
   };
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, width: '100%', height: '100dvh',
-      background: 'rgba(15, 23, 42, 0.88)', backdropFilter: 'blur(10px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '12px', paddingBottom: 'max(12px, env(safe-area-inset-bottom))', boxSizing: 'border-box'
-    }}>
-      <div style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="每日学情战报海报"
+      onClick={(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}
+      style={{
+        position: 'fixed', inset: 0, width: '100%', height: '100dvh',
+        background: 'rgba(15, 23, 42, 0.88)', backdropFilter: 'blur(10px)',
+        display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1300,
+        padding: '12px', paddingBottom: 'max(12px, env(safe-area-inset-bottom))', boxSizing: 'border-box'
+      }}
+    >
+      <div className="daily-achievement-modal-card" style={{
         background: '#ffffff', color: '#0f172a', borderRadius: '24px', width: '100%', maxWidth: '480px',
         maxHeight: '92dvh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
         display: 'flex', flexDirection: 'column'
@@ -109,7 +161,7 @@ export default function DailyAchievementCardModal({
               background: 'rgba(255,255,255,0.15)',
               padding: '3px 10px', borderRadius: '20px', fontSize: '0.75rem', fontWeight: 700, color: '#fef08a'
             }}>
-              🌟 AI 专属私教 · 每日真实战报 ({stage})
+              🏅 {BRAND_NAME} · 每日真实战报 ({stage})
             </span>
             <span style={{ fontSize: '0.76rem', color: '#c7d2fe' }}>{todayStr}</span>
           </div>
@@ -127,11 +179,11 @@ export default function DailyAchievementCardModal({
             background: 'rgba(255,255,255,0.1)', padding: '12px', borderRadius: '16px'
           }}>
             <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fef08a' }}>{studyMinutes}</div>
+              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#fef08a' }}>{effectiveMinutes}</div>
               <div style={{ fontSize: '0.72rem', color: '#c7d2fe' }}>专注时长 (分)</div>
             </div>
             <div style={{ textAlign: 'center', borderLeft: '1px solid rgba(255,255,255,0.2)', borderRight: '1px solid rgba(255,255,255,0.2)' }}>
-              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#86efac' }}>{masteredCount}</div>
+              <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#86efac' }}>{effectiveTurns}</div>
               <div style={{ fontSize: '0.72rem', color: '#c7d2fe' }}>有效研讨 (轮)</div>
             </div>
             <div style={{ textAlign: 'center' }}>
@@ -149,13 +201,13 @@ export default function DailyAchievementCardModal({
             <>
               <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '14px', border: '1px solid #e2e8f0' }}>
                 <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', marginBottom: '8px' }}>
-                  🎯 今日真实研讨足迹（{subject}）：
+                  🎯 今日真实研讨足迹（{effectiveSubject}）：
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.82rem', color: '#334155' }}>
                   {cleanTopics.length > 0 ? cleanTopics.slice(0, 3).map((topic, idx) => (
                     <div key={idx}>• {topic}</div>
                   )) : (
-                    <div>• 已完成 {masteredCount} 轮启发式互动学习，保持了独立思考节奏</div>
+                    <div>• 今日已完成 {effectiveTurns} 轮启发式互动学习{effectiveReviewed > 0 ? `并复盘 ${effectiveReviewed} 道错题` : ''}，保持了独立思考节奏</div>
                   )}
                 </div>
               </div>
@@ -166,7 +218,7 @@ export default function DailyAchievementCardModal({
                   <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#86198f' }}>伴学评语：</span>
                 </div>
                 <p style={{ margin: 0, fontSize: '0.82rem', color: '#701a75', lineHeight: '1.5' }}>
-                  “{studentName}今天真实投入了 {studyMinutes} 分钟思考练习。建议睡前花 3 分钟翻看错题本巩固记忆，{examTarget}，稳步前行！”
+                  “{studentName}今天真实投入了 {effectiveMinutes} 分钟思考练习。建议睡前花 3 分钟翻看错题本巩固记忆，{examTarget}，稳步前行！”
                 </p>
               </div>
             </>

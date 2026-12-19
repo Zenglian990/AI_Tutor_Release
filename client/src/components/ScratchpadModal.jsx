@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { authFetch, useAppStore } from '../store/useStore';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
   const { currentProfile } = useAppStore();
@@ -10,14 +11,11 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
   const [color, setColor] = useState('#2563eb'); // default blue pen
   const [lineWidth, setLineWidth] = useState(3);
   const [gridMode, setGridMode] = useState('grid'); // 'blank', 'grid', 'coordinate', 'tian'
-  const [palmRejection, setPalmRejection] = useState(() => {
-    try {
-      return localStorage.getItem('scratchpad_palm_rejection') === 'true';
-    } catch {
-      return false;
-    }
-  });
+  // 默认不持久化禁用触摸，仅在主动开启会话级「仅电容笔」开关或笔尖落屏期间防掌触，彻底杜绝手指永久锁死
+  const [palmRejection, setPalmRejection] = useState(false);
+  const activePenDownRef = useRef(false);
   const pointerActiveRef = useRef(false);
+  const canvasSizeRef = useRef({ width: 800, height: 500, dpr: 1 });
   
   // Dynamic Geometry & Function Sandbox States
   const [dynamicSandbox, setDynamicSandbox] = useState(null); // null | 'dynamic_point' | 'parabola_slider'
@@ -37,6 +35,15 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
 
   // Stroke Timing Recording & Scribble Cleaning States
   const strokesRef = useRef([]); // array of strokes: { color, lineWidth, tool, points: [{x, y, t}] }
+  useModalBehavior(isOpen, onClose, {
+    label: '全屏互动电子草稿纸',
+    beforeClose: () => {
+      if ((strokesRef.current?.length || 0) > 0 && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+        return window.confirm('草稿纸上还有尚未提交的手写演算过程，确定要关闭并清空吗？');
+      }
+      return true;
+    }
+  });
   const currentStrokeRef = useRef(null);
   const [isReplaying, setIsReplaying] = useState(false);
   const replayCancelRef = useRef(false);
@@ -264,35 +271,80 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
     }
   }, [drawCubicBezierSplineSegment]);
 
-  // Init canvas size once on open (切换底纹不清空已有笔迹！)
+  // Init canvas size once on open (乘以 DPR 清晰渲染，切换底纹/缩放容器保留逻辑笔迹不糊化不拉伸)
   const canvasInitializedRef = useRef(false);
+  const configureCanvasDpr = useCallback((canvas) => {
+    const rect = canvas.getBoundingClientRect();
+    const logicalW = Math.max(1, Math.round(rect.width || canvasSizeRef.current.width || 800));
+    const logicalH = Math.max(1, Math.round(rect.height || canvasSizeRef.current.height || 500));
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const targetW = Math.round(logicalW * dpr);
+    const targetH = Math.round(logicalH * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    canvasSizeRef.current = { width: logicalW, height: logicalH, dpr };
+    const ctx = canvas.getContext('2d');
+    if (ctx && typeof ctx.setTransform === 'function') ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, width: logicalW, height: logicalH, dpr };
+  }, []);
+
   useEffect(() => {
     if (!isOpen) {
       canvasInitializedRef.current = false;
+      activePenDownRef.current = false;
       return;
     }
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    const { ctx, width, height } = configureCanvasDpr(canvas);
     if (!canvasInitializedRef.current) {
-      const rect = canvas.getBoundingClientRect();
-      canvas.width = rect.width || 800;
-      canvas.height = rect.height || 500;
       canvasInitializedRef.current = true;
-      const ctx = canvas.getContext('2d');
-      drawBackground(ctx, canvas.width, canvas.height);
+      drawBackground(ctx, width, height);
       const initialUrl = canvas.toDataURL();
       strokesRef.current = [];
       strokesHistoryRef.current = [[]];
       setHistory([initialUrl]);
       setHistoryStep(0);
     } else {
-      // 仅切换底纹：重绘背景并完整保留已写笔迹
-      const ctx = canvas.getContext('2d');
-      drawBackground(ctx, canvas.width, canvas.height);
+      // 仅切换底纹：重绘背景并完整保留已写矢量笔迹
+      drawBackground(ctx, width, height);
       redrawAllStrokes(ctx, strokesRef.current);
     }
-  }, [isOpen, gridMode, drawBackground, redrawAllStrokes]);
+  }, [isOpen, gridMode, drawBackground, redrawAllStrokes, configureCanvasDpr]);
+
+  // 监听容器尺寸变化（旋转屏幕/软键盘弹出），离屏按矢量笔迹无损重绘防止拉伸模糊
+  useEffect(() => {
+    if (!isOpen || typeof ResizeObserver === 'undefined') return undefined;
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    const target = canvas.parentElement || canvas;
+    let rafId = null;
+    const observer = new ResizeObserver(() => {
+      if (!canvasInitializedRef.current) return;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const c = canvasRef.current;
+        if (!c) return;
+        const rect = c.getBoundingClientRect();
+        const nextW = Math.max(1, Math.round(rect.width || 0));
+        const nextH = Math.max(1, Math.round(rect.height || 0));
+        const nextDpr = Math.min(window.devicePixelRatio || 1, 3);
+        const cur = canvasSizeRef.current;
+        if (nextW === cur.width && nextH === cur.height && nextDpr === cur.dpr) return;
+        const { ctx, width, height } = configureCanvasDpr(c);
+        drawBackground(ctx, width, height);
+        redrawAllStrokes(ctx, strokesRef.current);
+      });
+    });
+    observer.observe(target);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [isOpen, configureCanvasDpr, drawBackground, redrawAllStrokes]);
 
   // Undo / Redo (同步回退/前进 strokesRef，消除过程回放诈尸)
   const handleUndo = () => {
@@ -300,11 +352,13 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
     const newStep = historyStep - 1;
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
+    const { width, height, dpr } = canvasSizeRef.current;
     const img = new Image();
     img.src = history[newStep];
     img.onload = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0);
+      if (ctx && typeof ctx.setTransform === 'function') ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
       if (strokesHistoryRef.current[newStep]) {
         strokesRef.current = strokesHistoryRef.current[newStep].map(s => ({ ...s, points: [...(s.points || [])] }));
       }
@@ -317,11 +371,13 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
     const newStep = historyStep + 1;
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
+    const { width, height, dpr } = canvasSizeRef.current;
     const img = new Image();
     img.src = history[newStep];
     img.onload = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0);
+      if (ctx && typeof ctx.setTransform === 'function') ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
       if (strokesHistoryRef.current[newStep]) {
         strokesRef.current = strokesHistoryRef.current[newStep].map(s => ({ ...s, points: [...(s.points || [])] }));
       }
@@ -384,9 +440,11 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
 
+    const { width, height, dpr } = canvasSizeRef.current;
+    if (ctx && typeof ctx.setTransform === 'function') ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     setIsReplaying(true);
     replayCancelRef.current = false;
-    drawBackground(ctx, canvas.width, canvas.height);
+    drawBackground(ctx, width, height);
 
     const strokes = [...strokesRef.current];
     let strokeIdx = 0;
@@ -394,7 +452,7 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
 
     const step = () => {
       if (replayCancelRef.current) {
-        drawBackground(ctx, canvas.width, canvas.height);
+        drawBackground(ctx, width, height);
         redrawAllStrokes(ctx, strokes);
         setIsReplaying(false);
         return;
@@ -462,7 +520,9 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    drawBackground(ctx, canvas.width, canvas.height);
+    const { width, height, dpr } = canvasSizeRef.current;
+    if (ctx && typeof ctx.setTransform === 'function') ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawBackground(ctx, width, height);
     redrawAllStrokes(ctx, cleaned);
     saveState();
 
@@ -474,12 +534,14 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    drawBackground(ctx, canvas.width, canvas.height);
+    const { width, height, dpr } = canvasSizeRef.current;
+    if (ctx && typeof ctx.setTransform === 'function') ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawBackground(ctx, width, height);
     strokesRef.current = [];
     saveState();
   };
 
-  // Coordinates helper with viewport scale correction and active stylus pressure
+  // Coordinates helper in CSS logical pixel space (matches ctx.setTransform(dpr,0,0,dpr,0,0))
   const getCoordinates = (e) => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0, pressure: 0.5 };
@@ -488,8 +550,10 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
     const clientX = isTouch ? e.touches[0].clientX : e.clientX;
     const clientY = isTouch ? e.touches[0].clientY : e.clientY;
     const pressure = (typeof e.pressure === 'number' && e.pressure > 0) ? e.pressure : 0.5;
-    const scaleX = rect.width ? (canvas.width / rect.width) : 1;
-    const scaleY = rect.height ? (canvas.height / rect.height) : 1;
+    const logicalW = canvasSizeRef.current.width || rect.width || 1;
+    const logicalH = canvasSizeRef.current.height || rect.height || 1;
+    const scaleX = rect.width ? (logicalW / rect.width) : 1;
+    const scaleY = rect.height ? (logicalH / rect.height) : 1;
     return {
       x: (clientX - rect.left) * scaleX,
       y: (clientY - rect.top) * scaleY,
@@ -606,19 +670,14 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
     saveState();
   };
 
-  // Pointer Event Handlers with Tablet Stylus Palm Rejection (Apple Pencil / S-Pen / Active Stylus)
+  // Pointer Event Handlers: 仅在笔尖实际贴屏期间或手动开启会话级「仅电容笔」开关时防误触，永不写入 localStorage 锁死手指
   const handlePointerDown = (e) => {
-    // Palm rejection: Ignore touch gestures (palm/finger) when palm rejection is active
-    if (palmRejection && e.pointerType === 'touch') {
+    if (e.pointerType === 'pen') {
+      activePenDownRef.current = true;
+    }
+    if (e.pointerType === 'touch' && (palmRejection || activePenDownRef.current)) {
       e.preventDefault();
       return;
-    }
-    // Auto-detect stylus: If a pen is used on tablet, automatically turn on palm rejection
-    if (e.pointerType === 'pen' && !palmRejection) {
-      setPalmRejection(true);
-      try {
-        localStorage.setItem('scratchpad_palm_rejection', 'true');
-      } catch {}
     }
     pointerActiveRef.current = true;
     try {
@@ -630,7 +689,7 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
   };
 
   const handlePointerMove = (e) => {
-    if (palmRejection && e.pointerType === 'touch') {
+    if (e.pointerType === 'touch' && (palmRejection || activePenDownRef.current)) {
       e.preventDefault();
       return;
     }
@@ -638,7 +697,10 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
   };
 
   const handlePointerUp = (e) => {
-    if (palmRejection && e.pointerType === 'touch') {
+    if (e.pointerType === 'pen') {
+      activePenDownRef.current = false;
+    }
+    if (e.pointerType === 'touch' && (palmRejection || activePenDownRef.current)) {
       e.preventDefault();
       return;
     }
@@ -708,13 +770,13 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
   if (!isOpen) return null;
 
   return (
-    <div className="modal-overlay" style={{
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="沉浸式演练草稿纸与白板" style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(6px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
+      display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1500,
       padding: '8px', paddingBottom: 'max(8px, env(safe-area-inset-bottom))', userSelect: 'none', WebkitUserSelect: 'none', boxSizing: 'border-box'
     }}>
-      <div style={{
+      <div className="scratchpad-modal-card" style={{
         width: '100%', maxWidth: '960px', height: '94dvh', maxHeight: '780px',
         background: '#ffffff', color: '#0f172a', borderRadius: '14px', overflow: 'hidden',
         display: 'flex', flexDirection: 'column', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)'
@@ -751,56 +813,59 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
           </div>
         </div>
 
-        {/* Secondary Tools Palette（精简为单/双行紧凑横向可滑工具栏，在 360px 手机上总高 <=100px，释放 600px+ 书写画布） */}
-        <div style={{
-          background: '#f8fafc', borderBottom: '1px solid #e2e8f0', padding: '6px 10px',
+        {/* Secondary Tools Palette（紧凑自适应折行两行布局，360px 零水平截断劈半） */}
+        <div className="scratchpad-toolbar-wrap" style={{
+          background: '#f8fafc', borderBottom: '1px solid #e2e8f0', padding: '6px 8px',
           display: 'flex', flexDirection: 'column', gap: '5px', flexShrink: 0,
           color: '#1e293b'
         }}>
-          {/* Row 1: 核心画笔、颜色、粗细 */}
-          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', gap: '5px', paddingBottom: '1px' }}>
+          {/* Row 1: 核心画笔、颜色、粗细与会话级仅笔开关 */}
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px' }}>
             <button
+              type="button"
               onClick={() => setTool('pen')}
               style={{
-                padding: '4px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', flexShrink: 0,
+                padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', flexShrink: 0,
                 background: tool === 'pen' ? '#3b82f6' : '#ffffff',
                 color: tool === 'pen' ? '#ffffff' : '#334155',
-                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap'
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.74rem', whiteSpace: 'nowrap'
               }}
             >
-              ✏️ 铅笔
+              ✏️铅笔
             </button>
             <button
+              type="button"
               onClick={() => setTool('line')}
               style={{
-                padding: '4px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', flexShrink: 0,
+                padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', flexShrink: 0,
                 background: tool === 'line' ? '#3b82f6' : '#ffffff',
                 color: tool === 'line' ? '#ffffff' : '#334155',
-                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap'
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.74rem', whiteSpace: 'nowrap'
               }}
             >
-              📏 直尺
+              📏直尺
             </button>
             <button
+              type="button"
               onClick={() => setTool('eraser')}
               style={{
-                padding: '4px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', flexShrink: 0,
+                padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', flexShrink: 0,
                 background: tool === 'eraser' ? '#3b82f6' : '#ffffff',
                 color: tool === 'eraser' ? '#ffffff' : '#334155',
-                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap'
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.74rem', whiteSpace: 'nowrap'
               }}
             >
-              🧹 橡皮
+              🧹橡皮
             </button>
 
             {/* Colors */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0, padding: '0 2px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0, padding: '0 2px' }}>
               {['#1e293b', '#2563eb', '#dc2626', '#16a34a', '#d97706'].map(c => (
                 <div
                   key={c}
                   onClick={() => { setColor(c); if (tool === 'eraser') setTool('pen'); }}
                   style={{
-                    width: '18px', height: '18px', borderRadius: '50%', background: c, cursor: 'pointer', flexShrink: 0,
+                    width: '16px', height: '16px', borderRadius: '50%', background: c, cursor: 'pointer', flexShrink: 0,
                     border: color === c && tool !== 'eraser' ? '2px solid #000000' : '1px solid #cbd5e1',
                     transform: color === c && tool !== 'eraser' ? 'scale(1.15)' : 'scale(1)'
                   }}
@@ -812,137 +877,140 @@ export default function ScratchpadModal({ isOpen, onClose, onSendToTutor }) {
               aria-label="画笔粗细"
               value={lineWidth}
               onChange={e => setLineWidth(Number(e.target.value))}
-              style={{ padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', background: '#ffffff', color: '#1e293b', flexShrink: 0 }}
+              style={{ padding: '3px 5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem', background: '#ffffff', color: '#1e293b', flexShrink: 0 }}
             >
-              <option value="2">细(2px)</option>
-              <option value="3">中(3px)</option>
-              <option value="5">粗(5px)</option>
-              <option value="8">标重点</option>
+              <option value="2">细</option>
+              <option value="3">中</option>
+              <option value="5">粗</option>
+              <option value="8">重点</option>
             </select>
 
             <button
-              onClick={() => {
-                setPalmRejection(prev => {
-                  const next = !prev;
-                  try { localStorage.setItem('scratchpad_palm_rejection', String(next)); } catch {}
-                  return next;
-                });
-              }}
+              type="button"
+              aria-pressed={palmRejection}
+              onClick={() => setPalmRejection(prev => !prev)}
               style={{
-                padding: '4px 8px', borderRadius: '6px', flexShrink: 0, whiteSpace: 'nowrap',
+                padding: '4px 6px', borderRadius: '6px', flexShrink: 0, whiteSpace: 'nowrap',
                 border: palmRejection ? '1px solid #059669' : '1px solid #cbd5e1',
                 background: palmRejection ? '#ecfdf5' : '#ffffff',
                 color: palmRejection ? '#047857' : '#334155',
-                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem'
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.74rem'
               }}
-              title="平板手写笔防掌触模式"
+              title="防掌触/仅电容笔模式（默认关闭，仅当前会话生效，不会锁死手指触摸）"
             >
-              ✍️ {palmRejection ? '防掌触: 开' : '防掌触: 关'}
+              ✍️{palmRejection ? '防掌触: 开' : '防掌触: 关'}
             </button>
           </div>
 
-          {/* Row 2: 底纹、撤销/重做、沙盘与清屏 */}
-          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none', gap: '5px', paddingBottom: '1px' }}>
+          {/* Row 2: 底纹、撤销/重做、沙盘与清屏（自适应折行，无最右劈半截断） */}
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px' }}>
             <select
               aria-label="草稿纸底纹模式"
               value={gridMode}
               onChange={e => setGridMode(e.target.value)}
-              style={{ padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem', background: '#ffffff', color: '#1e293b', flexShrink: 0 }}
+              style={{ padding: '3px 5px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.74rem', background: '#ffffff', color: '#1e293b', flexShrink: 0 }}
             >
-              <option value="blank">⬜ 纯白</option>
-              <option value="grid">📐 方格纸</option>
-              <option value="coordinate">📈 坐标系</option>
-              <option value="tian">📝 田字格</option>
+              <option value="blank">⬜纯白</option>
+              <option value="grid">📐方格</option>
+              <option value="coordinate">📈坐标</option>
+              <option value="tian">📝田字</option>
             </select>
 
             <button
+              type="button"
               onClick={handleUndo}
               disabled={historyStep <= 0}
               style={{
-                padding: '4px 8px', borderRadius: '6px', border: '1px solid #94a3b8', flexShrink: 0, whiteSpace: 'nowrap',
+                padding: '4px 6px', borderRadius: '6px', border: '1px solid #94a3b8', flexShrink: 0, whiteSpace: 'nowrap',
                 background: historyStep <= 0 ? '#f1f5f9' : '#ffffff',
                 color: historyStep <= 0 ? '#475569' : '#0f172a',
-                fontWeight: 600, fontSize: '0.78rem',
+                fontWeight: 600, fontSize: '0.74rem',
                 cursor: historyStep <= 0 ? 'not-allowed' : 'pointer',
                 opacity: historyStep <= 0 ? 0.65 : 1
               }}
               title="撤销"
             >
-              ↩️ 撤销
+              ↩撤销
             </button>
             <button
-              onClick={handleCleanScribbles}
-              style={{
-                padding: '4px 8px', borderRadius: '6px', border: '1px solid #f59e0b', flexShrink: 0, whiteSpace: 'nowrap',
-                background: '#fffbeb', color: '#b45309', cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem'
-              }}
-              title="智能检测并清除涂改废迹"
-            >
-              🧹 净化
-            </button>
-            <button
-              onClick={handleReplayStrokes}
-              style={{
-                padding: '4px 8px', borderRadius: '6px', flexShrink: 0, whiteSpace: 'nowrap',
-                border: isReplaying ? '1px solid #ef4444' : '1px solid #3b82f6',
-                background: isReplaying ? '#fef2f2' : '#eff6ff',
-                color: isReplaying ? '#dc2626' : '#1d4ed8',
-                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem'
-              }}
-              title="按笔迹时间轨迹动态回放演算推导过程"
-            >
-              {isReplaying ? '⏹️ 停止' : '▶️ 回放'}
-            </button>
-            <button
-              onClick={() => setDynamicSandbox(prev => prev === 'dynamic_point' ? null : 'dynamic_point')}
-              style={{
-                padding: '4px 8px', borderRadius: '6px', flexShrink: 0, whiteSpace: 'nowrap',
-                border: dynamicSandbox === 'dynamic_point' ? '1px solid #8b5cf6' : '1px solid #cbd5e1',
-                background: dynamicSandbox === 'dynamic_point' ? 'linear-gradient(135deg, #8b5cf6, #6366f1)' : '#ffffff',
-                color: dynamicSandbox === 'dynamic_point' ? '#ffffff' : '#6d28d9',
-                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem'
-              }}
-              title="开启几何动点探究沙盘"
-            >
-              📍 动点
-            </button>
-            <button
-              onClick={() => {
-                setDynamicSandbox(prev => prev === 'parabola_slider' ? null : 'parabola_slider');
-                setGridMode('coordinate');
-              }}
-              style={{
-                padding: '4px 8px', borderRadius: '6px', flexShrink: 0, whiteSpace: 'nowrap',
-                border: dynamicSandbox === 'parabola_slider' ? '1px solid #059669' : '1px solid #cbd5e1',
-                background: dynamicSandbox === 'parabola_slider' ? 'linear-gradient(135deg, #10b981, #059669)' : '#ffffff',
-                color: dynamicSandbox === 'parabola_slider' ? '#ffffff' : '#047857',
-                cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem'
-              }}
-              title="开启二次函数抛物线动态沙盘"
-            >
-              📈 抛物线
-            </button>
-            <button
+              type="button"
               onClick={handleRedo}
               disabled={historyStep >= history.length - 1}
               style={{
-                padding: '4px 8px', borderRadius: '6px', border: '1px solid #94a3b8', flexShrink: 0, whiteSpace: 'nowrap',
+                padding: '4px 6px', borderRadius: '6px', border: '1px solid #94a3b8', flexShrink: 0, whiteSpace: 'nowrap',
                 background: historyStep >= history.length - 1 ? '#f1f5f9' : '#ffffff',
                 color: historyStep >= history.length - 1 ? '#475569' : '#0f172a',
-                fontWeight: 600, fontSize: '0.78rem',
+                fontWeight: 600, fontSize: '0.74rem',
                 cursor: historyStep >= history.length - 1 ? 'not-allowed' : 'pointer',
                 opacity: historyStep >= history.length - 1 ? 0.65 : 1
               }}
               title="重做"
             >
-              ↪️ 重做
+              ↪重做
             </button>
             <button
+              type="button"
+              onClick={handleCleanScribbles}
+              style={{
+                padding: '4px 6px', borderRadius: '6px', border: '1px solid #f59e0b', flexShrink: 0, whiteSpace: 'nowrap',
+                background: '#fffbeb', color: '#b45309', cursor: 'pointer', fontWeight: 600, fontSize: '0.74rem'
+              }}
+              title="智能检测并清除涂改废迹"
+            >
+              🧹净化
+            </button>
+            <button
+              type="button"
+              onClick={handleReplayStrokes}
+              style={{
+                padding: '4px 6px', borderRadius: '6px', flexShrink: 0, whiteSpace: 'nowrap',
+                border: isReplaying ? '1px solid #ef4444' : '1px solid #3b82f6',
+                background: isReplaying ? '#fef2f2' : '#eff6ff',
+                color: isReplaying ? '#dc2626' : '#1d4ed8',
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.74rem'
+              }}
+              title="按笔迹时间轨迹动态回放演算推导过程"
+            >
+              {isReplaying ? '⏹停止' : '▶回放'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDynamicSandbox(prev => prev === 'dynamic_point' ? null : 'dynamic_point')}
+              style={{
+                padding: '4px 6px', borderRadius: '6px', flexShrink: 0, whiteSpace: 'nowrap',
+                border: dynamicSandbox === 'dynamic_point' ? '1px solid #8b5cf6' : '1px solid #cbd5e1',
+                background: dynamicSandbox === 'dynamic_point' ? 'linear-gradient(135deg, #8b5cf6, #6366f1)' : '#ffffff',
+                color: dynamicSandbox === 'dynamic_point' ? '#ffffff' : '#6d28d9',
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.74rem'
+              }}
+              title="开启几何动点探究沙盘"
+            >
+              📍动点
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDynamicSandbox(prev => prev === 'parabola_slider' ? null : 'parabola_slider');
+                setGridMode('coordinate');
+              }}
+              style={{
+                padding: '4px 6px', borderRadius: '6px', flexShrink: 0, whiteSpace: 'nowrap',
+                border: dynamicSandbox === 'parabola_slider' ? '1px solid #059669' : '1px solid #cbd5e1',
+                background: dynamicSandbox === 'parabola_slider' ? 'linear-gradient(135deg, #10b981, #059669)' : '#ffffff',
+                color: dynamicSandbox === 'parabola_slider' ? '#ffffff' : '#047857',
+                cursor: 'pointer', fontWeight: 600, fontSize: '0.74rem'
+              }}
+              title="开启二次函数抛物线动态沙盘"
+            >
+              📈抛物线
+            </button>
+            <button
+              type="button"
               onClick={handleClear}
-              style={{ padding: '4px 8px', borderRadius: '6px', border: '1px solid #fca5a5', background: '#fff', color: '#dc2626', fontWeight: 600, fontSize: '0.78rem', cursor: 'pointer', flexShrink: 0, whiteSpace: 'nowrap' }}
+              style={{ padding: '4px 6px', borderRadius: '6px', border: '1px solid #fca5a5', background: '#fff', color: '#dc2626', fontWeight: 600, fontSize: '0.74rem', cursor: 'pointer', flexShrink: 0, whiteSpace: 'nowrap' }}
               title="清空画板"
             >
-              🗑️ 清空
+              🗑清空
             </button>
           </div>
         </div>

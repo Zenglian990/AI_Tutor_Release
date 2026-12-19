@@ -44,7 +44,7 @@ describe('ChemistryLabModal Component', () => {
     );
 
     // Switch tab
-    const molecularTab = screen.getByText(/微观分子重组 \(2H₂O 拆解\)/);
+    const molecularTab = screen.getByText(/分子重组 \(2H₂O\)|微观分子重组 \(2H₂O 拆解\)/);
     fireEvent.click(molecularTab);
 
     expect(screen.getByText(/质量守恒定律微观本质剖析：/)).toBeDefined();

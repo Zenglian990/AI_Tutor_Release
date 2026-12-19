@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 /**
  * PhysicsSimulatorsModal
@@ -11,16 +12,21 @@ export default function PhysicsSimulatorsModal({
   isOpen,
   onClose,
   onApplyToChat,
-  currentGrade = '8_up'
+  currentGrade
 }) {
-  const isHighSchool = ['10', '11', '12'].some(n => String(currentGrade || '').startsWith(n));
-  const [activeTab, setActiveTab] = useState(isHighSchool ? 'lorentz' : 'optics'); // 'optics' | 'circuits' | 'lorentz'
+  const hasExplicitGrade = currentGrade !== undefined && currentGrade !== null && String(currentGrade).trim() !== '';
+  const rawGradeNum = parseInt(String(currentGrade || '8').split('_')[0], 10) || 8;
+  const isHighSchool = rawGradeNum >= 10;
+  const canShowCircuits = !hasExplicitGrade || rawGradeNum >= 9;
+  const canShowLorentz = !hasExplicitGrade || rawGradeNum >= 11;
+  const defaultPhysicsTab = canShowLorentz && rawGradeNum >= 11 ? 'lorentz' : 'optics';
+  const [activeTab, setActiveTab] = useState(defaultPhysicsTab); // 'optics' | 'circuits' | 'lorentz'
 
   useEffect(() => {
     if (isOpen) {
-      setActiveTab(isHighSchool ? 'lorentz' : 'optics');
+      setActiveTab(defaultPhysicsTab);
     }
-  }, [isOpen, isHighSchool]);
+  }, [isOpen, defaultPhysicsTab]);
 
   // High School Lorentz Force State (R = mv / qB)
   const [velocity, setVelocity] = useState(4); // ×10^5 m/s
@@ -37,6 +43,7 @@ export default function PhysicsSimulatorsModal({
   const [fixedResistor, setFixedResistor] = useState(10); // Ohms
   const [rheostatVal, setRheostatVal] = useState(15); // Ohms
   const [isSwitchClosed, setIsSwitchClosed] = useState(true);
+  useModalBehavior(isOpen, onClose, { label: '物理动态虚拟微实验台' });
 
   if (!isOpen) return null;
 
@@ -88,11 +95,13 @@ export default function PhysicsSimulatorsModal({
   const power = current * current * fixedResistor;
   const bulbGlow = Math.min(1, power / 3.6); // normalized brightness
 
+  const examStageName = isHighSchool ? '高考' : '中考';
+
   const handleSendOpticsToChat = () => {
     const text = `老师，我在物理虚拟微实验台上模拟了【凸透镜成像】：\n` +
       `焦距 f = ${focalLength} cm，当前物距 u = ${objectDistance} cm (${objectDistance > 2 * focalLength ? 'u > 2f' : objectDistance === 2 * focalLength ? 'u = 2f' : objectDistance > focalLength ? 'f < u < 2f' : 'u < f'})。\n` +
       `系统测得成像性质为【${natureText}】，像距 v ≈ ${imageDistance.toFixed(1)} cm，应用场景为【${applicationText}】。\n` +
-      `请问老师，中考在此知识点上常考的“物近像远像变大”动态规律，我该如何用光路图逻辑秒杀选择与实验探究题？`;
+      `请问老师，${examStageName}在此知识点上常考的“物近像远像变大”动态规律，我该如何用光路图逻辑秒杀选择与实验探究题？`;
     onApplyToChat && onApplyToChat(text);
     onClose();
   };
@@ -101,19 +110,25 @@ export default function PhysicsSimulatorsModal({
     const text = `老师，我在物理虚拟微实验台上搭建了【欧姆定律滑动变阻器电路】：\n` +
       `电源电压 U = ${voltage} V，定值电阻 R₀ = ${fixedResistor} Ω，滑动变阻器当前接入阻值 Rp = ${rheostatVal} Ω。\n` +
       `闭合开关后，电流表示数 I = ${current.toFixed(2)} A，定值电阻两端电压表 U₀ = ${fixedVoltage.toFixed(2)} V，变阻器分压 Up = ${rheostatVoltage.toFixed(2)} V。\n` +
-      `请问老师，当滑片向右滑动（变阻器阻值变大）时，中考电学选择题中“定值电阻电压”与“变阻器电压”的互补变化规律，有什么速记口诀吗？`;
+      `请问老师，当滑片向右滑动（变阻器阻值变大）时，${examStageName}电学选择题中“定值电阻电压”与“变阻器电压”的互补变化规律，有什么速记口诀吗？`;
     onApplyToChat && onApplyToChat(text);
     onClose();
   };
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, width: '100%', height: '100%',
-      background: 'rgba(15, 23, 42, 0.88)', backdropFilter: 'blur(10px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '8px', boxSizing: 'border-box'
-    }}>
-      <div style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="物理动态虚拟微实验台"
+      onClick={(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}
+      style={{
+        position: 'fixed', inset: 0, width: '100%', height: '100dvh',
+        background: 'rgba(15, 23, 42, 0.88)', backdropFilter: 'blur(10px)',
+        display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 'var(--z-modal, 2000)',
+        padding: '8px', boxSizing: 'border-box'
+      }}
+    >
+      <div className="physics-lab-modal-card" style={{
         background: '#ffffff', color: '#0f172a', borderRadius: '20px', width: '100%', maxWidth: 'min(780px, calc(100vw - 16px))',
         maxHeight: '94dvh', overflowY: 'auto', overflowX: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
         display: 'flex', flexDirection: 'column', boxSizing: 'border-box'
@@ -121,27 +136,35 @@ export default function PhysicsSimulatorsModal({
         {/* Top Header */}
         <div style={{
           background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-          color: '#ffffff', padding: '14px 16px',
+          color: '#ffffff', padding: '14px 16px', flexShrink: 0,
           display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px',
           boxSizing: 'border-box'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
             <span style={{ fontSize: '1.5rem', flexShrink: 0 }}>🔬</span>
             <div style={{ minWidth: 0 }}>
-              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, lineHeight: 1.3 }}>
-                {isHighSchool ? '高中·初中物理动态虚拟微实验台' : '物理动态虚拟微实验台（初中·高中）'}
+              <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, lineHeight: 1.3 }}>
+                {rawGradeNum >= 11
+                  ? '高中·初中物理动态虚拟微实验台'
+                  : (rawGradeNum === 10
+                    ? '高一物理同步与初高衔接实验台'
+                    : (rawGradeNum === 8 && hasExplicitGrade ? '初二物理动态虚拟微实验台' : '初中物理动态虚拟微实验台'))}
               </h3>
               <div style={{ fontSize: '0.78rem', color: '#bae6fd', marginTop: '2px', lineHeight: 1.35 }}>
-                {isHighSchool ? '洛伦兹力磁场圆周运动 · 动态光路折射 · 电路实时欧姆定律' : '动态光路折射 · 电路实时欧姆定律 · 高中电磁磁场轨迹'}
+                {canShowLorentz
+                  ? '洛伦兹力磁场圆周运动 · 动态光路折射 · 电路实时欧姆定律'
+                  : (canShowCircuits ? '动态光路折射 · 电路实时欧姆定律动态仿真' : '八年级光学核心 · 凸透镜成像动态光路折射仿真')}
               </div>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             aria-label="关闭物理实验台"
             style={{
               background: 'rgba(255,255,255,0.16)', border: 'none', color: '#ffffff',
-              fontSize: '1.25rem', cursor: 'pointer', padding: '4px 10px', borderRadius: '8px',
+              fontSize: '1.25rem', cursor: 'pointer', width: '40px', height: '40px',
+              borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center',
               flexShrink: 0
             }}
           >
@@ -149,29 +172,35 @@ export default function PhysicsSimulatorsModal({
           </button>
         </div>
 
-        {/* Tab Switcher — 按学段分流默认 Tab 顺序：初中优先展示光学与电路，高中优先展示洛伦兹力 */}
+        {/* Tab Switcher — 按学段分流默认 Tab 顺序，窄屏自动换行避免第 3 个 Tab 被裁切藏起 */}
         <div style={{
-          display: 'flex', flexShrink: 0, flexWrap: 'wrap', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', padding: '6px 10px 0', gap: '4px', boxSizing: 'border-box'
+          display: 'flex', flexShrink: 0, flexWrap: 'wrap',
+          borderBottom: '1px solid #e2e8f0', background: '#f8fafc', padding: '6px 10px 0', gap: '4px', boxSizing: 'border-box'
         }}>
-          {(isHighSchool
-            ? [
-                { key: 'lorentz', label: '🧲 高中电磁：洛伦兹力圆周运动', color: '#7c3aed' },
-                { key: 'optics', label: '🔍 凸透镜成像规律', color: '#0284c7' },
-                { key: 'circuits', label: '⚡ 欧姆定律电路仿真', color: '#0284c7' }
-              ]
-            : [
-                { key: 'optics', label: '🔍 凸透镜成像规律', color: '#0284c7' },
-                { key: 'circuits', label: '⚡ 欧姆定律电路仿真', color: '#0284c7' },
-                { key: 'lorentz', label: '🧲 拓展(高中)：洛伦兹力圆周运动', color: '#7c3aed' }
-              ]
-          ).map(tab => (
+          {(() => {
+            const tabs = rawGradeNum >= 11
+              ? [
+                  { key: 'lorentz', label: '🧲 洛伦兹力磁场', color: '#7c3aed' },
+                  { key: 'optics', label: '🔍 凸透镜成像', color: '#0284c7' },
+                  { key: 'circuits', label: '⚡ 欧姆定律电路', color: '#0284c7' }
+                ]
+              : [
+                  { key: 'optics', label: '🔍 凸透镜成像', color: '#0284c7' },
+                  ...(canShowCircuits ? [{ key: 'circuits', label: '⚡ 欧姆定律电路', color: '#0284c7' }] : []),
+                  ...(canShowLorentz ? [{ key: 'lorentz', label: '🧲 高中·洛伦兹力', color: '#7c3aed' }] : [])
+                ];
+            return tabs;
+          })().map(tab => (
             <button
+              type="button"
               key={tab.key}
+              aria-pressed={activeTab === tab.key}
+              className={activeTab === tab.key ? 'eink-active' : ''}
               onClick={() => setActiveTab(tab.key)}
               style={{
-                padding: '8px 10px', border: 'none', background: 'transparent',
-                fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer',
-                color: activeTab === tab.key ? tab.color : '#64748b',
+                padding: '7px 10px', border: 'none', background: 'transparent',
+                fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0,
+                color: activeTab === tab.key ? tab.color : '#475569',
                 borderBottom: activeTab === tab.key ? `3px solid ${tab.color}` : '3px solid transparent'
               }}
             >
@@ -180,8 +209,16 @@ export default function PhysicsSimulatorsModal({
           ))}
         </div>
 
-        {/* Body Container */}
-        <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '14px', boxSizing: 'border-box', minWidth: 0 }}>
+        {/* Body Container（禁用选区防止拖动滑块时 SVG 动态重绘触发浏览器 Range.setEnd IndexSizeError） */}
+        <div
+          onPointerDown={() => {
+            try {
+              const sel = window.getSelection?.();
+              if (sel && sel.rangeCount > 0 && !sel.isCollapsed) sel.removeAllRanges();
+            } catch {}
+          }}
+          style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '14px', boxSizing: 'border-box', minWidth: 0, userSelect: 'none', WebkitUserSelect: 'none' }}
+        >
           {activeTab === 'lorentz' ? (() => {
             // 严格物理量纲一致性校验：
             // v = velocity × 10^5 m/s, q/m = chargeMassRatio × 10^7 C/kg, B = magneticB T
@@ -192,7 +229,7 @@ export default function PhysicsSimulatorsModal({
             const periodVal = (0.2 * Math.PI) / Math.max(0.1, magneticB * chargeMassRatio);
             return (
               <div>
-                <div style={{
+                <div className="lab-svg-stage" style={{
                   background: '#0f172a', borderRadius: '16px', padding: '16px', overflow: 'hidden',
                   boxShadow: 'inset 0 2px 8px rgba(0,0,0,0.5)'
                 }}>
@@ -202,15 +239,15 @@ export default function PhysicsSimulatorsModal({
                         <text key={`${x}-${y}`} x={x} y={y} fill="#334155" fontSize="14" textAnchor="middle">×</text>
                       ))
                     )}
-                    <text x="20" y="24" fill="#a78bfa" fontSize="12" fontWeight="bold">匀强磁场 B（垂直纸面向里） · R = mv / (qB)</text>
+                    <text x="20" y="24" fill="#c4b5fd" fontSize="14" fontWeight="bold">匀强磁场 B（垂直纸面向里） · R = mv / (qB)</text>
                     <circle cx="350" cy={210 - svgRadius} r={svgRadius} fill="rgba(139, 92, 246, 0.12)" stroke="#a78bfa" strokeWidth="2.5" strokeDasharray="6 4" />
                     <circle cx="350" cy={210 - svgRadius} r="3.5" fill="#fbbf24" />
                     <line x1="350" y1={210 - svgRadius} x2={350 + svgRadius} y2={210 - svgRadius} stroke="#fbbf24" strokeWidth="1.5" />
-                    <text x={355 + svgRadius / 2} y={204 - svgRadius} fill="#fbbf24" fontSize="12" fontWeight="bold">R={radiusCm.toFixed(2)}cm</text>
+                    <text x={355 + svgRadius / 2} y={204 - svgRadius} fill="#fbbf24" fontSize="14" fontWeight="bold">R={radiusCm.toFixed(2)}cm</text>
                     <circle cx="350" cy="210" r="6" fill="#38bdf8" />
                     <line x1="310" y1="210" x2="385" y2="210" stroke="#38bdf8" strokeWidth="2.5" />
                     <polygon points="392,210 382,205 382,215" fill="#38bdf8" />
-                    <text x="398" y="214" fill="#38bdf8" fontSize="12" fontWeight="bold">v₀ (+q)</text>
+                    <text x="398" y="214" fill="#38bdf8" fontSize="14" fontWeight="bold">v₀ (+q)</text>
                   </svg>
                 </div>
 
@@ -219,19 +256,19 @@ export default function PhysicsSimulatorsModal({
                     <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#5b21b6', marginBottom: '6px' }}>
                       初速度 v = {velocity.toFixed(1)} ×10⁵ m/s
                     </label>
-                    <input type="range" min="1" max="8" step="0.5" value={velocity} onChange={e => setVelocity(Number(e.target.value))} style={{ width: '100%' }} />
+                    <input type="range" min="1" max="8" step="0.5" value={velocity} onChange={e => { const v = Number(e.target.value); if (Number.isFinite(v)) setVelocity(Math.min(8, Math.max(1, v))); }} style={{ width: '100%' }} />
                   </div>
                   <div style={{ background: '#f0f9ff', padding: '12px', borderRadius: '12px', border: '1px solid #bae6fd' }}>
                     <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#0369a1', marginBottom: '6px' }}>
                       磁感应强度 B = {magneticB.toFixed(2)} T
                     </label>
-                    <input type="range" min="0.2" max="1.5" step="0.05" value={magneticB} onChange={e => setMagneticB(Number(e.target.value))} style={{ width: '100%' }} />
+                    <input type="range" min="0.2" max="1.5" step="0.05" value={magneticB} onChange={e => { const v = Number(e.target.value); if (Number.isFinite(v)) setMagneticB(Math.min(1.5, Math.max(0.2, v))); }} style={{ width: '100%' }} />
                   </div>
                   <div style={{ background: '#ecfdf5', padding: '12px', borderRadius: '12px', border: '1px solid #a7f3d0' }}>
                     <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#047857', marginBottom: '6px' }}>
                       比荷 q/m = {chargeMassRatio.toFixed(1)} ×10⁷ C/kg
                     </label>
-                    <input type="range" min="1" max="4" step="0.5" value={chargeMassRatio} onChange={e => setChargeMassRatio(Number(e.target.value))} style={{ width: '100%' }} />
+                    <input type="range" min="1" max="4" step="0.5" value={chargeMassRatio} onChange={e => { const v = Number(e.target.value); if (Number.isFinite(v)) setChargeMassRatio(Math.min(4, Math.max(1, v))); }} style={{ width: '100%' }} />
                   </div>
                 </div>
 
@@ -261,36 +298,36 @@ export default function PhysicsSimulatorsModal({
             /* Optics Simulator */
             <div>
               {/* Optics SVG Simulation Canvas */}
-              <div style={{
+              <div className="lab-svg-stage" style={{
                 background: '#0f172a', borderRadius: '16px', padding: '16px', overflow: 'hidden',
                 boxShadow: 'inset 0 2px 8px rgba(0,0,0,0.5)', position: 'relative'
               }}>
                 <svg viewBox="0 0 700 240" style={{ width: '100%', height: 'auto', display: 'block' }}>
                   {/* Principal Optical Axis */}
                   <line x1="20" y1="120" x2="680" y2="120" stroke="#475569" strokeWidth="1.5" strokeDasharray="4 4" />
-                  <text x="660" y="112" fill="#64748b" fontSize="11">主光轴</text>
+                  <text x="646" y="112" fill="#94a3b8" fontSize="13">主光轴</text>
 
                   {/* Convex Lens at center x = 350 */}
                   <line x1="350" y1="20" x2="350" y2="220" stroke="#38bdf8" strokeWidth="3" />
                   {/* Lens arrow caps */}
                   <polygon points="350,15 344,28 356,28" fill="#38bdf8" />
                   <polygon points="350,225 344,212 356,212" fill="#38bdf8" />
-                  <text x="355" y="32" fill="#38bdf8" fontSize="12" fontWeight="bold">凸透镜</text>
+                  <text x="358" y="34" fill="#38bdf8" fontSize="14" fontWeight="bold">凸透镜</text>
                   <circle cx="350" cy="120" r="3" fill="#38bdf8" />
-                  <text x="354" y="136" fill="#94a3b8" fontSize="11">O (光心)</text>
+                  <text x="355" y="138" fill="#cbd5e1" fontSize="13">O (光心)</text>
 
                   {/* Focal Points: scale 1cm = 7px */}
                   {/* Left: F1 at 350 - 70 = 280, 2F1 at 350 - 140 = 210 */}
                   <circle cx={350 - focalLength * 7} cy="120" r="3.5" fill="#f59e0b" />
-                  <text x={350 - focalLength * 7 - 6} y="136" fill="#f59e0b" fontSize="11" fontWeight="bold">F</text>
+                  <text x={350 - focalLength * 7 - 6} y="139" fill="#fbbf24" fontSize="13" fontWeight="bold">F</text>
                   <circle cx={350 - focalLength * 14} cy="120" r="3.5" fill="#f59e0b" />
-                  <text x={350 - focalLength * 14 - 10} y="136" fill="#f59e0b" fontSize="11" fontWeight="bold">2F</text>
+                  <text x={350 - focalLength * 14 - 10} y="139" fill="#fbbf24" fontSize="13" fontWeight="bold">2F</text>
 
                   {/* Right: F2 at 350 + 70 = 420, 2F2 at 350 + 140 = 490 */}
                   <circle cx={350 + focalLength * 7} cy="120" r="3.5" fill="#f59e0b" />
-                  <text x={350 + focalLength * 7 - 4} y="136" fill="#f59e0b" fontSize="11" fontWeight="bold">F'</text>
+                  <text x={350 + focalLength * 7 - 4} y="139" fill="#fbbf24" fontSize="13" fontWeight="bold">F'</text>
                   <circle cx={350 + focalLength * 14} cy="120" r="3.5" fill="#f59e0b" />
-                  <text x={350 + focalLength * 14 - 8} y="136" fill="#f59e0b" fontSize="11" fontWeight="bold">2F'</text>
+                  <text x={350 + focalLength * 14 - 8} y="139" fill="#fbbf24" fontSize="13" fontWeight="bold">2F'</text>
 
                   {/* Object Candle: at 350 - objectDistance * 7 */}
                   {(() => {
@@ -467,7 +504,7 @@ export default function PhysicsSimulatorsModal({
             /* Circuits Simulator */
             <div>
               {/* Circuit SVG Graphic */}
-              <div style={{
+              <div className="lab-svg-stage" style={{
                 background: '#0f172a', borderRadius: '16px', padding: '16px', overflow: 'hidden',
                 boxShadow: 'inset 0 2px 8px rgba(0,0,0,0.5)', position: 'relative'
               }}>

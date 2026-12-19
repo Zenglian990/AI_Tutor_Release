@@ -11,7 +11,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    name: Build AI Tutor Android APK (v1.8.2)
+    name: Build AI Tutor Android APK (v1.9.5)
 
     steps:
       - name: Checkout repository
@@ -113,49 +113,44 @@ jobs:
 
       - name: Prepare APK release artifact
         run: |
-          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.8.8.apk
-          ls -lh ./AI_Tutor_v1.8.8.apk
+          cp client/android/app/build/outputs/apk/release/app-release.apk ./AI_Tutor_v1.9.5.apk
+          ls -lh ./AI_Tutor_v1.9.5.apk
 
       - name: Upload APK as Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AI_Tutor_v1.8.8
-          path: ./AI_Tutor_v1.8.8.apk
+          name: AI_Tutor_v1.9.5
+          path: ./AI_Tutor_v1.9.5.apk
           retention-days: 30
 
-      - name: Create or Update v1.8.8 Latest Release
+      - name: Create or Update v1.9.5 Latest Release
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         with:
-          tag_name: v1.8.8
-          name: "曾练私教 (1-12年级) v1.8.8 - 真人体验与全链路数据安全根治版：流式切科防覆写 · 答案解析自洽 · 360px全弹窗零溢出 · 三态高对比度 · APK真机闭环"
+          tag_name: v1.9.5
+          name: "曾练私教 (1-12年级) v1.9.5 - 真人全场景深水体验闭环版：双通道拍题 · 手写作文OCR · 英语双速真声 · 纯白周报存图"
           draft: false
           prerelease: false
           make_latest: true
           body: |
-            ## 🚀 曾练私教（1-12年级全学段）v1.8.8 真人体验与全链路数据安全根治版
+            ## 🚀 曾练私教（1-12年级全学段）v1.9.5 真人全场景深水体验闭环版
 
-            - 🔒 **数据零损毁与云端重启恒定**：
-              - 修复 AI 流式输出途中切换学科/档案覆盖清空新学科历史对话的竞态缺陷；
-              - Cloud Run 生产环境密钥优先持久化至挂载卷 `PERSIST_STATE_DIR`，并修复 `ZL1-...` 同步恢复 VIP 列名 `expire_at` 拼写 Bug；
-              - 修复单题拍照标记错题 `imageUrl` vs `image` 字段错位导致丢图，并加固 SQLite 定时清理队列串行化与日志轮转。
-            - ⚖️ **免费伴学额度公平计费护栏**：
-              - 上游超时/报错及离线保底降级绝不白扣额度；整套试卷提交批改统一最多计 1 次额度；A4 衡水双栏变式改为按需手动生成；章节 3 题通关小测免扣额度。
-            - 🎯 **全学段全学科精准对齐与答案解析自洽**：
-              - 试卷出题改为“先严谨推导解析，再输出唯一答案”并新增后置自洽校准器，杜绝答案与解析打架；
-              - 小学默认落地“单元阶段测试”不再展示中考模考，全站同步权威章节库、清空 `8_up` 内部枚举泄露、修复非数学错题变式与根因串入七上数学，纯概念物理题不再误挂 CAS 代数演算纸。
-            - 📱 **`360x800` 手机全弹窗零溢出 & 深/浅/墨水屏三态高对比度**：
-              - 重构错题本顶栏（3×2 矩阵）、设置底栏、A4 导出栏、草稿纸双行紧凑工具栏（释放 `600px+` 画布）与小学教具胶囊，彻底消除按钮飞出屏幕、单字竖排与顶栏双下拉箭头；
-              - 根治默认深色模式下 VIP 弹窗白底白字、浅色模式暗底暗字，及墨水屏护眼模式下考卷选项选中态反色高亮。
-            - 🤖 **Android APK / 微信 WebView 真机兼容**：
-              - 修复挖孔屏重叠与软键盘遮挡输入框，全站打印与保存图片接入移动端高清长图导出，修复 TTS 念出 Mermaid 源码与英语朗读中式腔，补齐国产安卓英语口语录音转写兜底。
+            - 📸 **放学拍题双通道、手写作文多页 OCR 与整页批改零漏题**：
+              - 解除手机底部相机与整页批改强锁后置摄像头限制，支持直接拍照与相册导入微信群作业图/网课截图，并自动兼容 iPhone HEIC 原图转码；
+              - 作文五维精批台全学段上线「📷 拍照/相册识别手写作文（支持多页追加）」，忠实还原学生手写原文不代改错字；整页批改同步归档 `partial` 步骤扣分大题并保留压缩缩略图。
+            - 🧠 **错题抗遗忘精准筛选、英语双速真声与费曼全端语音兜底**：
+              - 拆除变式弹窗无 `remedy` 点击空指针白屏隐患，打通初高中「生物/生物学」与「道法/思想政治」跨学段错题同义筛选，新入库错题即时命中「⏰ 到期复习」与 3 分钟闪卡冲刺；
+              - 英语听说情景台新增外教原句正常/慢速双速朗读与开放对话上下文记录；费曼讲题台新增国内浏览器/APK 云端语音转写兜底并完成高中学段去低幼化。
+            - 🖨️ **深色周报白底高清存图、防抄锁原地解锁与零阻塞体验**：
+              - 彻底根治深色/墨水屏模式下周报存图出现白底白字空白废图，A4 长图与战报海报接入安全像素面积限幅防移动端白图；
+              - 主课堂防抄题监督锁升级原地唤起家庭家长密码解锁，清除全仓业务阻塞式 `alert()`，同步优化 360px 护眼番茄钟对称底栏与 820px 学段胶囊间距。
 
             ---
             ### 📥 安装与使用
-            - **Android 端**：下载下方 **`AI_Tutor_v1.8.8.apk`**（`versionCode 43`，正式密钥签名）覆盖安装即可；
-            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.8.8.ipa`；
+            - **Android 端**：下载下方 **`AI_Tutor_v1.9.5.apk`**（`versionCode 50`，正式密钥签名）覆盖安装即可；
+            - **iOS 端**：使用 Safari 打开 [线上云端版](https://ai-tutor-79709693345.asia-east1.run.app) 添加到主屏幕，或下载下方 `AI_Tutor_v1.9.5.ipa`；
             - **Web / PC 端**：直达 [https://ai-tutor-79709693345.asia-east1.run.app](https://ai-tutor-79709693345.asia-east1.run.app)。
           files: |
-            ./AI_Tutor_v1.8.8.apk
+            ./AI_Tutor_v1.9.5.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

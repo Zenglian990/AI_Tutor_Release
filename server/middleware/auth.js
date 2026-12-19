@@ -226,10 +226,6 @@ async function attachSessionMiddleware(req, res, next) {
     req.path === '/parent/auth-session' ||
     req.path === '/admin/reset-pin' ||
     req.path === '/admin/logout' ||
-    req.path === '/family/pin-status' ||
-    req.path === '/family/pin' ||
-    req.path === '/family/verify-pin' ||
-    req.path === '/family/reset-pin' ||
     req.path === '/auth/session';
 
   if (isPublicAuthBootstrap) {
@@ -265,11 +261,14 @@ async function attachSessionMiddleware(req, res, next) {
   const skipStrictAuthInDev = process.env.REQUIRE_AUTH === 'false' ||
     ((currentEnv === 'development' || currentEnv === 'test') && !process.env.REQUIRE_AUTH);
 
-  const isPublicModeAnonNetworkInfo =
+  // 已验签学生会话或公网匿名模式放行 /system/network-info（路由层对非管理员仅返回安全空值 200 OK，不泄露内网 IP）
+  // 未登录匿名访问在非公网模式或带伪造 Authorization/Admin Header 时仍按高危路由严格拦截 401/403
+  const isSafeNetworkInfoAccess =
     req.path === '/system/network-info' &&
-    process.env.CLOUD_PUBLIC_MODE === 'true' &&
-    !hasAuthHeader;
-  const isTargetAdmin = isPublicModeAnonNetworkInfo
+    !hasAuthHeader &&
+    !hasAdminHeaders &&
+    (process.env.CLOUD_PUBLIC_MODE === 'true' || Boolean(studentPayload));
+  const isTargetAdmin = isSafeNetworkInfoAccess
     ? false
     : (isAdminRoute(req.path) || req.path === '/system/network-info');
 

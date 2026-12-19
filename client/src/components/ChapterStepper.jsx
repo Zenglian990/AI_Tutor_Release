@@ -1,6 +1,28 @@
 import { useRef, useEffect, useState, useMemo } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkMath from 'remark-math';
+import remarkGfm from 'remark-gfm';
+import rehypeKatex from 'rehype-katex';
 import confetti from 'canvas-confetti';
 import { playTTS } from '../utils/tts';
+import { preprocessLatex } from '../utils/math';
+import useModalBehavior from '../hooks/useModalBehavior';
+
+const STEPPER_MD_INLINE = {
+  p: ({ children }) => <span style={{ margin: 0 }}>{children}</span>
+};
+
+function renderQuizMath(text) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkMath, remarkGfm]}
+      rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
+      components={STEPPER_MD_INLINE}
+    >
+      {preprocessLatex(String(text || ''))}
+    </ReactMarkdown>
+  );
+}
 
 function buildMasteryQuestions(chapterName, subject = '数学', grade = '7_up') {
   const cName = chapterName || '当前章节';
@@ -492,10 +514,12 @@ export default function ChapterStepper({
   authFetch
 }) {
   const confettiTimersRef = useRef([]);
+  const masteryCompleteTimerRef = useRef(null);
   const [isAnimating, setIsAnimating] = useState(false);
 
   // 🏆 通关测验门禁状态（支持后端按当前年级/章节动态出题）
   const [showMasteryModal, setShowMasteryModal] = useState(false);
+  useModalBehavior(showMasteryModal, () => setShowMasteryModal(false), { label: '单元通关测评' });
   const [selectedAnswers, setSelectedAnswers] = useState({});
   const [masterySubmitted, setMasterySubmitted] = useState(false);
   const [masteryScore, setMasteryScore] = useState(0);
@@ -504,10 +528,18 @@ export default function ChapterStepper({
 
   useEffect(() => {
     setDynamicQuestions(null);
-  }, [activeChapterData?.id, selectedSubject, currentGrade]);
+    if (masteryCompleteTimerRef.current) {
+      clearTimeout(masteryCompleteTimerRef.current);
+      masteryCompleteTimerRef.current = null;
+    }
+  }, [activeChapterData?.id, selectedSubject, currentGrade, currentProfileId]);
 
   useEffect(() => {
     return () => {
+      if (masteryCompleteTimerRef.current) {
+        clearTimeout(masteryCompleteTimerRef.current);
+        masteryCompleteTimerRef.current = null;
+      }
       confettiTimersRef.current.forEach(id => clearTimeout(id));
       confettiTimersRef.current = [];
       document.querySelectorAll('.confetti-particle').forEach(el => el.remove());
@@ -648,7 +680,9 @@ export default function ChapterStepper({
 
     if (score >= 2) {
       // 达到合格门槛（2/3），通过通关门禁！
-      setTimeout(() => {
+      if (masteryCompleteTimerRef.current) clearTimeout(masteryCompleteTimerRef.current);
+      masteryCompleteTimerRef.current = setTimeout(() => {
+        masteryCompleteTimerRef.current = null;
         setShowMasteryModal(false);
         triggerCompletion();
       }, 1500);
@@ -686,7 +720,7 @@ export default function ChapterStepper({
             onClick={() => setActiveChapterData(null)}
             aria-label="关闭当前探索条"
             title="退出当前章节探索"
-            style={{ background: 'rgba(255,255,255,0.08)', border: 'none', borderRadius: '50%', width: '24px', height: '24px', color: '#cbd5e1', cursor: 'pointer', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+            style={{ background: 'rgba(148,163,184,0.16)', border: 'none', borderRadius: '8px', width: '32px', height: '32px', color: '#cbd5e1', cursor: 'pointer', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
           >
             ✕
           </button>
@@ -717,15 +751,15 @@ export default function ChapterStepper({
 
       {/* 🏆 通关核心门禁检测弹窗 */}
       {showMasteryModal && (
-        <div style={{
+        <div role="dialog" aria-modal="true" aria-label="章节通关测评" style={{
           position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
           background: 'rgba(15, 23, 42, 0.88)', backdropFilter: 'blur(10px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 1400, padding: '16px'
+          zIndex: 'var(--z-modal, 2000)', padding: '12px', boxSizing: 'border-box'
         }}>
-          <div style={{
+          <div className="mastery-quiz-modal-card" style={{
             background: '#1e293b', border: '1px solid rgba(139, 92, 246, 0.4)',
-            borderRadius: '20px', width: '100%', maxWidth: '640px', maxHeight: '90vh',
+            borderRadius: '20px', width: '100%', maxWidth: '640px', maxHeight: '90dvh',
             display: 'flex', flexDirection: 'column', overflow: 'hidden',
             boxShadow: '0 20px 50px rgba(0,0,0,0.6)'
           }}>
@@ -771,7 +805,7 @@ export default function ChapterStepper({
                     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px', color: '#e2e8f0', fontSize: '0.92rem', fontWeight: 600, marginBottom: '10px' }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <span style={{ color: '#818cf8', marginRight: '6px' }}>第 {idx + 1} 题:</span>
-                        {q.question}
+                        {renderQuizMath(q.question)}
                       </div>
                       {isLowerPrimaryGrade && (
                         <button
@@ -821,14 +855,25 @@ export default function ChapterStepper({
                         return (
                           <div
                             key={optIdx}
+                            role="button"
+                            tabIndex={masterySubmitted ? -1 : 0}
+                            aria-pressed={isSelected}
+                            className={isSelected ? 'eink-active' : ''}
                             onClick={() => handleOptionSelect(q.id, optIdx)}
+                            onKeyDown={(e) => {
+                              if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
+                              if ((e.key === 'Enter' || e.key === ' ') && !masterySubmitted) {
+                                e.preventDefault();
+                                handleOptionSelect(q.id, optIdx);
+                              }
+                            }}
                             style={{
                               padding: '10px 14px', borderRadius: '8px', cursor: masterySubmitted ? 'default' : 'pointer',
                               background: optBg, border: `1px solid ${optBorder}`, color: optColor,
                               fontSize: '0.85rem', transition: 'all 0.15s ease'
                             }}
                           >
-                            {opt}
+                            {renderQuizMath(opt)}
                           </div>
                         );
                       })}
@@ -840,7 +885,7 @@ export default function ChapterStepper({
                         fontSize: '0.78rem', color: isCorrect ? '#34d399' : '#fca5a5', lineHeight: 1.5
                       }}>
                         {isCorrect ? '✅ 回答正确！' : '❌ 答案不正确。'}
-                        <div style={{ color: '#94a3b8', marginTop: '2px' }}>💡 题眼解析：{q.explanation}</div>
+                        <div style={{ color: '#94a3b8', marginTop: '2px' }}>💡 题眼解析：{renderQuizMath(q.explanation)}</div>
                       </div>
                     )}
                   </div>

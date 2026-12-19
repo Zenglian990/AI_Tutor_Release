@@ -6,6 +6,8 @@ import rehypeKatex from 'rehype-katex';
 import { authFetch } from '../store/useStore';
 import { preprocessLatex } from '../utils/math';
 import { triggerHaptic } from '../utils/sensoryFeedback';
+import useModalBehavior from '../hooks/useModalBehavior';
+import { MessageContentBoundary } from './ErrorBoundary';
 
 /**
  * FSRSFlashcardSprintModal
@@ -33,6 +35,10 @@ export default function FSRSFlashcardSprintModal({
   const [stats, setStats] = useState({ again: 0, hard: 0, good: 0, easy: 0 });
   const [isFinished, setIsFinished] = useState(false);
   const [cards, setCards] = useState([]);
+  const [submitError, setSubmitError] = useState('');
+  const [showFullAnswer, setShowFullAnswer] = useState(false);
+
+  useModalBehavior(isOpen, onClose, { label: 'FSRS 记忆闪卡冲刺' });
 
   // 仅在弹窗打开瞬间抓取一次错题队列快照，严禁因评分后父组件 mistakes 引用更新导致重置 currentIndex=0 死循环！
   useEffect(() => {
@@ -42,6 +48,8 @@ export default function FSRSFlashcardSprintModal({
       setCurrentIndex(0);
       setIsFlipped(false);
       setIsFinished(false);
+      setSubmitError('');
+      setShowFullAnswer(false);
       setStats({ again: 0, hard: 0, good: 0, easy: 0 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -50,8 +58,17 @@ export default function FSRSFlashcardSprintModal({
   if (!isOpen) return null;
 
   const currentCard = cards[currentIndex];
-
-  const [submitError, setSubmitError] = useState('');
+  const rawAnswerText = String(currentCard?.answer || '暂无详细标准答案');
+  const conciseAnswerText = (() => {
+    const cleaned = rawAnswerText.replace(/\[ACTION_[A-Z0-9_]+\]/g, '').trim();
+    if (cleaned.length <= 240) return cleaned;
+    // 提取结论/核心要点前 240 字，避免整段苏格拉底追问把评分按钮顶出屏幕
+    const lines = cleaned.split(/\n+/).map(l => l.trim()).filter(Boolean);
+    const keyLines = lines.filter(l => /结论|答案|解：|答：|核心|关键|口诀|总结|步骤|所以|因此|∴|⇒|=/.test(l));
+    const candidate = (keyLines.length > 0 ? keyLines.slice(0, 3) : lines.slice(0, 3)).join('\n');
+    return candidate.length > 260 ? `${candidate.slice(0, 260)}...` : candidate;
+  })();
+  const hasLongAnswer = rawAnswerText.trim().length > conciseAnswerText.length + 20;
 
   const handleRate = async (rating) => {
     if (!currentCard || isSubmitting) return;
@@ -93,6 +110,7 @@ export default function FSRSFlashcardSprintModal({
 
       setIsSubmitting(false);
       setIsFlipped(false);
+      setShowFullAnswer(false);
 
       if (currentIndex + 1 < totalAfter) {
         setCurrentIndex(prev => prev + 1);
@@ -107,39 +125,48 @@ export default function FSRSFlashcardSprintModal({
   };
 
   return (
-    <div style={{
-      position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
-      background: 'rgba(15, 23, 42, 0.88)', backdropFilter: 'blur(10px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '16px'
-    }}>
-      <div style={{
-        background: '#ffffff', borderRadius: '24px', width: '100%', maxWidth: '680px',
-        maxHeight: '92vh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="FSRS 3分钟闪卡冲刺"
+      onClick={(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}
+      style={{
+        position: 'fixed', inset: 0, width: '100%', height: '100dvh',
+        background: 'rgba(15, 23, 42, 0.88)', backdropFilter: 'blur(10px)',
+        display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 'var(--z-modal, 2000)',
+        padding: '12px', paddingBottom: 'max(12px, env(safe-area-inset-bottom))', boxSizing: 'border-box'
+      }}
+    >
+      <div className="fsrs-sprint-modal-card" style={{
+        background: '#ffffff', borderRadius: '22px', width: '100%', maxWidth: '680px',
+        maxHeight: '92dvh', overflow: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
         display: 'flex', flexDirection: 'column'
       }}>
         {/* Header */}
         <div style={{
           background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)',
-          color: '#ffffff', padding: '16px 24px',
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+          color: '#ffffff', padding: '14px 16px', flexShrink: 0,
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '1.6rem' }}>⚡</span>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>
-                FSRS 3分钟记忆闪卡冲刺
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            <span style={{ fontSize: '1.4rem', flexShrink: 0 }}>⚡</span>
+            <div style={{ minWidth: 0 }}>
+              <h3 style={{ margin: 0, fontSize: 'clamp(1rem, 3.6vw, 1.18rem)', fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                FSRS 3分钟闪卡冲刺
               </h3>
-              <div style={{ fontSize: '0.8rem', color: '#c7d2fe', marginTop: '2px' }}>
-                认知科学自由间隔重复 · 科学调度消除遗忘临界点
+              <div style={{ fontSize: '0.76rem', color: '#e0e7ff', marginTop: '2px' }}>
+                科学间隔重复 · 消除遗忘临界点
               </div>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="关闭闪卡冲刺"
             style={{
-              background: 'transparent', border: 'none', color: '#ffffff',
-              fontSize: '1.4rem', cursor: 'pointer', padding: '4px'
+              background: 'rgba(255,255,255,0.14)', border: 'none', color: '#ffffff', borderRadius: '10px',
+              fontSize: '1.15rem', cursor: 'pointer', minWidth: '40px', minHeight: '40px', flexShrink: 0,
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center'
             }}
           >
             ✕
@@ -237,18 +264,20 @@ export default function FSRSFlashcardSprintModal({
               </span>
             </div>
 
-            {/* Flashcard Body */}
+            {/* Flashcard Body（独立可滚区，确保底部 4 项 FSRS 评分按钮始终可见可点、不被长答案顶出视口） */}
             <div
               onClick={() => {
                 setIsFlipped(prev => !prev);
                 triggerHaptic('light');
               }}
               style={{
-                minHeight: '260px',
+                minHeight: '190px',
+                maxHeight: '42dvh',
+                overflowY: 'auto',
                 background: isFlipped ? '#f8fafc' : '#ffffff',
                 border: isFlipped ? '2px solid #818cf8' : '2px dashed #cbd5e1',
-                borderRadius: '18px',
-                padding: '24px',
+                borderRadius: '16px',
+                padding: '16px',
                 cursor: 'pointer',
                 display: 'flex',
                 flexDirection: 'column',
@@ -259,54 +288,70 @@ export default function FSRSFlashcardSprintModal({
             >
               <div>
                 <div style={{
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px'
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px', marginBottom: '10px'
                 }}>
                   <span style={{
-                    fontSize: '0.8rem', fontWeight: 800,
+                    fontSize: '0.76rem', fontWeight: 800, whiteSpace: 'nowrap',
                     color: isFlipped ? '#4f46e5' : '#059669',
                     background: isFlipped ? '#e0e7ff' : '#dcfce7',
-                    padding: '3px 10px', borderRadius: '12px'
+                    padding: '3px 9px', borderRadius: '12px'
                   }}>
-                    {isFlipped ? '💡 背面：标准解析与题眼' : '❓ 正面：先在脑海中回忆解法'}
+                    {isFlipped ? '💡 背面：核心要点与解析' : '❓ 正面：先在脑海中回忆'}
                   </span>
-                  <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-                    {isFlipped ? '点击翻回正面' : '点击翻转看答案 🔄'}
+                  <span style={{ fontSize: '0.76rem', color: '#64748b', whiteSpace: 'nowrap' }}>
+                    {isFlipped ? '点击翻回正面' : '点击翻转看答案'}
                   </span>
                 </div>
 
-                {/* Card Content */}
+                {/* Card Content（约束公式与长文本水平溢出，防止 360px 卡片撑破） */}
                 {!isFlipped ? (
-                  <div style={{ fontSize: '1.05rem', color: '#1e293b', lineHeight: '1.6', fontWeight: 500 }}>
-                    <ReactMarkdown
-                      remarkPlugins={[remarkMath, remarkGfm]}
-                      rehypePlugins={[rehypeKatex]}
-                    >
-                      {preprocessLatex(currentCard.query || '')}
-                    </ReactMarkdown>
+                  <div style={{ fontSize: '1rem', color: '#1e293b', lineHeight: '1.6', fontWeight: 500, maxWidth: '100%', overflowX: 'auto', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                    <MessageContentBoundary resetKey={currentCard.query} fallbackText={currentCard.query || ''}>
+                      <ReactMarkdown
+                        remarkPlugins={[remarkMath, remarkGfm]}
+                        rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
+                      >
+                        {preprocessLatex(currentCard.query || '')}
+                      </ReactMarkdown>
+                    </MessageContentBoundary>
                     {currentCard.image_url && /^(?:data:image\/(png|jpeg|jpg|webp|gif|bmp);base64,|https:\/\/)/i.test(String(currentCard.image_url).trim()) && (
                       <div style={{ marginTop: '12px' }}>
                         <img
                           src={currentCard.image_url}
                           alt="错题原图"
-                          style={{ maxWidth: '100%', maxHeight: '180px', borderRadius: '10px', border: '1px solid #e2e8f0', objectFit: 'contain' }}
+                          style={{ maxWidth: '100%', maxHeight: '160px', borderRadius: '10px', border: '1px solid #e2e8f0', objectFit: 'contain' }}
                         />
                       </div>
                     )}
                     {currentCard.reason && (
-                      <div style={{ marginTop: '16px', fontSize: '0.85rem', color: '#b45309', background: '#fef3c7', padding: '6px 12px', borderRadius: '8px' }}>
+                      <div style={{ marginTop: '12px', fontSize: '0.84rem', color: '#b45309', background: '#fef3c7', padding: '6px 10px', borderRadius: '8px' }}>
                         ⚠️ 曾犯错因：{currentCard.reason}
                       </div>
                     )}
                   </div>
                 ) : (
-                  <div style={{ fontSize: '0.95rem', color: '#334155', lineHeight: '1.6' }}>
-                    <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: '8px' }}>标准思路与答案：</div>
-                    <ReactMarkdown
-                      remarkPlugins={[remarkMath, remarkGfm]}
-                      rehypePlugins={[rehypeKatex]}
-                    >
-                      {preprocessLatex(currentCard.answer || '暂无详细标准答案')}
-                    </ReactMarkdown>
+                  <div style={{ fontSize: '0.92rem', color: '#334155', lineHeight: '1.6', maxWidth: '100%', overflowX: 'auto', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                    <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: '6px' }}>核心思路与答案要点：</div>
+                    <MessageContentBoundary resetKey={showFullAnswer ? rawAnswerText : conciseAnswerText} fallbackText={showFullAnswer ? rawAnswerText : conciseAnswerText}>
+                      <ReactMarkdown
+                        remarkPlugins={[remarkMath, remarkGfm]}
+                        rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
+                      >
+                        {preprocessLatex(showFullAnswer ? rawAnswerText : conciseAnswerText)}
+                      </ReactMarkdown>
+                    </MessageContentBoundary>
+                    {hasLongAnswer && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setShowFullAnswer(v => !v); }}
+                        style={{
+                          marginTop: '6px', background: '#eef2ff', color: '#4338ca', border: '1px solid #c7d2fe',
+                          borderRadius: '8px', padding: '4px 10px', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer'
+                        }}
+                      >
+                        {showFullAnswer ? '收起完整对话详情 ▲' : '展开完整名师引导记录 ▼'}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -395,12 +440,12 @@ export default function FSRSFlashcardSprintModal({
                   onClick={() => setIsFlipped(true)}
                   style={{
                     background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
-                    color: '#fff', border: 'none', padding: '10px 28px', borderRadius: '12px',
-                    fontWeight: 700, fontSize: '0.95rem', cursor: 'pointer',
+                    color: '#ffffff', border: 'none', padding: '10px 24px', borderRadius: '12px',
+                    fontWeight: 700, fontSize: '0.94rem', cursor: 'pointer',
                     boxShadow: '0 4px 12px rgba(79, 70, 229, 0.25)'
                   }}
                 >
-                  🔄 查看答案与自测评分
+                  查看答案与自测评分 ↻
                 </button>
               </div>
             )}

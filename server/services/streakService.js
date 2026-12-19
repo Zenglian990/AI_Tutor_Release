@@ -19,7 +19,20 @@ const PEER_LEVEL_CONFIG = [
   { level: 5, title: '知己满分智囊', minXp: 1500, maxXp: Infinity, perk: '解锁全学科知识图谱洞察' }
 ];
 
-function getPeerLevelInfo(xp) {
+function adaptPeerTitleForGrade(title, gradeStr = '') {
+  const gNum = parseInt(String(gradeStr || '').split('_')[0], 10);
+  if (!Number.isFinite(gNum) || gNum < 7) return title;
+  if (gNum >= 10) {
+    return String(title || '')
+      .replace('初识小同桌', '初识研讨学伴')
+      .replace('默契黄金同桌', '默契研讨搭档');
+  }
+  return String(title || '')
+    .replace('初识小同桌', '初识学习搭档')
+    .replace('默契黄金同桌', '默契黄金搭档');
+}
+
+function getPeerLevelInfo(xp, gradeStr = '') {
   const currentXp = Math.max(0, xp || 0);
   for (let i = PEER_LEVEL_CONFIG.length - 1; i >= 0; i--) {
     const tier = PEER_LEVEL_CONFIG[i];
@@ -30,7 +43,7 @@ function getPeerLevelInfo(xp) {
         : 100;
       return {
         level: tier.level,
-        title: tier.title,
+        title: adaptPeerTitleForGrade(tier.title, gradeStr),
         perk: tier.perk,
         currentXp,
         nextLevelXp: nextTier ? nextTier.minXp : tier.minXp,
@@ -38,7 +51,7 @@ function getPeerLevelInfo(xp) {
       };
     }
   }
-  return { level: 1, title: '初识小同桌', currentXp, progressPercent: 0 };
+  return { level: 1, title: adaptPeerTitleForGrade('初识小同桌', gradeStr), currentXp, progressPercent: 0 };
 }
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -74,7 +87,7 @@ function getDaysDifference(dateStr1, dateStr2) {
 /**
  * Retrieve student's current streak and gamification status
  */
-async function getStudentStreak(db, profileId = 'default') {
+async function getStudentStreak(db, profileId = 'default', gradeStr = '') {
   if (!db) return null;
   const today = getTodayString();
 
@@ -125,7 +138,7 @@ async function getStudentStreak(db, profileId = 'default') {
     }
   }
 
-  const levelInfo = getPeerLevelInfo(row.peer_intimacy_xp);
+  const levelInfo = getPeerLevelInfo(row.peer_intimacy_xp, gradeStr);
 
   // Get active dates in past 7 days for the weekly calendar
   const recentHistory = await db.all(`

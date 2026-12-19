@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { authFetch, getApiUrl } from '../store/useStore';
+import useModalBehavior from '../hooks/useModalBehavior';
+import { safeLocalStorageSet } from '../utils/safeStorage';
 
 /**
  * ParentMemoModal
@@ -13,11 +15,13 @@ export default function ParentMemoModal({ isOpen, onClose, currentProfileId = 'd
   const [copiedLink, setCopiedLink] = useState(false);
   const [remoteToken, setRemoteToken] = useState('');
   const [qrDataUrl, setQrDataUrl] = useState('');
+  const [isLoopbackOnlyQr, setIsLoopbackOnlyQr] = useState(false);
   const [showQrCard, setShowQrCard] = useState(false);
   const [showWebhookInput, setShowWebhookInput] = useState(false);
   const [webhookUrl, setWebhookUrl] = useState(() => localStorage.getItem('parent_webhook_url') || '');
   const [pushing, setPushing] = useState(false);
   const [pushStatus, setPushStatus] = useState('');
+  useModalBehavior(isOpen, onClose, { label: '家长每日名师家访便签' });
 
   useEffect(() => {
     if (isOpen) {
@@ -36,13 +40,18 @@ export default function ParentMemoModal({ isOpen, onClose, currentProfileId = 'd
       ]).then(([tokenData, netData]) => {
         if (tokenData.success && tokenData.token) {
           setRemoteToken(tokenData.token);
-          const baseOrigin = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && netData?.lanUrl
-            ? netData.lanUrl
-            : window.location.origin;
-          const shareUrl = `${baseOrigin}${window.location.pathname}?parent_view=1&token=${encodeURIComponent(tokenData.token)}&student_name=${encodeURIComponent(studentName || '')}`;
-          QRCode.toDataURL(shareUrl, { width: 160, margin: 1, color: { dark: '#1e3a8a', light: '#ffffff' } })
-            .then(url => setQrDataUrl(url))
-            .catch(err => console.warn('QR code gen error:', err));
+          const hasLanUrl = Boolean(netData?.lanUrl && !/127\.0\.0\.1|localhost/i.test(String(netData.lanUrl)));
+          const loopbackOnly = isLocalHost && !hasLanUrl;
+          setIsLoopbackOnlyQr(loopbackOnly);
+          if (loopbackOnly) {
+            setQrDataUrl('');
+          } else {
+            const baseOrigin = isLocalHost && hasLanUrl ? netData.lanUrl : window.location.origin;
+            const shareUrl = `${baseOrigin}${window.location.pathname}?parent_view=1&token=${encodeURIComponent(tokenData.token)}&student_name=${encodeURIComponent(studentName || '')}`;
+            QRCode.toDataURL(shareUrl, { width: 160, margin: 1, color: { dark: '#1e3a8a', light: '#ffffff' } })
+              .then(url => setQrDataUrl(url))
+              .catch(err => console.warn('QR code gen error:', err));
+          }
         }
       }).catch(e => console.warn('Remote token fetch error:', e));
     }
@@ -50,23 +59,50 @@ export default function ParentMemoModal({ isOpen, onClose, currentProfileId = 'd
 
   if (!isOpen) return null;
 
-  const handleCopy = () => {
+  const safeCopyText = async (text) => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  };
+
+  const handleCopy = async () => {
     if (!memo) return;
     const fullText = `${memo.memoTitle}\n日期：${memo.date}\n\n${memo.memoContent?.join('\n\n')}\n\n家长放心指数：${memo.comfortScore}`;
-    navigator.clipboard.writeText(fullText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const ok = await safeCopyText(fullText);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else {
+      setPushStatus('⚠️ 当前浏览器不支持自动剪贴板，请手动长按便签复制');
+    }
   };
 
   const handlePushWebhook = async () => {
     if (!webhookUrl || !webhookUrl.trim()) {
-      alert('请先输入微信/企微/钉钉 Webhook 机器人链接');
+      setPushStatus('⚠️ 请先展开下方设置并填入微信/企微/钉钉 Webhook 机器人链接');
+      setShowWebhookInput(true);
       return;
     }
     setPushing(true);
     setPushStatus('');
     try {
-      localStorage.setItem('parent_webhook_url', webhookUrl.trim());
+      safeLocalStorageSet('parent_webhook_url', webhookUrl.trim());
       const res = await authFetch(`${getApiUrl()}/api/parent/push-webhook`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -94,42 +130,59 @@ export default function ParentMemoModal({ isOpen, onClose, currentProfileId = 'd
   };
 
   return (
-    <div style={{
-      position: 'fixed',
-      top: 0,
-      left: 0,
-      width: '100vw',
-      height: '100vh',
-      background: 'rgba(0, 0, 0, 0.75)',
-      backdropFilter: 'blur(10px)',
-      display: 'flex',
-      justifyContent: 'center',
-      alignItems: 'center',
-      zIndex: 1000
-    }}>
-      <div style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="名师晚间家访便签"
+      style={{
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        width: '100vw',
+        height: '100dvh',
+        background: 'rgba(0, 0, 0, 0.75)',
+        backdropFilter: 'blur(10px)',
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'center',
+        zIndex: 1300,
+        padding: '12px',
+        boxSizing: 'border-box'
+      }}
+    >
+      <div className="parent-memo-modal-card" style={{
         background: '#fff',
         color: '#0f172a',
-        width: '92%',
+        width: '100%',
         maxWidth: '600px',
-        maxHeight: '90vh',
+        maxHeight: '90dvh',
         borderRadius: '20px',
-        padding: '24px',
+        padding: '20px',
         overflowY: 'auto',
         boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
         display: 'flex',
         flexDirection: 'column',
-        gap: '16px'
+        gap: '16px',
+        boxSizing: 'border-box'
       }}>
         {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
-          <div>
-            <h3 style={{ margin: 0, color: '#1e3a8a', fontSize: '1.15rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px', gap: '8px' }}>
+          <div style={{ minWidth: 0 }}>
+            <h3 style={{ margin: 0, color: '#1e3a8a', fontSize: '1.1rem', lineHeight: 1.35 }}>
               💌 名师晚间家访便签（家长放心专区）
             </h3>
-            <span style={{ fontSize: '0.85rem', color: '#64748b' }}>真实学情透传 · 击穿焦虑 · 赋能家庭信任</span>
+            <span style={{ fontSize: '0.82rem', color: '#475569' }}>真实学情透传 · 击穿焦虑 · 赋能家庭信任</span>
           </div>
-          <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#94a3b8', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭家访便签"
+            style={{
+              background: '#f1f5f9', border: '1px solid #cbd5e1', color: '#475569',
+              fontSize: '1.15rem', cursor: 'pointer', width: '40px', height: '40px',
+              borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
+            }}
+          >✕</button>
         </div>
 
         {loading ? (
@@ -141,17 +194,17 @@ export default function ParentMemoModal({ isOpen, onClose, currentProfileId = 'd
               background: '#f8fafc',
               border: '1px solid #cbd5e1',
               borderRadius: '16px',
-              padding: '18px 20px',
+              padding: '16px 18px',
               lineHeight: '1.6',
               fontSize: '0.92rem'
             }}>
               <div style={{ fontWeight: 'bold', color: '#1e40af', marginBottom: '10px' }}>
                 {memo?.memoTitle}
               </div>
-              <div style={{ display: 'flex', gap: '14px', marginBottom: '14px', fontSize: '0.82rem', color: '#64748b' }}>
-                <span>📅 日期：{memo?.date}</span>
-                <span>⏱️ 真动脑时长：约 {memo?.activeMinutes} 分钟</span>
-                <span>💬 互动设问：{memo?.todayChatCount} 轮</span>
+              <div style={{ display: 'flex', gap: '10px 14px', flexWrap: 'wrap', marginBottom: '14px', fontSize: '0.82rem', color: '#475569' }}>
+                <span style={{ whiteSpace: 'nowrap' }}>📅 日期：{memo?.date}</span>
+                <span style={{ whiteSpace: 'nowrap' }}>⏱️ 真动脑时长：约 {memo?.activeMinutes ?? 0} 分钟</span>
+                <span style={{ whiteSpace: 'nowrap' }}>💬 互动设问：{memo?.todayChatCount ?? 0} 轮</span>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', color: '#334155' }}>
@@ -256,7 +309,22 @@ export default function ParentMemoModal({ isOpen, onClose, currentProfileId = 'd
                   alignItems: 'center',
                   gap: '12px'
                 }}>
-                  {qrDataUrl ? (
+                  {isLoopbackOnlyQr ? (
+                    <div style={{
+                      background: '#fffbeb',
+                      border: '1px solid #fcd34d',
+                      borderRadius: '12px',
+                      padding: '12px 14px',
+                      color: '#92400e',
+                      fontSize: '0.82rem',
+                      lineHeight: 1.55,
+                      textAlign: 'center',
+                      maxWidth: '340px'
+                    }}>
+                      <div style={{ fontWeight: 700, marginBottom: '4px' }}>📡 当前为本机预览地址（{window.location.host}）</div>
+                      <div>外部手机无法直接扫 127.0.0.1 / localhost 二维码；请使用局域网 IP 或已部署的公网域名打开后扫码，也可点击下方按钮先在本机复制预览链接。</div>
+                    </div>
+                  ) : qrDataUrl ? (
                     <div style={{
                       background: '#fff',
                       padding: '10px',
@@ -276,39 +344,47 @@ export default function ParentMemoModal({ isOpen, onClose, currentProfileId = 'd
 
                   <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
                     <button
-                      onClick={() => {
+                      type="button"
+                      disabled={!remoteToken}
+                      onClick={async () => {
+                        if (!remoteToken) return;
                         const shareUrl = `${window.location.origin}${window.location.pathname}?parent_view=1&token=${encodeURIComponent(remoteToken)}&student_name=${encodeURIComponent(studentName || '')}`;
-                        navigator.clipboard.writeText(shareUrl);
-                        setCopiedLink(true);
-                        setTimeout(() => setCopiedLink(false), 2500);
+                        const ok = await safeCopyText(shareUrl);
+                        if (ok) {
+                          setCopiedLink(true);
+                          setTimeout(() => setCopiedLink(false), 2500);
+                        }
                       }}
                       style={{
-                        background: '#3b82f6',
-                        color: '#fff',
-                        border: 'none',
+                        background: remoteToken ? '#3b82f6' : '#e2e8f0',
+                        color: remoteToken ? '#fff' : '#475569',
+                        border: remoteToken ? 'none' : '1px solid #cbd5e1',
                         borderRadius: '8px',
                         padding: '6px 14px',
                         fontSize: '0.82rem',
                         fontWeight: '600',
-                        cursor: 'pointer'
+                        cursor: remoteToken ? 'pointer' : 'not-allowed'
                       }}
                     >
-                      {copiedLink ? '✅ 链接已复制到剪贴板' : '🔗 复制手机查看链接'}
+                      {copiedLink ? '✅ 链接已复制到剪贴板' : (remoteToken ? '🔗 复制手机查看链接' : '⏳ 正在生成安全链接...')}
                     </button>
                     <button
+                      type="button"
+                      disabled={!remoteToken}
                       onClick={() => {
+                        if (!remoteToken) return;
                         const shareUrl = `${window.location.origin}${window.location.pathname}?parent_view=1&token=${encodeURIComponent(remoteToken)}&student_name=${encodeURIComponent(studentName || '')}`;
                         window.open(shareUrl, '_blank');
                       }}
                       style={{
                         background: '#f1f5f9',
-                        color: '#334155',
+                        color: remoteToken ? '#334155' : '#64748b',
                         border: '1px solid #cbd5e1',
                         borderRadius: '8px',
                         padding: '6px 14px',
                         fontSize: '0.82rem',
                         fontWeight: '600',
-                        cursor: 'pointer'
+                        cursor: remoteToken ? 'pointer' : 'not-allowed'
                       }}
                     >
                       🌐 在新标签页预览看板

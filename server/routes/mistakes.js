@@ -36,6 +36,43 @@ function isSystemErrorContent(text) {
   return SYSTEM_ERROR_MISTAKE_PATTERNS.some(re => re.test(text));
 }
 
+/**
+ * 将任意格式的错题 tags（字符串、字符串数组、对象数组或含脏串历史数据）双向规范化为干净的逗号分隔字符串，
+ * 彻底杜绝非字符串透传至 SQLite 造成 #[object Object] 脏数据。
+ */
+function normalizeTagsToCsv(rawTags) {
+  if (!rawTags) return '';
+  const items = [];
+  const pushOne = (val) => {
+    if (val === null || val === undefined) return;
+    if (Array.isArray(val)) {
+      val.forEach(pushOne);
+      return;
+    }
+    if (typeof val === 'object') {
+      const candidate = val.label || val.name || val.tag || val.value || val.text || '';
+      if (candidate && typeof candidate === 'string') pushOne(candidate);
+      return;
+    }
+    const str = String(val).trim();
+    if (!str) return;
+    if ((str.startsWith('[') && str.endsWith(']')) || (str.startsWith('{') && str.endsWith('}'))) {
+      try {
+        const parsed = JSON.parse(str);
+        pushOne(parsed);
+        return;
+      } catch {}
+    }
+    str.split(/[,，]/).forEach(part => {
+      const cleaned = part.trim();
+      if (!cleaned || /^\[object\s+[^\]]+\]$/i.test(cleaned)) return;
+      if (!items.includes(cleaned)) items.push(cleaned);
+    });
+  };
+  pushOne(rawTags);
+  return items.join(',').slice(0, 200);
+}
+
 function getClientAiHeaders(req) {
   return {
     'Content-Type': 'application/json',
@@ -63,7 +100,7 @@ router.get('/mistakes', async (req, res) => {
       query: decryptField(m.query),
       answer: decryptField(m.answer),
       reason: decryptField(m.reason),
-      tags: decryptField(m.tags || '')
+      tags: normalizeTagsToCsv(decryptField(m.tags || ''))
     }));
     res.json(decryptedMistakes);
   } catch (e) {
@@ -103,22 +140,23 @@ router.post('/mistakes/mark', async (req, res) => {
     }
 
     const mistakeReason = reason || '用户自主标记';
+    const cleanTagsCsv = normalizeTagsToCsv(tags);
     const cropDataStr = crop_data ? (typeof crop_data === 'object' ? JSON.stringify(crop_data) : String(crop_data)) : '';
-    const result = await sqliteDb.run(
+    const result = await dbQueue.enqueue(() => sqliteDb.run(
       'INSERT INTO mistakes (query, answer, grade, subject, source_info, reason, profile_id, tags, image_url, crop_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
-        encryptField(query),
-        encryptField(answer),
+        encryptField(String(query)),
+        encryptField(String(answer)),
         grade || 'unknown',
         subject || 'unknown',
         sourceInfoStr,
-        encryptField(mistakeReason),
+        encryptField(String(mistakeReason)),
         targetPid,
-        encryptField(tags || ''),
+        encryptField(cleanTagsCsv),
         image_url ? String(image_url).trim() : '',
         cropDataStr
       ]
-    );
+    ));
     res.json({ success: true, id: result.lastID });
   } catch (e) {
     logger.error("Mark mistake error:", e);
@@ -135,10 +173,11 @@ router.patch('/mistakes/:id/reason', async (req, res) => {
     const { id } = req.params;
     const authCheck = resolveAuthorizedProfileId(req, profile_id || req.query.profile_id);
     if (!authCheck.ok) return res.status(authCheck.status || 403).json({ error: authCheck.error });
-    const result = await sqliteDb.run(
+    const cleanTagsCsv = normalizeTagsToCsv(tags);
+    const result = await dbQueue.enqueue(() => sqliteDb.run(
       'UPDATE mistakes SET reason = ?, tags = ? WHERE id = ? AND profile_id = ?',
-      [encryptField(reason || '用户自主标记'), encryptField(tags || ''), id, authCheck.profileId]
-    );
+      [encryptField(String(reason || '用户自主标记')), encryptField(cleanTagsCsv), id, authCheck.profileId]
+    ));
     if (result.changes === 0) return res.status(404).json({ error: "错题未找到或无权修改" });
     res.json({ success: true });
   } catch (e) {
@@ -156,10 +195,10 @@ router.delete('/mistakes/:id', async (req, res) => {
     if (!profile_id) return res.status(400).json({ error: "Missing profile_id" });
     const authCheck = resolveAuthorizedProfileId(req, profile_id);
     if (!authCheck.ok) return res.status(authCheck.status || 403).json({ error: authCheck.error });
-    const result = await sqliteDb.run(
+    const result = await dbQueue.enqueue(() => sqliteDb.run(
       'DELETE FROM mistakes WHERE id = ? AND profile_id = ?',
       [req.params.id, authCheck.profileId]
-    );
+    ));
     if (result.changes === 0) return res.status(404).json({ error: "错题未找到或无权删除" });
     res.json({ success: true });
   } catch (e) {
@@ -289,7 +328,7 @@ router.post('/mistakes/review-feedback', async (req, res) => {
       }
     );
 
-    await sqliteDb.run(
+    await dbQueue.enqueue(() => sqliteDb.run(
       `UPDATE mistakes SET 
          review_count = ?, 
          stability = ?, 
@@ -309,7 +348,7 @@ router.post('/mistakes/review-feedback', async (req, res) => {
         mistake_id,
         authCheck.profileId
       ]
-    );
+    ));
 
     res.json({ 
       success: true, 
@@ -336,21 +375,16 @@ router.put('/mistakes/:id/tags', async (req, res) => {
     const authCheck = resolveAuthorizedProfileId(req, profile_id);
     if (!authCheck.ok) return res.status(authCheck.status || 403).json({ error: authCheck.error });
 
-    let tagsStr = '';
-    if (Array.isArray(tags)) {
-      tagsStr = tags.join(',');
-    } else if (typeof tags === 'string') {
-      tagsStr = tags;
-    }
+    const tagsStr = normalizeTagsToCsv(tags);
 
     if (tagsStr.length > 200) {
       return res.status(400).json({ error: "标签内容过长，不能超过 200 个字符" });
     }
 
-    await sqliteDb.run(
+    await dbQueue.enqueue(() => sqliteDb.run(
       'UPDATE mistakes SET tags = ? WHERE id = ? AND profile_id = ?',
       [encryptField(tagsStr), req.params.id, authCheck.profileId]
-    );
+    ));
     res.json({ success: true, tags: tagsStr });
   } catch (e) {
     logger.error("Update mistake tags error:", e);

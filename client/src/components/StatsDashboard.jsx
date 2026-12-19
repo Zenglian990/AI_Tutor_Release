@@ -3,12 +3,16 @@ import { authFetch, formatGrade, useAppStore } from '../store/useStore';
 import CanvasBarChart from './CanvasBarChart';
 import ShareCard from './ShareCard';
 import html2canvas from 'html2canvas';
+import { computeSafeHtml2CanvasScale } from '../utils/image';
 import { saveOrShareImage } from '../utils/nativeShare';
 import { BRAND_NAME } from '../config/brand';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 export default function StatsDashboard({ currentProfileId, profiles, onClose }) {
+  useModalBehavior(true, onClose, { label: '个人学情统计看板' });
   const [stats, setStats] = useState(null);
   const [shareImageUrl, setShareImageUrl] = useState(null);
+  useModalBehavior(Boolean(shareImageUrl), () => setShareImageUrl(null), { label: '伴读周报分享图' });
   const profileName = profiles?.find(p => p.id === currentProfileId)?.name || '未知用户';
   const { settings } = useAppStore();
   const parentName = settings?.parentName || '家长';
@@ -17,20 +21,20 @@ export default function StatsDashboard({ currentProfileId, profiles, onClose }) 
   const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
-    let isMounted = true;
+    const controller = new AbortController();
     setError(null);
-    authFetch(`/api/stats?profile_id=${currentProfileId}`)
+    authFetch(`/api/stats?profile_id=${encodeURIComponent(currentProfileId || 'default')}`, { signal: controller.signal })
       .then(r => {
         if (!r.ok) throw new Error('Failed to load stats');
         return r.json();
       })
       .then(data => {
-        if (isMounted) setStats(data);
+        if (!controller.signal.aborted) setStats(data);
       })
       .catch(e => {
-        if (isMounted) setError(e.message);
+        if (!controller.signal.aborted && e?.name !== 'AbortError') setError(e.message || '加载失败');
       });
-    return () => { isMounted = false; };
+    return () => { controller.abort(); };
   }, [currentProfileId, retryCount]);
 
   const subjectData = stats?.bySubject?.map(s => ({ label: s.subject, value: s.count })) || [];
@@ -58,7 +62,16 @@ export default function StatsDashboard({ currentProfileId, profiles, onClose }) 
   const handleGenerateShareCard = async () => {
     if (!shareCardRef.current) return;
     try {
-      const canvas = await html2canvas(shareCardRef.current, { scale: 2 });
+      const safeScale = computeSafeHtml2CanvasScale(shareCardRef.current, 2);
+      const canvas = await html2canvas(shareCardRef.current, {
+        scale: safeScale,
+        useCORS: true,
+        backgroundColor: '#020617',
+        onclone: (clonedDoc) => {
+          // 导出深色高质感成长海报时剥离墨水屏与浅色覆写，确保分享图纯净清晰
+          clonedDoc.body?.classList?.remove('light-mode', 'eink-mode');
+        }
+      });
       setShareImageUrl(canvas.toDataURL('image/png'));
     } catch (err) {
       console.error('Failed to generate share card', err);
@@ -66,7 +79,7 @@ export default function StatsDashboard({ currentProfileId, profiles, onClose }) 
   };
 
   return (
-    <div className="mistake-overlay">
+    <div className="mistake-overlay" role="dialog" aria-modal="true" aria-label="学生学习数据报表">
       {/* Hidden ShareCard for html2canvas */}
       <div style={{ position: 'absolute', left: '-9999px', top: '-9999px' }}>
         <ShareCard 
@@ -80,19 +93,30 @@ export default function StatsDashboard({ currentProfileId, profiles, onClose }) 
         />
       </div>
       <div className="mistake-modal theme-adaptive-modal" style={{ padding: 'clamp(14px, 3vw, 24px)', background: 'var(--bg-secondary, #1e293b)', color: 'var(--text-primary, #f8fafc)', maxWidth: '640px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', gap: '8px', flexWrap: 'nowrap' }}>
-          <h2 style={{ color: 'var(--accent-color, #60a5fa)', margin: 0, fontSize: 'clamp(1rem, 3.6vw, 1.3rem)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>📊 {profileName} 的学习报表</h2>
-          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', gap: '8px', flexWrap: 'wrap' }}>
+          <h2 style={{ color: 'var(--accent-color, #60a5fa)', margin: 0, fontSize: 'clamp(1rem, 3.8vw, 1.3rem)', flex: '1 1 160px', minWidth: 0, lineHeight: 1.35 }}>📊 {profileName} 的学习报表</h2>
+          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0, marginLeft: 'auto' }}>
             {stats && !error && (
               <button
+                type="button"
                 onClick={handleGenerateShareCard}
                 className="mistake-btn"
-                style={{ borderColor: '#f59e0b', color: '#f59e0b', background: 'rgba(245, 158, 11, 0.1)', display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap', fontSize: '0.78rem', padding: '5px 8px' }}
+                style={{ borderColor: '#f59e0b', color: '#f59e0b', background: 'rgba(245, 158, 11, 0.1)', display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap', fontSize: '0.78rem', padding: '6px 10px' }}
               >
                 📢 伴读周报图
               </button>
             )}
-            <button onClick={onClose} aria-label="关闭数据看板" style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary, #94a3b8)', cursor: 'pointer', fontSize: '20px', padding: '4px 6px', flexShrink: 0 }}>✕</button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭数据看板"
+              style={{
+                background: 'rgba(148, 163, 184, 0.14)', border: '1px solid rgba(148, 163, 184, 0.28)',
+                color: 'var(--text-secondary, #94a3b8)', cursor: 'pointer', fontSize: '18px',
+                width: '40px', height: '40px', borderRadius: '10px',
+                display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
+              }}
+            >✕</button>
           </div>
         </div>
 
@@ -136,15 +160,22 @@ export default function StatsDashboard({ currentProfileId, profiles, onClose }) 
       </div>
 
       {shareImageUrl && (
-        <div className="mistake-overlay" style={{ zIndex: 1100 }}>
-          <div className="glass-panel" style={{ padding: '20px', background: '#0f172a', maxWidth: '480px', width: '90%', borderRadius: '16px', border: '1px solid rgba(255,255,255,0.1)', textAlign: 'center', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)' }}>
-            <h3 style={{ color: '#fbbf24', marginBottom: '12px' }}>🏆 伴读周报卡片已生成</h3>
-            <p style={{ color: '#94a3b8', fontSize: '13px', marginBottom: '16px' }}>手机端可【长按图片】保存至相册，分享到微信群或朋友圈；电脑端可直接点击下方下载按钮。</p>
-            <div style={{ maxHeight: '55vh', overflowY: 'auto', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)', marginBottom: '16px' }}>
+        <div className="mistake-overlay" role="dialog" aria-modal="true" aria-label="伴读周报分享图" style={{ zIndex: 'var(--z-submodal, 3000)' }}>
+          <div className="glass-panel theme-adaptive-modal share-preview-modal" style={{ padding: '20px', background: 'var(--bg-secondary, #0f172a)', color: 'var(--text-primary, #f8fafc)', maxWidth: '480px', width: '90%', borderRadius: '16px', border: '1px solid var(--border-color, rgba(255,255,255,0.14))', textAlign: 'center', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.45)' }}>
+            <h3 style={{ color: 'var(--accent-color, #fbbf24)', marginBottom: '12px' }}>🏆 伴读周报卡片已生成</h3>
+            <p style={{ color: 'var(--text-secondary, #94a3b8)', fontSize: '13px', marginBottom: '16px' }}>手机端可【长按图片】保存至相册，分享到微信群或朋友圈；电脑端可直接点击下方下载按钮。</p>
+            <div style={{ maxHeight: '55dvh', overflowY: 'auto', borderRadius: '8px', border: '1px solid var(--border-color, rgba(255,255,255,0.12))', marginBottom: '16px' }}>
               <img src={shareImageUrl} alt="伴读周报" style={{ width: '100%', height: 'auto', display: 'block' }} />
             </div>
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
-              <button onClick={() => setShareImageUrl(null)} style={{ padding: '8px 20px', borderRadius: '8px', border: '1px solid var(--border-color, rgba(255,255,255,0.18))', background: 'var(--bg-tertiary, transparent)', color: 'var(--text-primary, #f8fafc)', cursor: 'pointer' }}>关闭</button>
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="share-preview-close-btn"
+                onClick={() => setShareImageUrl(null)}
+                style={{ padding: '8px 20px', borderRadius: '8px', border: '1px solid var(--border-color, rgba(148,163,184,0.35))', background: 'var(--bg-tertiary, rgba(148,163,184,0.14))', color: 'var(--text-primary, #f8fafc)', fontWeight: 600, cursor: 'pointer' }}
+              >
+                关闭
+              </button>
               <button
                 type="button"
                 onClick={() => {

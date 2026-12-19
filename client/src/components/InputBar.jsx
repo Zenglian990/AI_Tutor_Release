@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { useAppStore } from '../store/useStore';
 import { isFeatureVisible } from '../utils/gradeFeatureGate';
+import { safeSessionStorageSet } from '../utils/safeStorage';
 
 const PRIMARY_MATH_SYMBOLS = [
   { label: '+', insert: '+' },
@@ -43,7 +44,9 @@ const QUICK_MATH_SYMBOLS = [
 const InputBar = React.memo(function InputBar({
   input,
   setInput,
+  draftRef = null,
   isLoading,
+  onStopGenerating = null,
   isListening,
   previewImage,
   fileInputRef,
@@ -69,21 +72,67 @@ const InputBar = React.memo(function InputBar({
   onOpenPrerequisiteTrace,
   isFeynmanMode = false,
   onToggleFeynmanMode = null,
-  hasActiveChat
+  hasActiveChat,
+  profileId = ''
 }) {
-  const [localVal, setLocalVal] = useState(input);
+  const { selectedGrade, selectedSubject, currentProfile } = useAppStore();
+  const activeProfileId = profileId || currentProfile?.id || 'default';
+  const draftStorageKey = `ai_tutor_draft_${activeProfileId}`;
+  const [localVal, setLocalVal] = useState(() => {
+    if (input) return input;
+    try {
+      return sessionStorage.getItem(draftStorageKey) || '';
+    } catch {
+      return '';
+    }
+  });
   const [showSymbols, setShowSymbols] = useState(false);
   const [showMoreTools, setShowMoreTools] = useState(false);
   const textareaRef = useRef(null);
   const blurTimerRef = useRef(null);
+  const prevProfileIdRef = useRef(activeProfileId);
+  const prevInputPropRef = useRef(input);
 
-  // 移动端软键盘弹起感知：自动切入 keyboard-open 紧凑态，释放 100px+ 看题与阅读视野
+  const syncDraft = (nextText) => {
+    const val = String(nextText ?? '');
+    setLocalVal(val);
+    if (draftRef) draftRef.current = val;
+    try {
+      if (val) safeSessionStorageSet(`ai_tutor_draft_${activeProfileId}`, val);
+      else sessionStorage.removeItem(`ai_tutor_draft_${activeProfileId}`);
+    } catch {}
+  };
+
+  // 切换学生档案时严格隔离草稿：保存旧档草稿，立即加载新档草稿，绝不跨孩串档
+  useEffect(() => {
+    if (prevProfileIdRef.current !== activeProfileId) {
+      prevProfileIdRef.current = activeProfileId;
+      let restored = '';
+      try {
+        restored = sessionStorage.getItem(`ai_tutor_draft_${activeProfileId}`) || '';
+      } catch {}
+      setLocalVal(restored);
+      if (draftRef) draftRef.current = restored;
+      if (setInput) setInput(restored);
+    }
+  }, [activeProfileId, draftRef, setInput]);
+
+  // 移动端软键盘弹起感知：监听横竖屏旋转重置基线高度，杜绝横屏后 keyboard-open 误判锁死
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return undefined;
     const vv = window.visualViewport;
+    let lastWidth = window.innerWidth;
     let baselineHeight = Math.max(window.innerHeight || 0, vv.height || 0);
     const onViewportResize = () => {
       if (window.innerWidth > 768) {
+        document.body.classList.remove('keyboard-open');
+        baselineHeight = Math.max(window.innerHeight || 0, vv.height || 0);
+        lastWidth = window.innerWidth;
+        return;
+      }
+      if (Math.abs(window.innerWidth - lastWidth) > 40) {
+        lastWidth = window.innerWidth;
+        baselineHeight = Math.max(window.innerHeight || 0, vv.height || 0);
         document.body.classList.remove('keyboard-open');
         return;
       }
@@ -91,15 +140,23 @@ const InputBar = React.memo(function InputBar({
       const keyboardVisible = (baselineHeight - vv.height) > 130;
       document.body.classList.toggle('keyboard-open', keyboardVisible);
     };
+    const onOrientationChange = () => {
+      document.body.classList.remove('keyboard-open');
+      setTimeout(() => {
+        lastWidth = window.innerWidth;
+        baselineHeight = Math.max(window.innerHeight || 0, vv.height || 0);
+      }, 260);
+    };
     vv.addEventListener('resize', onViewportResize);
+    window.addEventListener('orientationchange', onOrientationChange);
     return () => {
       vv.removeEventListener('resize', onViewportResize);
+      window.removeEventListener('orientationchange', onOrientationChange);
       if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
       document.body.classList.remove('keyboard-open');
     };
   }, []);
 
-  const { selectedGrade, selectedSubject, currentProfile } = useAppStore();
   const activeGrade = selectedGrade || currentProfile?.grade || '7_up';
   const activeSubject = selectedSubject || '';
   const activeGradeNum = parseInt(String(activeGrade).replace(/\D/g, ''), 10) || 7;
@@ -111,26 +168,37 @@ const InputBar = React.memo(function InputBar({
     const currentVal = localVal || '';
     if (!ta) {
       const updated = currentVal + sym;
-      setLocalVal(updated);
+      syncDraft(updated);
       if (setInput) setInput(updated);
       return;
     }
     const start = ta.selectionStart !== undefined ? ta.selectionStart : currentVal.length;
     const end = ta.selectionEnd !== undefined ? ta.selectionEnd : currentVal.length;
     const updated = currentVal.substring(0, start) + sym + currentVal.substring(end);
-    setLocalVal(updated);
+    syncDraft(updated);
     if (setInput) setInput(updated);
 
     setTimeout(() => {
       ta.focus();
-      const newPos = sym === '()' ? start + 1 : start + sym.length;
-      ta.setSelectionRange(newPos, newPos);
+      const rawPos = sym === '()' ? start + 1 : start + sym.length;
+      const newPos = Math.max(0, Math.min(updated.length, rawPos));
+      try {
+        ta.setSelectionRange(newPos, newPos);
+      } catch (_) {}
     }, 10);
   };
 
+  // 仅当外部 input prop 真实变化（如快捷卡片填入/语音转录写入/提交清空）时才覆写本地草稿，严禁切换 profileId 时用空 input 抹除目标档案的持久化草稿
   useEffect(() => {
+    if (prevInputPropRef.current === input) return;
+    prevInputPropRef.current = input;
     setLocalVal(input);
-  }, [input]);
+    if (draftRef) draftRef.current = input || '';
+    try {
+      if (input) safeSessionStorageSet(`ai_tutor_draft_${activeProfileId}`, input);
+      else sessionStorage.removeItem(`ai_tutor_draft_${activeProfileId}`);
+    } catch {}
+  }, [input, activeProfileId, draftRef]);
 
   // 切到语文/英语/历史等非数理学科时自动收起数学符号吸附条，杜绝符号条卡死在文科输入框上方无法关闭
   const canShowMathSymbols = !isLowerPrimary && isFeatureVisible('mathSymbols', activeGrade, activeSubject);
@@ -145,29 +213,34 @@ const InputBar = React.memo(function InputBar({
     e.preventDefault();
     if ((localVal.trim() || previewImage) && !isLoading) {
       onSubmit(e, localVal);
-      setLocalVal('');
+      syncDraft('');
     }
   };
 
-  // 自动调整高度
+  // 自动调整高度（空态强制隐藏竖向滚动条，杜绝 360px 空输入框出现多余细滚动条）
   useEffect(() => {
     const ta = textareaRef.current;
     if (!ta) return;
     if (!localVal) {
-      ta.style.height = '38px';
+      ta.style.height = 'auto';
+      ta.style.overflowY = 'hidden';
       return;
     }
     ta.style.height = 'auto';
-    ta.style.height = Math.min(ta.scrollHeight, 120) + 'px';
+    const nextHeight = Math.min(ta.scrollHeight, 120);
+    ta.style.height = nextHeight + 'px';
+    ta.style.overflowY = ta.scrollHeight > 120 ? 'auto' : 'hidden';
   }, [localVal]);
 
   const handleKeyDown = (e) => {
+    // 严格保护中文/日文输入法组词选词阶段，回车上屏绝不误发送消息
+    if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
     // Enter 发送，Shift+Enter 换行
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if ((localVal.trim() || previewImage) && !isLoading) {
         onSubmit(e, localVal);
-        setLocalVal('');
+        syncDraft('');
       }
     }
   };
@@ -269,7 +342,12 @@ const InputBar = React.memo(function InputBar({
               onClick={() => {
                 const typed = (localVal || input || '').trim();
                 setLocalVal('');
-                onSubmit(null, typed || '老师，请帮我详细讲讲这道题。先点破核心题眼套路，给出草稿纸第一步动笔支架！');
+                const defaultPhotoPrompt = isHumanitiesSubject
+                  ? '老师，请帮我精讲这道题。先圈出审题关键词与答题切入思路，再一步步引导我组织完整答案！'
+                  : (isLowerPrimary
+                    ? '老师，请用生动好玩的小例子一步步教我解开这道题吧！'
+                    : '老师，请帮我详细讲讲这道题。先点破核心题眼套路，给出草稿纸第一步动笔支架！');
+                onSubmit(null, typed || defaultPhotoPrompt);
               }}
               disabled={isLoading}
               style={{
@@ -412,7 +490,7 @@ const InputBar = React.memo(function InputBar({
               type="button"
               className="quick-hint-chip"
               style={{ borderColor: '#0284c7', color: '#38bdf8', background: 'rgba(2, 132, 199, 0.1)' }}
-              title="打开物理动态虚拟微实验台（凸透镜光路折射·欧姆定律滑动变阻器）"
+              title={activeGradeNum === 8 ? '打开初二物理动态虚拟微实验台（凸透镜成像动态光路）' : '打开物理动态虚拟微实验台（凸透镜光路折射·欧姆定律滑动变阻器）'}
               onClick={onOpenPhysicsSimulator}
             >
               🔬 物理微实验
@@ -532,7 +610,11 @@ const InputBar = React.memo(function InputBar({
           fontSize: '0.8rem',
           color: '#d97706'
         }}>
-          <span>🧑‍🏫 <b>费曼小老师模式已激活</b>：你现在是名师，AI是好学的小同桌小明，把解题思路讲给ta听吧！</span>
+          <span>
+            {activeGradeNum >= 10
+              ? <>🎓 <b>费曼切磋模式已激活</b>：请向同班学伴推演本题核心逻辑、证明思路与易错边界！</>
+              : <>🧑‍🏫 <b>费曼小老师模式已激活</b>：你现在是名师，AI是好学的小同桌小明，把解题思路讲给ta听吧！</>}
+          </span>
           {onToggleFeynmanMode && (
             <button
               type="button"
@@ -576,8 +658,8 @@ const InputBar = React.memo(function InputBar({
               </button>
             )}
 
-            {/* 2. 跨年级考点星图 */}
-            {onOpenPrerequisiteTrace && (
+            {/* 2. 跨年级考点星图（1-3年级低段隐去，杜绝断层溯源超前入口） */}
+            {onOpenPrerequisiteTrace && !isLowerPrimary && (
               <button
                 type="button"
                 className="more-tool-card"
@@ -598,7 +680,7 @@ const InputBar = React.memo(function InputBar({
                 type="button"
                 className={`more-tool-card ${isFeynmanMode ? 'active' : ''}`}
                 onClick={() => { onToggleFeynmanMode(); setShowMoreTools(false); }}
-                title="费曼小老师以教代学模式"
+                title="费曼以教代学 · 反向讲题检验真懂"
               >
                 <span className="tool-card-icon" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#fbbf24' }}>🧑‍🏫</span>
                 <div className="tool-card-info">
@@ -635,7 +717,7 @@ const InputBar = React.memo(function InputBar({
                 <span className="tool-card-icon" style={{ background: 'rgba(2, 132, 199, 0.15)', color: '#38bdf8' }}>🔬</span>
                 <div className="tool-card-info">
                   <span className="tool-card-name">物理微实验</span>
-                  <span className="tool-card-desc">凸透镜·欧姆定律</span>
+                  <span className="tool-card-desc">{activeGradeNum === 8 ? '凸透镜动态光路' : '凸透镜·欧姆定律'}</span>
                 </div>
               </button>
             )}
@@ -712,7 +794,6 @@ const InputBar = React.memo(function InputBar({
           <input
             type="file"
             accept="image/*"
-            capture="environment"
             ref={fileInputRef}
             onChange={onImageSelect}
             style={{ display: 'none' }}
@@ -725,7 +806,7 @@ const InputBar = React.memo(function InputBar({
           <textarea
             ref={textareaRef}
             value={localVal}
-            onChange={e => setLocalVal(e.target.value)}
+            onChange={e => syncDraft(e.target.value)}
             onKeyDown={handleKeyDown}
             onFocus={() => {
               if (blurTimerRef.current) {
@@ -741,7 +822,15 @@ const InputBar = React.memo(function InputBar({
                 document.body.classList.remove('keyboard-open');
               }, 120);
             }}
-            placeholder={isListening ? '🎤 正在倾听您的提问，说完停顿将自动发送...' : (isFeynmanMode ? '🧑‍🏫 小老师，把你的思路或原理解释给小同桌听吧…' : '输入课本难题、公式，或拍照/语音提问…')}
+            placeholder={(() => {
+              if (isListening) return '🎤 正在倾听您的提问，说完停顿将自动发送...';
+              if (isFeynmanMode) return activeGradeNum >= 10 ? '🎓 把本题的核心推演逻辑与易错边界讲给同班学伴听吧…' : '🧑‍🏫 小老师，把你的思路或原理解释给小同桌听吧…';
+              if (activeSubject === '语文') return isLowerPrimary ? '输入生字拼音、看图写话或拍照提问…' : '输入古诗文、阅读作文或拍照提问…';
+              if (activeSubject === '英语') return '输入英语单词、句型或拍照提问…';
+              if (['历史', '地理', '道德与法治', '政治', '思想政治', '道法'].includes(activeSubject)) return '输入课本考点、材料题或拍照提问…';
+              if (isLowerPrimary) return '有不懂的题？打字、拍照问小老师…';
+              return '输入课本难题、公式，或拍照/语音提问…';
+            })()}
             disabled={isLoading}
             maxLength={2000}
             rows={1}
@@ -846,7 +935,7 @@ const InputBar = React.memo(function InputBar({
                 </button>
               )}
 
-              {onOpenPrerequisiteTrace && (
+              {onOpenPrerequisiteTrace && !isLowerPrimary && (
                 <button
                   type="button"
                   className="icon-btn desktop-tool-btn"
@@ -930,18 +1019,31 @@ const InputBar = React.memo(function InputBar({
                 </svg>
               </button>
 
-              {/* 发送按钮 */}
-              <button
-                type="submit"
-                disabled={(!localVal.trim() && !previewImage) || isLoading}
-                aria-label="发送消息"
-                title="发送消息"
-                className="send-btn"
-              >
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
-                </svg>
-              </button>
+              {/* 发送 / 停止生成按钮 */}
+              {isLoading && onStopGenerating ? (
+                <button
+                  type="button"
+                  onClick={onStopGenerating}
+                  aria-label="停止生成"
+                  title="停止 AI 生成"
+                  className="send-btn stop-gen-btn"
+                  style={{ background: '#ef4444', color: '#ffffff' }}
+                >
+                  ⏹
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={(!localVal.trim() && !previewImage) || isLoading}
+                  aria-label="发送消息"
+                  title="发送消息"
+                  className="send-btn"
+                >
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                  </svg>
+                </button>
+              )}
             </div>
           </div>
         </form>

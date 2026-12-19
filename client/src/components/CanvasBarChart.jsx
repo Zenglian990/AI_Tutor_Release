@@ -22,15 +22,16 @@ export default function CanvasBarChart({ data, height = 200, horizontal = false 
 
     const maxVal = Math.max(...data.map(d => d.value), 1);
     const COLORS = ['#3b82f6', '#a78bfa', '#38bdf8', '#34d399', '#f59e0b', '#f87171', '#fb923c', '#e879f9', '#4ade80'];
+    const isEink = typeof document !== 'undefined' && document.body.classList.contains('eink-mode');
     const isLightOrEink = typeof document !== 'undefined' && (
       document.body.classList.contains('light-mode') ||
-      document.body.classList.contains('eink-mode') ||
+      isEink ||
       document.documentElement.getAttribute('data-theme') === 'light'
     );
-    const primaryTextColor = isLightOrEink ? '#0f172a' : '#f8fafc';
-    const secondaryTextColor = isLightOrEink ? '#475569' : '#94a3b8';
-    const barLabelColor = isLightOrEink ? '#1e293b' : '#cbd5e1';
-    const gridStrokeColor = isLightOrEink ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.06)';
+    const primaryTextColor = isEink ? '#000000' : (isLightOrEink ? '#0f172a' : '#f8fafc');
+    const secondaryTextColor = isEink ? '#000000' : (isLightOrEink ? '#475569' : '#94a3b8');
+    const barLabelColor = isEink ? '#000000' : (isLightOrEink ? '#1e293b' : '#cbd5e1');
+    const gridStrokeColor = isEink ? 'rgba(0,0,0,0.28)' : (isLightOrEink ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.06)');
 
     if (!horizontal) {
       const padTop = 28, padBottom = 36, padLeft = 12, padRight = 12;
@@ -50,12 +51,16 @@ export default function CanvasBarChart({ data, height = 200, horizontal = false 
         const barH = Math.max((d.value / maxVal) * chartH, d.value > 0 ? 4 : 0);
         const x = padLeft + i * step + (step - barW) / 2;
         const y = padTop + chartH - barH;
-        const color = COLORS[i % COLORS.length];
+        const color = isEink ? '#111111' : COLORS[i % COLORS.length];
 
-        const grad = ctx.createLinearGradient(0, y, 0, y + barH);
-        grad.addColorStop(0, color);
-        grad.addColorStop(1, color + '55');
-        ctx.fillStyle = grad;
+        if (isEink) {
+          ctx.fillStyle = '#111111';
+        } else {
+          const grad = ctx.createLinearGradient(0, y, 0, y + barH);
+          grad.addColorStop(0, color);
+          grad.addColorStop(1, color + '55');
+          ctx.fillStyle = grad;
+        }
         ctx.beginPath();
         if (ctx.roundRect) ctx.roundRect(x, y, barW, barH, [4, 4, 0, 0]);
         else ctx.rect(x, y, barW, barH);
@@ -83,12 +88,16 @@ export default function CanvasBarChart({ data, height = 200, horizontal = false 
       data.forEach((d, i) => {
         const barW = Math.max((d.value / maxVal) * chartW, d.value > 0 ? 4 : 0);
         const y = padTop + i * step + (step - barH) / 2;
-        const color = COLORS[i % COLORS.length];
+        const color = isEink ? '#111111' : COLORS[i % COLORS.length];
 
-        const grad = ctx.createLinearGradient(0, 0, barW, 0);
-        grad.addColorStop(0, color);
-        grad.addColorStop(1, color + '55');
-        ctx.fillStyle = grad;
+        if (isEink) {
+          ctx.fillStyle = '#111111';
+        } else {
+          const grad = ctx.createLinearGradient(0, 0, barW, 0);
+          grad.addColorStop(0, color);
+          grad.addColorStop(1, color + '55');
+          ctx.fillStyle = grad;
+        }
         ctx.beginPath();
         if (ctx.roundRect) ctx.roundRect(padLeft, y, barW, barH, [0, 4, 4, 0]);
         else ctx.rect(padLeft, y, barW, barH);

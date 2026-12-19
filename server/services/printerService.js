@@ -15,13 +15,19 @@ function isSafeLocalPrinterHost(host) {
     return false;
   }
 
-  // Private IPv4 ranges
+  // Private IPv4 ranges with strict 0-255 octet validation (rejects e.g. 192.168.999.1)
+  const ipv4Match = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!ipv4Match) return false;
+  const octets = ipv4Match.slice(1).map(n => Number(n));
+  if (octets.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+
+  const [a, b] = octets;
   // 10.0.0.0/8
-  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (a === 10) return true;
   // 172.16.0.0/12
-  if (/^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
   // 192.168.0.0/16
-  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (a === 192 && b === 168) return true;
 
   return false;
 }
@@ -45,11 +51,15 @@ function formatExamForPrinter({
   // Printer initialization (ESC @: Initialize printer in ESC/P)
   text += '\x1b\x40';
 
+  const safeStudentName = String(studentName || '同学').trim() || '同学';
+  const safeGrade = String(grade || '7_up');
+  const safeSubject = String(subject || '数学');
+
   // Title and header
   text += `${divider}\n`;
-  text += `        【曾练私教】${title}\n`;
+  text += `        【曾练私教】${String(title || '名师专属微测试卷')}\n`;
   text += `${divider}\n`;
-  text += `学员姓名: ${studentName.padEnd(10, ' ')} 年级: ${grade}   科目: ${subject}\n`;
+  text += `学员姓名: ${safeStudentName.padEnd(10, ' ')} 年级: ${safeGrade}   科目: ${safeSubject}\n`;
   text += `测验日期: ${dateStr.padEnd(14, ' ')} 模式: ${printMode === 'blank_student' ? '空白实战演练' : '详析精讲核对'}\n`;
   text += `卷面总分: 100分              建议答题时长: 45分钟\n`;
   text += `${subDivider}\n\n`;
@@ -127,52 +137,72 @@ function sendToNetworkPrinter({
         success: true,
         simulated: true,
         host,
-        port,
+        port: numericPort,
         bytesSent: payload.length,
-        message: `[测试模式] 试卷已成功模拟出纸发送至 ${host}:${port} (${payload.length} 字节)`
+        message: `[测试模式] 试卷已成功模拟出纸发送至 ${host}:${numericPort} (${payload.length} 字节)`
       });
+    }
+
+    // 区分 Raw 9100 与 IPP 631：严禁将纯 ESC/P 字节流直接灌给 HTTP/IPP 631 端口导致打印机吐出乱码废纸
+    if (numericPort === 631) {
+      return reject(new Error('端口 631 为 IPP 协议端口，不支持直灌原始 ESC/P 字节流。请改用打印机 RAW 9100 端口，或使用页面「系统 A4 打印 / 导出 PDF」功能。'));
     }
 
     const socket = new net.Socket();
     let isConnected = false;
+    let settled = false;
+    const finishResolve = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    const finishReject = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
 
     socket.setTimeout(timeoutMs);
 
-    socket.connect(port, host, () => {
+    socket.connect(numericPort, host, () => {
       isConnected = true;
-      logger.info(`[PrinterService] Connected to network printer at ${host}:${port}`);
-      socket.write(payload, () => {
-        logger.info(`[PrinterService] Dispatched ${payload.length} bytes to ${host}:${port}`);
+      logger.info(`[PrinterService] Connected to network printer at ${host}:${numericPort}`);
+      socket.write(payload, (writeErr) => {
+        if (writeErr) {
+          socket.destroy();
+          return finishReject(new Error(`写入打印任务失败: ${writeErr.message}`));
+        }
+        logger.info(`[PrinterService] Dispatched ${payload.length} bytes to ${host}:${numericPort}`);
         socket.end();
       });
     });
 
-    socket.on('close', () => {
-      if (isConnected) {
-        resolve({
+    socket.on('close', (hadError) => {
+      if (isConnected && !hadError) {
+        finishResolve({
           success: true,
           host,
-          port,
+          port: numericPort,
           bytesSent: payload.length,
-          message: `试卷任务已成功发送到网络打印机 (${host}:${port})`
+          message: `试卷任务已成功发送到网络打印机 (${host}:${numericPort})`
         });
       }
     });
 
     socket.on('timeout', () => {
       socket.destroy();
-      reject(new Error(`连接打印机超时 (${timeoutMs}ms)。请检查打印机 IP [${host}] 是否在线，或已开启端口 ${port}。`));
+      finishReject(new Error(`连接打印机超时 (${timeoutMs}ms)。请检查打印机 IP [${host}] 是否在线，或已开启端口 ${numericPort}。`));
     });
 
     socket.on('error', (err) => {
       socket.destroy();
       let errorMsg = `打印机通信失败: ${err.message}`;
       if (err.code === 'ECONNREFUSED') {
-        errorMsg = `打印机端口 [${port}] 拒绝连接。请确认打印机已开机并开启了 RAW 9100 端口服务。`;
+        errorMsg = `打印机端口 [${numericPort}] 拒绝连接。请确认打印机已开机并开启了 RAW 9100 端口服务。`;
       } else if (err.code === 'EHOSTUNREACH') {
         errorMsg = `打印机 IP [${host}] 无法连通，请确认电脑与打印机连接在同一路由器/WiFi。`;
       }
-      reject(new Error(errorMsg));
+      finishReject(new Error(errorMsg));
     });
   });
 }

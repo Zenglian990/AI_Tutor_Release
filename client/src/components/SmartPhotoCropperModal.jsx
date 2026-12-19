@@ -5,6 +5,7 @@ import { warpPerspective } from '../utils/perspectiveTransform';
 import { playShutterSound } from '../utils/sensoryFeedback';
 import { authFetch } from '../store/useStore';
 import { compressImage } from '../utils/image';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 /**
  * SmartPhotoCropperModal
@@ -33,6 +34,8 @@ export default function SmartPhotoCropperModal({
     { x: 0.05, y: 0.92 }  // BL
   ]);
   const [qualityInfo, setQualityInfo] = useState(null);
+  useModalBehavior(isOpen, onClose, { label: '智能拍图裁切与透视拉平' });
+  const [loadError, setLoadError] = useState('');
   const [processing, setProcessing] = useState(false);
   const [processStep, setProcessStep] = useState('');
   const [detectedQuestions, setDetectedQuestions] = useState([]);
@@ -54,11 +57,23 @@ export default function SmartPhotoCropperModal({
     initialCorners: null
   });
 
-  // 0. 自动分题识别 (先轻度压缩至 <=1024px 避免 4-12MB 手机原图堵死上行通道，且支持随时 abort 取消防抢占解题上传)
+  // 0. 自动分题识别 (若用户已旋转图片，先从离屏旋转 Canvas 导出正立图像再检测，彻底消除 90° 旋转红框错位)
   const handleAutoDetectQuestions = useCallback(async (targetFile = null) => {
-    // 防御误传 React SyntheticEvent：仅当 targetFile 为合法 Blob/File 时采用，否则回退当前 imageFile
+    // 防御误传 React SyntheticEvent：仅当 targetFile 为合法 Blob/File 时采用，否则回退当前旋转后的画布或 imageFile
     const validTarget = (typeof Blob !== 'undefined' && targetFile instanceof Blob) ? targetFile : null;
-    const fileToUse = validTarget || imageFile;
+    let fileToUse = validTarget;
+    if (!fileToUse && rotation !== 0 && canvasRef.current) {
+      fileToUse = await new Promise((resolve) => {
+        try {
+          canvasRef.current.toBlob((blob) => {
+            resolve(blob ? new File([blob], `rotated_detect_${Date.now()}.jpg`, { type: 'image/jpeg' }) : imageFile);
+          }, 'image/jpeg', 0.82);
+        } catch {
+          resolve(imageFile);
+        }
+      });
+    }
+    if (!fileToUse) fileToUse = imageFile;
     if (!fileToUse || isDetecting) return;
     if (detectAbortRef.current) {
       try { detectAbortRef.current.abort(); } catch {}
@@ -102,13 +117,14 @@ export default function SmartPhotoCropperModal({
       }
       setIsDetecting(false);
     }
-  }, [imageFile, isDetecting]);
+  }, [imageFile, isDetecting, rotation]);
 
-  // 1. 加载图片文件并执行前端毫秒级画质预检与静默分题
+  // 1. 加载图片文件（支持 iPhone HEIC/HEIF 自动懒加载转码 + img.onerror 降级提示）并执行端侧画质预检与静默分题
   useEffect(() => {
     if (!isOpen || !imageFile) {
       userModifiedCropRef.current = false;
       setImgObj(null);
+      setLoadError('');
       setRotation(0);
       setCrop({ x: 0.05, y: 0.08, width: 0.9, height: 0.84 });
       setCorners([
@@ -124,32 +140,71 @@ export default function SmartPhotoCropperModal({
       return;
     }
 
-    const objectUrl = URL.createObjectURL(imageFile);
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      setImgObj(img);
-      setCrop({ x: 0.05, y: 0.08, width: 0.9, height: 0.84 });
-      setCorners([
-        { x: 0.05, y: 0.08 },
-        { x: 0.95, y: 0.08 },
-        { x: 0.95, y: 0.92 },
-        { x: 0.05, y: 0.92 }
-      ]);
-      // 毫秒级端侧画质预检
-      try {
-        const quality = inspectImageQuality(img);
-        setQualityInfo(quality);
-      } catch (e) {
-        console.warn('[SmartCropper] Quality inspection warning:', e);
+    let cancelled = false;
+    let objectUrl = null;
+    setLoadError('');
+
+    const loadImageFile = async () => {
+      let usableFile = imageFile;
+      const lowerName = String(imageFile.name || '').toLowerCase();
+      const lowerType = String(imageFile.type || '').toLowerCase();
+      if (lowerName.endsWith('.heic') || lowerName.endsWith('.heif') || lowerType.includes('heic') || lowerType.includes('heif')) {
+        try {
+          setProcessStep('📱 正在转换苹果 HEIC 格式照片...');
+          setProcessing(true);
+          const { default: heic2any } = await import('heic2any');
+          const converted = await heic2any({ blob: imageFile, toType: 'image/jpeg', quality: 0.88 });
+          const jpegBlob = Array.isArray(converted) ? converted[0] : converted;
+          if (jpegBlob instanceof Blob) {
+            usableFile = new File([jpegBlob], lowerName.replace(/\.(heic|heif)$/i, '.jpg'), { type: 'image/jpeg' });
+          }
+        } catch (heicErr) {
+          console.warn('[SmartCropper] HEIC convert failed:', heicErr);
+          if (!cancelled) {
+            setProcessing(false);
+            setLoadError('当前浏览器暂无法直接解码该 HEIC 照片，建议在手机相册另存为 JPG/PNG 后重新上传。');
+          }
+          return;
+        } finally {
+          if (!cancelled) setProcessing(false);
+        }
       }
-      // 毫秒级静默并发启动 AI 分题（进入即扫，对标小猿搜题）
-      handleAutoDetectQuestions(imageFile);
+
+      if (cancelled) return;
+      objectUrl = URL.createObjectURL(usableFile);
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (cancelled) return;
+        setImgObj(img);
+        setLoadError('');
+        setCrop({ x: 0.05, y: 0.08, width: 0.9, height: 0.84 });
+        setCorners([
+          { x: 0.05, y: 0.08 },
+          { x: 0.95, y: 0.08 },
+          { x: 0.95, y: 0.92 },
+          { x: 0.05, y: 0.92 }
+        ]);
+        try {
+          const quality = inspectImageQuality(img);
+          setQualityInfo(quality);
+        } catch (e) {
+          console.warn('[SmartCropper] Quality inspection warning:', e);
+        }
+        handleAutoDetectQuestions(usableFile);
+      };
+      img.onerror = () => {
+        if (cancelled) return;
+        setLoadError('图片解码失败（文件可能已损坏或格式不受支持），请重新拍照或选择标准 JPG/PNG 题目图片。');
+      };
+      img.src = objectUrl;
     };
-    img.src = objectUrl;
+
+    loadImageFile();
 
     return () => {
-      URL.revokeObjectURL(objectUrl);
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
       if (detectAbortRef.current) {
         try { detectAbortRef.current.abort(); } catch {}
         detectAbortRef.current = null;
@@ -379,6 +434,17 @@ export default function SmartPhotoCropperModal({
       window.removeEventListener('mouseup', handlePointerUp);
       window.removeEventListener('touchmove', handlePointerMove);
       window.removeEventListener('touchend', handlePointerUp);
+      dragRef.current.cleanupListeners = null;
+    };
+
+    if (typeof dragRef.current.cleanupListeners === 'function') {
+      dragRef.current.cleanupListeners();
+    }
+    dragRef.current.cleanupListeners = () => {
+      window.removeEventListener('mousemove', handlePointerMove);
+      window.removeEventListener('mouseup', handlePointerUp);
+      window.removeEventListener('touchmove', handlePointerMove);
+      window.removeEventListener('touchend', handlePointerUp);
     };
 
     window.addEventListener('mousemove', handlePointerMove);
@@ -386,6 +452,16 @@ export default function SmartPhotoCropperModal({
     window.addEventListener('touchmove', handlePointerMove, { passive: false });
     window.addEventListener('touchend', handlePointerUp);
   };
+
+  // 组件卸载时彻底移除尚未松手的全局指针监听器，防止内存泄漏
+  useEffect(() => {
+    return () => {
+      if (typeof dragRef.current?.cleanupListeners === 'function') {
+        dragRef.current.cleanupListeners();
+        dragRef.current.cleanupListeners = null;
+      }
+    };
+  }, []);
 
   // 4. 确认执行智能矫正拉平并导出高清 File（立刻取消后台分题请求，限制导出最长边 <=1600px 保障秒传不掉线）
   const handleConfirmCrop = async (sendNow = true) => {
@@ -445,7 +521,8 @@ export default function SmartPhotoCropperModal({
 
       exportCanvas.toBlob((blob) => {
         if (!blob) {
-          onClose();
+          setProcessing(false);
+          setLoadError('图片导出失败（设备内存受限或画布异常），请尝试调小选框或重新拍照。');
           return;
         }
         const prefix = cropMode === 'perspective' ? 'warp' : 'crop';
@@ -461,14 +538,14 @@ export default function SmartPhotoCropperModal({
     } catch (err) {
       console.error('[SmartCropper] Execution failed:', err);
       setProcessing(false);
-      onClose();
+      setLoadError('裁剪处理发生异常，请重试或点击关闭重新上传照片。');
     }
   };
 
   if (!isOpen) return null;
 
   return (
-    <div style={{
+    <div className="cropper-modal" style={{
       position: 'fixed',
       top: 0,
       left: 0,
@@ -501,6 +578,9 @@ export default function SmartPhotoCropperModal({
         </div>
 
         {/* 毫秒级端侧画质预检徽章 */}
+        {loadError && (
+          <span style={{ fontSize: '0.78rem', color: '#fca5a5', fontWeight: 600 }}>⚠️ {loadError}</span>
+        )}
         {qualityInfo && (
           <div style={{
             display: 'flex',
@@ -925,7 +1005,7 @@ export default function SmartPhotoCropperModal({
                 />
               </svg>
 
-              {/* 4 个可拖拽自由角标 */}
+              {/* 4 个可拖拽自由角标（44×44px 触控热区，视觉圆点居中防遮挡） */}
               {corners.map((c, idx) => {
                 const labels = ['左上', '右上', '右下', '左下'];
                 return (
@@ -938,25 +1018,34 @@ export default function SmartPhotoCropperModal({
                       top: `${c.y * 100}%`,
                       left: `${c.x * 100}%`,
                       transform: 'translate(-50%, -50%)',
-                      width: '26px',
-                      height: '26px',
-                      borderRadius: '50%',
-                      background: '#38bdf8',
-                      border: '3px solid #ffffff',
-                      boxShadow: '0 0 12px rgba(56, 189, 248, 0.8)',
+                      width: '44px',
+                      height: '44px',
                       cursor: 'grab',
                       pointerEvents: 'auto',
                       zIndex: 20,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: '#0f172a',
-                      fontSize: '0.65rem',
-                      fontWeight: 800
+                      touchAction: 'none'
                     }}
                     title={`拖拽对齐试卷${labels[idx]}边角`}
                   >
-                    {idx + 1}
+                    <span style={{
+                      width: '26px',
+                      height: '26px',
+                      borderRadius: '50%',
+                      background: '#38bdf8',
+                      border: '3px solid #ffffff',
+                      boxShadow: '0 0 12px rgba(56, 189, 248, 0.8)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#0f172a',
+                      fontSize: '0.65rem',
+                      fontWeight: 800
+                    }}>
+                      {idx + 1}
+                    </span>
                   </div>
                 );
               })}

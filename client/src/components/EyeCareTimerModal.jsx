@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
+import { getEyeCareState, subscribeEyeCare, switchEyeCareMode, toggleEyeCareRunning } from '../utils/eyeCareTimerStore';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 /**
  * EyeCareTimerModal
@@ -12,21 +14,26 @@ export default function EyeCareTimerModal({
   onClose,
   isRestMode = false,
   onToggleEink,
-  // 可选受控全局计时器（由 App 顶层驱动，收起弹窗后后台继续精准走时）
+  useGlobalStore = false,
+  // 可选受控全局计时器（保留向后兼容）
   secondsLeft: controlledSeconds,
   currentMode: controlledMode,
   isRunning: controlledRunning,
   onSwitchMode,
   onToggleRunning
 }) {
-  const isControlled = typeof controlledSeconds === 'number';
+  const globalTimer = useSyncExternalStore(subscribeEyeCare, getEyeCareState, getEyeCareState);
+  const isControlled = useGlobalStore || typeof controlledSeconds === 'number';
   const [localSecondsLeft, setLocalSecondsLeft] = useState(isRestMode ? 20 : 20 * 60);
   const [localRunning, setLocalRunning] = useState(true);
   const [localMode, setLocalMode] = useState(isRestMode ? 'rest' : 'focus'); // 'focus' | 'rest'
 
-  const secondsLeft = isControlled ? controlledSeconds : localSecondsLeft;
-  const currentMode = isControlled ? (controlledMode || 'focus') : localMode;
-  const isRunning = isControlled ? Boolean(controlledRunning) : localRunning;
+  const secondsLeft = useGlobalStore ? globalTimer.secondsLeft : (typeof controlledSeconds === 'number' ? controlledSeconds : localSecondsLeft);
+  const currentMode = useGlobalStore ? globalTimer.mode : (typeof controlledSeconds === 'number' ? (controlledMode || 'focus') : localMode);
+  const isRunning = useGlobalStore ? globalTimer.running : (typeof controlledSeconds === 'number' ? Boolean(controlledRunning) : localRunning);
+  const effectiveSwitchMode = useGlobalStore ? switchEyeCareMode : onSwitchMode;
+  const effectiveToggleRunning = useGlobalStore ? toggleEyeCareRunning : onToggleRunning;
+  useModalBehavior(isOpen, onClose, { label: '国际眼科视力守护番茄钟' });
 
   useEffect(() => {
     if (isControlled || !isOpen) return;
@@ -68,16 +75,21 @@ export default function EyeCareTimerModal({
   const timeFormatted = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 
   return (
-    <div style={{
-      position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
-      background: currentMode === 'rest' ? 'rgba(6, 78, 59, 0.94)' : 'rgba(15, 23, 42, 0.88)',
-      backdropFilter: 'blur(12px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '16px', transition: 'background 0.5s ease'
-    }}>
-      <div style={{
-        background: '#ffffff', borderRadius: '24px', width: '100%', maxWidth: '460px',
-        maxHeight: '94vh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="国际眼科视力守护番茄钟"
+      style={{
+        position: 'fixed', top: 0, left: 0, width: '100vw', height: '100dvh',
+        background: currentMode === 'rest' ? 'rgba(6, 78, 59, 0.94)' : 'rgba(15, 23, 42, 0.88)',
+        backdropFilter: 'blur(12px)',
+        display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 'var(--z-gate, 4000)',
+        padding: '12px', boxSizing: 'border-box', transition: 'background 0.5s ease'
+      }}
+    >
+      <div className="eyecare-modal-card" style={{
+        background: '#ffffff', color: '#0f172a', borderRadius: '24px', width: '100%', maxWidth: '460px',
+        maxHeight: '94dvh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
         display: 'flex', flexDirection: 'column', textAlign: 'center'
       }}>
         {/* Header */}
@@ -150,68 +162,72 @@ export default function EyeCareTimerModal({
 
           {/* Quick Eye Care Options */}
           <div style={{
-            background: '#f8fafc', padding: '12px 16px', borderRadius: '12px', width: '100%',
-            display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+            background: '#f8fafc', padding: '12px 14px', borderRadius: '12px', width: '100%', boxSizing: 'border-box',
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px'
           }}>
-            <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155' }}>
-              📜 纸质护眼/无蓝光墨水屏模式：
+            <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#334155', flex: '1 1 160px' }}>
+              📜 纸质护眼 / 墨水屏模式
             </span>
             <button
               type="button"
               onClick={() => { onToggleEink && onToggleEink(); }}
               style={{
-                padding: '4px 12px', borderRadius: '8px', border: '1px solid #cbd5e1',
+                padding: '6px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', whiteSpace: 'nowrap', flexShrink: 0,
                 background: '#ffffff', color: '#1e293b', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer'
               }}
             >
-              一键切换
+              {typeof document !== 'undefined' && document.body.classList.contains('eink-mode') ? '✅ 已开启（点击关闭）' : '一键切换'}
             </button>
           </div>
 
-          {/* Bottom Actions */}
-          <div style={{ display: 'flex', gap: '10px', width: '100%', marginTop: '6px', flexWrap: 'wrap' }}>
-            {isControlled && onToggleRunning && (
-              <button
-                type="button"
-                onClick={onToggleRunning}
-                style={{
-                  padding: '10px 14px', borderRadius: '10px',
-                  background: isRunning ? '#fef3c7' : '#dcfce7',
-                  color: isRunning ? '#92400e' : '#166534',
-                  border: 'none', fontWeight: 700, fontSize: '0.84rem', cursor: 'pointer'
-                }}
-              >
-                {isRunning ? '⏸️ 暂停' : '▶️ 继续'}
-              </button>
-            )}
+          {/* Bottom Actions（360px 窄屏两行对称布局：首行主行动远眺满宽，次行暂停与收起等宽对称并排） */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', marginTop: '6px' }}>
             <button
               type="button"
               onClick={() => {
                 const next = currentMode === 'focus' ? 'rest' : 'focus';
-                if (isControlled && onSwitchMode) {
-                  onSwitchMode(next);
+                if (isControlled && effectiveSwitchMode) {
+                  effectiveSwitchMode(next);
                 } else {
                   setLocalMode(next);
                   setLocalSecondsLeft(next === 'rest' ? 20 : 20 * 60);
                 }
               }}
               style={{
-                flex: 1, padding: '10px', borderRadius: '10px',
-                background: '#f1f5f9', color: '#334155', border: 'none', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer'
+                width: '100%', padding: '11px 14px', borderRadius: '10px', whiteSpace: 'nowrap',
+                background: currentMode === 'focus' ? 'linear-gradient(135deg, #059669, #10b981)' : '#f1f5f9',
+                color: currentMode === 'focus' ? '#ffffff' : '#334155',
+                border: 'none', fontWeight: 700, fontSize: '0.88rem', cursor: 'pointer'
               }}
             >
-              {currentMode === 'focus' ? '🌿 立即开始20秒远眺' : '⏭️ 提前结束休息进入专注'}
+              {currentMode === 'focus' ? '🌿 立即开始20秒远眺放松' : '⏭️ 提前结束休息，返回专注'}
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              style={{
-                padding: '10px 20px', borderRadius: '10px',
-                background: '#0f172a', color: '#ffffff', border: 'none', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer'
-              }}
-            >
-              收起计时器
-            </button>
+            <div style={{ display: 'flex', gap: '8px', width: '100%' }}>
+              {isControlled && effectiveToggleRunning && (
+                <button
+                  type="button"
+                  onClick={effectiveToggleRunning}
+                  style={{
+                    flex: '1 1 0', padding: '10px 12px', borderRadius: '10px', whiteSpace: 'nowrap',
+                    background: isRunning ? '#fef3c7' : '#dcfce7',
+                    color: isRunning ? '#92400e' : '#166534',
+                    border: 'none', fontWeight: 700, fontSize: '0.84rem', cursor: 'pointer'
+                  }}
+                >
+                  {isRunning ? '⏸️ 暂停计时' : '▶️ 继续计时'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                style={{
+                  flex: '1 1 0', padding: '10px 12px', borderRadius: '10px', whiteSpace: 'nowrap',
+                  background: '#0f172a', color: '#ffffff', border: 'none', fontWeight: 600, fontSize: '0.84rem', cursor: 'pointer'
+                }}
+              >
+                收起计时器
+              </button>
+            </div>
           </div>
         </div>
       </div>

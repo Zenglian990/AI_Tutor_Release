@@ -6,19 +6,41 @@ const { API_TOKEN } = require('../config');
 const { isVerifiedAdminRequest } = require('../utils/adminAuth');
 const { resolveAuthorizedProfileId } = require('../middleware/auth');
 const dbQueue = require('../services/dbQueue');
+const { resolveEffectiveVipStatus } = require('../middleware/quota');
 const logger = require('../services/logger');
 
 // 核销卡密防爆破限流表（按 IP 隔离：15 分钟最多 10 次失败）
 const redeemFailMap = new Map();
+const adminPinFailMap = new Map();
 const REDEEM_WINDOW_MS = 15 * 60 * 1000;
 const REDEEM_MAX_FAILS = 10;
+const ALLOWED_MEMBERSHIP_TIERS = new Set(['pro', 'vip', 'family', 'enterprise']);
 
 setInterval(() => {
   const now = Date.now();
   for (const [ip, entry] of redeemFailMap.entries()) {
     if (now > entry.resetAt) redeemFailMap.delete(ip);
   }
+  for (const [ip, entry] of adminPinFailMap.entries()) {
+    if (now > entry.resetAt) adminPinFailMap.delete(ip);
+  }
 }, 10 * 60 * 1000).unref();
+
+function checkAdminPinRateLimit(req, res, next) {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  if (adminPinFailMap.size > 5000) adminPinFailMap.clear();
+  let entry = adminPinFailMap.get(ip);
+  if (!entry || now > entry.resetAt) {
+    entry = { count: 0, resetAt: now + REDEEM_WINDOW_MS };
+    adminPinFailMap.set(ip, entry);
+  }
+  if (entry.count >= REDEEM_MAX_FAILS) {
+    return res.status(429).json({ error: '管理员安全验证失败次数过多，请 15 分钟后再试', code: 'ERR_RATE_LIMITED' });
+  }
+  req._adminPinRateEntry = entry;
+  next();
+}
 
 function checkRedeemRateLimit(req, res, next) {
   const ip = req.ip || req.socket?.remoteAddress || 'unknown';
@@ -40,27 +62,30 @@ let tablesInitialized = false;
 
 async function ensureMembershipTables(db) {
   if (!db || tablesInitialized) return;
-  await db.exec(`
-    CREATE TABLE IF NOT EXISTS memberships (
-      profile_id TEXT PRIMARY KEY,
-      tier TEXT DEFAULT 'free',
-      expire_at DATETIME,
-      activated_at DATETIME,
-      key_code TEXT
-    );
-    CREATE TABLE IF NOT EXISTS license_keys (
-      key_code TEXT PRIMARY KEY,
-      days INTEGER NOT NULL,
-      tier TEXT DEFAULT 'pro',
-      batch_name TEXT,
-      is_used INTEGER DEFAULT 0,
-      used_by_profile TEXT,
-      used_at DATETIME,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
-    CREATE INDEX IF NOT EXISTS idx_license_keys_used ON license_keys(is_used);
-  `);
-  tablesInitialized = true;
+  await dbQueue.enqueue(async () => {
+    if (tablesInitialized) return;
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS memberships (
+        profile_id TEXT PRIMARY KEY,
+        tier TEXT DEFAULT 'free',
+        expire_at DATETIME,
+        activated_at DATETIME,
+        key_code TEXT
+      );
+      CREATE TABLE IF NOT EXISTS license_keys (
+        key_code TEXT PRIMARY KEY,
+        days INTEGER NOT NULL,
+        tier TEXT DEFAULT 'pro',
+        batch_name TEXT,
+        is_used INTEGER DEFAULT 0,
+        used_by_profile TEXT,
+        used_at DATETIME,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_license_keys_used ON license_keys(is_used);
+    `);
+    tablesInitialized = true;
+  });
 }
 
 // Format a random license key: VIP-XXXX-XXXX-XXXX
@@ -92,40 +117,24 @@ router.get('/membership/status', async (req, res) => {
     }
     await ensureMembershipTables(sqliteDb);
 
-    const row = await sqliteDb.get('SELECT * FROM memberships WHERE profile_id = ?', [profileId]);
+    // 与 requireQuotaOrVip / quota/status 共用单一事实源：同家庭会话内多孩共享 VIP，彻底消除二宝切档状态分裂
+    const vipStatus = await resolveEffectiveVipStatus(sqliteDb, req, profileId);
 
-    const now = new Date();
-    if (!row) {
-      return res.json({
-        profile_id: profileId,
-        tier: 'free',
-        is_vip: false,
-        expire_at: null,
-        days_remaining: 0
-      });
-    }
-
-    const expireDate = row.expire_at ? new Date(row.expire_at) : null;
-    const isExpired = !expireDate || expireDate < now;
-    const isVip = row.tier === 'pro' && !isExpired;
-
-    let daysRemaining = 0;
-    if (isVip && expireDate) {
-      daysRemaining = Math.max(0, Math.ceil((expireDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
-    }
-
-    // Auto update expired status
-    if (row.tier === 'pro' && isExpired) {
-      await sqliteDb.run("UPDATE memberships SET tier = 'free' WHERE profile_id = ?", [profileId]);
+    // 若本档案自身存在已过期 pro 状态且全家庭均无有效 VIP，走队列安全降级为 free
+    if (vipStatus.hasExpiredOwnPro) {
+      await dbQueue.enqueue(() =>
+        sqliteDb.run("UPDATE memberships SET tier = 'free' WHERE profile_id = ?", [profileId])
+      );
     }
 
     return res.json({
       profile_id: profileId,
-      tier: isVip ? 'pro' : 'free',
-      is_vip: isVip,
-      expire_at: row.expire_at,
-      days_remaining: daysRemaining,
-      activated_at: row.activated_at
+      tier: vipStatus.isVip ? vipStatus.tier : 'free',
+      is_vip: vipStatus.isVip,
+      expire_at: vipStatus.expire_at,
+      days_remaining: vipStatus.days_remaining,
+      activated_at: vipStatus.activated_at,
+      shared_from_profile: vipStatus.matchedProfileId && vipStatus.matchedProfileId !== profileId ? vipStatus.matchedProfileId : undefined
     });
   } catch (err) {
     logger.error('[Membership] Failed to get status:', err);
@@ -260,9 +269,9 @@ async function verifyAdminPin(sqliteDb, pinHash, req) {
 }
 
 /**
- * POST /api/membership/admin/generate-keys — Generate batches of license keys (For 曾先生 monetization)
+ * POST /api/membership/admin/generate-keys — Generate batches of license keys
  */
-router.post('/membership/admin/generate-keys', async (req, res) => {
+router.post('/membership/admin/generate-keys', checkAdminPinRateLimit, async (req, res) => {
   try {
     const sqliteDb = await getSqliteDb();
     if (!sqliteDb) {
@@ -270,43 +279,65 @@ router.post('/membership/admin/generate-keys', async (req, res) => {
     }
     await ensureMembershipTables(sqliteDb);
 
-    const { count = 10, days = 30, tier = 'pro', batch_name = '默认发卡批次', pin_hash } = req.body;
+    const { count = 10, days = 30, tier = 'pro', batch_name = '默认发卡批次', pin_hash } = req.body || {};
     const effectivePin = pin_hash || req.headers?.['x-parent-pin-hash'];
 
     const isPinValid = await verifyAdminPin(sqliteDb, effectivePin, req);
     if (!isPinValid) {
+      if (req._adminPinRateEntry) req._adminPinRateEntry.count += 1;
       return res.status(403).json({ error: '家长/管理员安全 PIN 校验未通过，禁止生成激活码' });
     }
+    if (req._adminPinRateEntry) req._adminPinRateEntry.count = 0;
 
-    const numKeys = Math.min(100, Math.max(1, parseInt(count) || 1));
-    const generatedKeys = [];
-
-    for (let i = 0; i < numKeys; i++) {
-      let key = generateKeyCode('VIP');
-      // Ensure no collision
-      let attempts = 0;
-      while (attempts < 5) {
-        const exists = await sqliteDb.get('SELECT key_code FROM license_keys WHERE key_code = ?', [key]);
-        if (!exists) break;
-        key = generateKeyCode('VIP');
-        attempts++;
-      }
-
-      await sqliteDb.run(`
-        INSERT INTO license_keys (key_code, days, tier, batch_name, is_used)
-        VALUES (?, ?, ?, ?, 0)
-      `, [key, parseInt(days) || 30, tier, String(batch_name).slice(0, 50)]);
-
-      generatedKeys.push(key);
+    const numKeys = Math.min(100, Math.max(1, parseInt(count, 10) || 1));
+    const parsedDays = parseInt(days, 10);
+    if (!Number.isFinite(parsedDays) || parsedDays < 1 || parsedDays > 3650) {
+      return res.status(400).json({ error: '有效期天数 days 必须在 1 到 3650 天之间' });
     }
+    const safeDays = parsedDays;
+    const normalizedTier = String(tier || 'pro').trim().toLowerCase();
+    if (!ALLOWED_MEMBERSHIP_TIERS.has(normalizedTier)) {
+      return res.status(400).json({ error: '非法的会员等级 tier，仅支持 pro / vip / family / enterprise' });
+    }
+    const safeBatch = String(batch_name || '默认发卡批次').slice(0, 50);
 
-    logger.info(`[Membership] Generated ${generatedKeys.length} license keys for batch '${batch_name}' (${days} days)`);
+    const generatedKeys = await dbQueue.enqueue(async () => {
+      const keys = [];
+      await sqliteDb.run('BEGIN IMMEDIATE TRANSACTION');
+      try {
+        for (let i = 0; i < numKeys; i++) {
+          let key = generateKeyCode('VIP');
+          let attempts = 0;
+          while (attempts < 5) {
+            const exists = await sqliteDb.get('SELECT key_code FROM license_keys WHERE key_code = ?', [key]);
+            if (!exists) break;
+            key = generateKeyCode('VIP');
+            attempts++;
+          }
+
+          await sqliteDb.run(`
+            INSERT INTO license_keys (key_code, days, tier, batch_name, is_used)
+            VALUES (?, ?, ?, ?, 0)
+          `, [key, safeDays, normalizedTier, safeBatch]);
+
+          keys.push(key);
+        }
+        await sqliteDb.run('COMMIT');
+        return keys;
+      } catch (txErr) {
+        try { await sqliteDb.run('ROLLBACK'); } catch (_) {}
+        throw txErr;
+      }
+    });
+
+    logger.info(`[Membership] Generated ${generatedKeys.length} license keys for batch '${safeBatch}' (${safeDays} days)`);
 
     res.json({
       success: true,
       count: generatedKeys.length,
-      days: parseInt(days) || 30,
-      batch_name,
+      days: safeDays,
+      tier: normalizedTier,
+      batch_name: safeBatch,
       keys: generatedKeys
     });
   } catch (err) {
@@ -316,21 +347,26 @@ router.post('/membership/admin/generate-keys', async (req, res) => {
 });
 
 /**
- * GET /api/membership/admin/keys — List generated keys and usage status
+ * GET /api/membership/admin/keys — List generated keys and usage status (header-only auth, no query pin_hash)
  */
-router.get('/membership/admin/keys', async (req, res) => {
+router.get('/membership/admin/keys', checkAdminPinRateLimit, async (req, res) => {
   try {
+    if (req.query && req.query.pin_hash) {
+      return res.status(400).json({ error: '安全限制：禁止通过 URL 查询参数传递 pin_hash，请改用请求头 x-parent-pin-hash 或管理员会话令牌' });
+    }
     const sqliteDb = await getSqliteDb();
     if (!sqliteDb) {
       return res.status(503).json({ error: '数据库尚未就绪，请稍后重试' });
     }
     await ensureMembershipTables(sqliteDb);
 
-    const pinHash = req.query.pin_hash || req.headers['x-parent-pin-hash'];
+    const pinHash = req.headers['x-parent-pin-hash'];
     const isPinValid = await verifyAdminPin(sqliteDb, pinHash, req);
     if (!isPinValid) {
+      if (req._adminPinRateEntry) req._adminPinRateEntry.count += 1;
       return res.status(403).json({ error: '家长/管理员安全 PIN 校验未通过' });
     }
+    if (req._adminPinRateEntry) req._adminPinRateEntry.count = 0;
 
     const keys = await sqliteDb.all(`
       SELECT key_code, days, tier, batch_name, is_used, used_by_profile, used_at, created_at

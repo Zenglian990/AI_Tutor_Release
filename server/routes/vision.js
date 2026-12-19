@@ -91,7 +91,9 @@ function detectImageFormat(buffer) {
 
 const { requireQuotaOrVip, resolveTieredModel } = require('../middleware/quota');
 const { resolveAuthorizedProfileId } = require('../middleware/auth');
-router.post('/chat-vision', requireQuotaOrVip('vision'), upload.single('image'), verifyMultipartIntegrity, async (req, res) => {
+const { withUploadGuard } = require('../utils/uploadMiddleware');
+// 注意：withUploadGuard 必须前置在 requireQuotaOrVip 之前，确保 >10MB 或非法类型直接返回 413/400 且绝不误扣额度
+router.post('/chat-vision', withUploadGuard(upload.single('image')), requireQuotaOrVip('vision'), verifyMultipartIntegrity, async (req, res) => {
   try {
     const query = req.body.query || '请帮我解答这张图片里的题目，并给出详细步骤。';
 
@@ -137,6 +139,24 @@ router.post('/chat-vision', requireQuotaOrVip('vision'), upload.single('image'),
     logger.warn(`[Security Audit] User ${profile_id} uploaded an image for vision processing. Note: Image content is currently NOT scanned by a content moderation API. Monitor for inappropriate content.`);
 
     const base64Image = imageBuffer.toString('base64');
+    const getReqHeader = (name) => {
+      const lower = name.toLowerCase();
+      for (const [k, v] of Object.entries(req.headers || {})) {
+        if (k.toLowerCase() === lower && v) return String(v).trim();
+      }
+      return '';
+    };
+    const clientHeaders = {
+      'x-gemini-api-key': getReqHeader('x-gemini-api-key'),
+      'x-deepseek-api-key': getReqHeader('x-deepseek-api-key'),
+      'x-deepseek-api-url': getReqHeader('x-deepseek-api-url'),
+      'x-siliconflow-api-key': getReqHeader('x-siliconflow-api-key'),
+      'x-dashscope-api-key': getReqHeader('x-dashscope-api-key'),
+      'x-zhipu-api-key': getReqHeader('x-zhipu-api-key'),
+      'x-openai-api-key': getReqHeader('x-openai-api-key'),
+      'x-custom-api-url': getReqHeader('x-custom-api-url')
+    };
+
     let sources = [];
     let contextString = '';
 
@@ -152,7 +172,7 @@ router.post('/chat-vision', requireQuotaOrVip('vision'), upload.single('image'),
 
     if (!isGenericQuery) {
       try {
-        results = await performHybridSearch(query, grade, subject, RAG_TOP_K, edition);
+        results = await performHybridSearch(query, grade, subject, RAG_TOP_K, edition, clientHeaders, profile_id);
 
         // Apply page offset correction and filename cleanup
         const correctedResults = results.map(r => {
@@ -250,14 +270,23 @@ router.post('/chat-vision', requireQuotaOrVip('vision'), upload.single('image'),
   （用当前册次已学几何模型一句话精准点拨辅助线怎么画，例如：角平分线向两边作垂线构造全等、截长补短、倍长中线构造全等三角形等，绝不可引用未学册次的超纲定理！）。`;
     }
 
-    const prompt = `你是一位富有智慧与温度的 AI 专属特级名师私教（对标作业帮/小猿搜题高精度拍题解析）。
-当前辅导对象：【${gradeStr}】【${subjectStr}】学生（姓名：${student_name || '同学'}）。
-${curriculumBoundary}
-${memorySection}
-【视觉拍照解析强制准则（极重要，严格执行）】：
-${stageVisionGuideline}
+    const isHumanitiesVision = ['语文', '英语', '历史', '地理', '政治', '道德与法治', '道法', '思想政治'].includes(subjectStr);
+    const subjectVisionDisciplineRule = isHumanitiesVision
+      ? `【📚 最高优先级 · 人文社科审题严谨性与防幻觉铁律】：
+- 必须严格以图片中真实印刷/手写原文与设问为准，逐字核对阅读材料、英语语境、史料时间或地图图例，绝不脑补图中不存在的句子或条件！
+- 严格遵循【${gradeStr}】【${subjectStr}】课标深度（绝不套用数学几何辅助线、物理公式或化学配平等无关理科框架）。
 
-【🔬 最高优先级 · 理科严谨性与防幻觉铁律】：
+1. 📝【第一步：原题与关键材料精确还原（绝对必须首先输出）】：
+   - 完整准确转录图片中的题干、设问编号及核心材料句/选项，绝不在未还原原题前直接给答案！
+2. 💡【第二步：名师题眼与考点破局】：
+   - 一句话点破考查维度（如语境理解、修辞主旨、语法时态、史料因果、区位要素或法治观点）。
+3. ✍️【第三步：审题圈画第一步·思维支架】：
+   - 引导学生在题干和材料中先圈出哪些关键限定词、过渡词或时空/语境线索。
+4. 📖【第四步：规范解析与标准答案】：
+   - ${answerStepInstruction}
+5. 🔄【第五步：举一反三·同类微练】：
+   - 结合本册【${subjectStr}】大纲出一道短小精悍的同类迁移小练习，附简明思路或折叠参考答案。`
+      : `【🔬 最高优先级 · 理科严谨性与防幻觉铁律】：
 - 必须严格以图片中真实印刷/手写条件为准，逐字逐字母核对图形顶点（如 A/B/C/D/E/H）、垂直关系、相等边角，绝不脑补图中不存在的条件！
 - 每一步几何/代数推理必须在内部思考中检验：① 所用定理是否严格属于【${gradeStr}】及之前已学范围（超纲立刻推翻重做！）；② 全等/证明的边角对应是否完全吻合（SAS 必须是已知两边的严格夹角！）；③ 严禁循环论证！
 
@@ -269,12 +298,21 @@ ${stageVisionGuideline}
 2. 💡【第二步：名师题眼与考点破局】：
    - 一句话点破出题人的题眼套路、属于【${gradeStr}】课标范围内的核心考点与解题突破口。
 3. ✍️【第三步：草稿纸第一步·动笔支架】：
-   - 启发引导学生在草稿纸上如何动第一笔（如先作哪条辅助线、先标记哪组相等条件），降低动笔门槛。
-   - 涉及几何辅助线的题目，请单列 \`#### 📐 【辅助线作法与灵感】\`。
+   - 启发引导学生在草稿纸上如何动第一笔（如先画草图、标已知量或${rawGradeNum >= 7 && subjectStr === '数学' ? '寻找第一条辅助线灵感' : '列出第一步数量关系'}），降低动笔门槛。
+   ${rawGradeNum >= 7 && subjectStr === '数学' ? '- 涉及几何辅助线的题目，请单列 `#### 📐 【辅助线作法与灵感】`。' : ''}
 4. 📐【第四步：完整推导演算与标准答案】：
    - ${answerStepInstruction}
 5. 🔄【第五步：举一反三·变式母题（微练过关）】：
-   - 针对本题的核心模型，出一道严格在【${gradeStr}】已学大纲内、条件充分且逻辑严密的小变式题，附上简明思路或折叠答案供自我检验。
+   - 针对本题的核心模型，出一道严格在【${gradeStr}】已学大纲内、条件充分且逻辑严密的小变式题，附上简明思路或折叠答案供自我检验。`;
+
+    const prompt = `你是一位富有智慧与温度的 AI 专属特级名师私教（对标作业帮/小猿搜题高精度拍题解析）。
+当前辅导对象：【${gradeStr}】【${subjectStr}】学生（姓名：${student_name || '同学'}）。
+${curriculumBoundary}
+${memorySection}
+【视觉拍照解析强制准则（极重要，严格执行）】：
+${stageVisionGuideline}
+
+${subjectVisionDisciplineRule}
 
 回复教学指引准则：
 ${guidelines}
@@ -290,7 +328,7 @@ ${contextSection}学生随附提问/诉求：${query}
     const contentsPayload = {
       contents: [{
         parts: [
-          { inline_data: { mime_type: mimeType, data: base64Image } },
+          { inline_data: { mime_type: detectedType, data: base64Image } },
           { text: prompt }
         ]
       }],
@@ -299,25 +337,6 @@ ${contextSection}学生随附提问/诉求：${query}
         maxOutputTokens: 8192,
         thinkingConfig: { thinkingBudget: visionThinkingBudget }
       }
-    };
-
-    const getReqHeader = (name) => {
-      const lower = name.toLowerCase();
-      for (const [k, v] of Object.entries(req.headers || {})) {
-        if (k.toLowerCase() === lower && v) return String(v).trim();
-      }
-      return '';
-    };
-
-    const clientHeaders = {
-      'x-gemini-api-key': getReqHeader('x-gemini-api-key'),
-      'x-deepseek-api-key': getReqHeader('x-deepseek-api-key'),
-      'x-deepseek-api-url': getReqHeader('x-deepseek-api-url'),
-      'x-siliconflow-api-key': getReqHeader('x-siliconflow-api-key'),
-      'x-dashscope-api-key': getReqHeader('x-dashscope-api-key'),
-      'x-zhipu-api-key': getReqHeader('x-zhipu-api-key'),
-      'x-openai-api-key': getReqHeader('x-openai-api-key'),
-      'x-custom-api-url': getReqHeader('x-custom-api-url')
     };
 
     // Auto-switch to vision model if requested model lacks vision capability (e.g. DeepSeek-V3, DeepSeek-R1)
@@ -366,9 +385,45 @@ ${contextSection}学生随附提问/诉求：${query}
   }
 });
 
+// 独立轻频控：防止匿名或单账号循环调用 /detect-questions 消耗 Vision Token
+const detectQuestionsLimiterMap = new Map();
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of detectQuestionsLimiterMap.entries()) {
+    if (now > v.resetAt) detectQuestionsLimiterMap.delete(k);
+  }
+}, 5 * 60 * 1000).unref();
+
+function checkDetectQuestionsRateLimit(req, res, next) {
+  if (req.auth?.isAdmin) return next();
+  const key = req.auth?.sessionId && req.auth.sessionId !== 'bootstrap_session'
+    ? `sid:${req.auth.sessionId}`
+    : `ip:${req.ip || req.socket?.remoteAddress || 'unknown'}`;
+  const now = Date.now();
+  if (detectQuestionsLimiterMap.size > 5000) detectQuestionsLimiterMap.clear();
+  const entry = detectQuestionsLimiterMap.get(key) || { count: 0, resetAt: now + 60 * 1000 };
+  if (now > entry.resetAt) {
+    entry.count = 0;
+    entry.resetAt = now + 60 * 1000;
+  }
+  if (entry.count >= 12) {
+    const retryAfter = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+    res.set('Retry-After', String(retryAfter));
+    return res.status(429).json({ error: `拍图分题过于频繁，请在 ${retryAfter} 秒后再试` });
+  }
+  entry.count += 1;
+  detectQuestionsLimiterMap.set(key, entry);
+  return next();
+}
+
 // POST /api/vision/detect-questions & /api/detect-questions
-// 对标小猿搜题：整页拍图自动分题与多题目外接框快速检测（取景辅助不扣减正式解题配额）
-router.post(['/detect-questions', '/vision/detect-questions'], upload.single('image'), async (req, res) => {
+// 对标小猿搜题：整页拍图自动分题与多题目外接框快速检测（接入上传守卫 + 配额与频控门禁，下游 skipQuotaCount 防与正式讲题重复扣费）
+router.post(
+  ['/detect-questions', '/vision/detect-questions'],
+  checkDetectQuestionsRateLimit,
+  withUploadGuard(upload.single('image')),
+  requireQuotaOrVip('vision'),
+  async (req, res) => {
   try {
     const imageBuffer = req.file?.buffer;
     if (!imageBuffer) {
@@ -425,6 +480,7 @@ router.post(['/detect-questions', '/vision/detect-questions'], upload.single('im
     const response = await fetchWithKeyRotation(buildChatURL, {
       method: 'POST',
       profileId: req.auth?.activeProfileId || 'default',
+      skipQuotaCount: true,
       headers: {
         'Content-Type': 'application/json',
         ...extractClientAiHeaders(req)

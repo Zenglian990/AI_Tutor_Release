@@ -50,12 +50,36 @@ function isRestoreRateLimited(ip) {
   return entry.count >= 12;
 }
 
+const OFFLINE_PROFILE_ID_RE = /^p_[a-zA-Z0-9]{10,24}$/;
+
+/**
+ * 校验离线创建的子档案 ID 是否在全库尚无归属记录（防攻击者爆破 p_<timestamp> 横向接管他人学习档案）
+ */
+async function isUnclaimedOfflineProfile(sqliteDb, pid) {
+  if (!pid || !OFFLINE_PROFILE_ID_RE.test(pid)) return false;
+  if (!sqliteDb) return true;
+  const tables = ['chat_history', 'mistakes', 'memberships', 'student_profiles', 'chapter_progress', 'gamification_stats'];
+  for (const tbl of tables) {
+    try {
+      const row = await sqliteDb.get(`SELECT 1 AS hit FROM ${tbl} WHERE profile_id = ? LIMIT 1`, [pid]);
+      if (row) return false;
+    } catch {
+      // 表在轻量初始化中可能不存在，忽略
+    }
+  }
+  try {
+    const pinRow = await sqliteDb.get('SELECT 1 AS hit FROM system_settings WHERE key = ? LIMIT 1', [`family_pin:${pid}`]);
+    if (pinRow) return false;
+  } catch {}
+  return true;
+}
+
 /**
  * POST /api/auth/session
  * 公开端点：初始化或续期服务端隔离的学生设备会话。
  * 优先复用 Cookie / Authorization / body.existing_token 中的有效未过期令牌，否则签发新的随机 stu_<16hex> 档案。
  */
-router.post('/auth/session', (req, res) => {
+router.post('/auth/session', async (req, res) => {
   const cookies = parseCookies(req);
   const authHeader = req.headers?.authorization;
   const bearer = typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
@@ -75,12 +99,20 @@ router.post('/auth/session', (req, res) => {
   let profiles;
   let activeProfileId;
 
-  const localProfiles = Array.isArray(req.body?.local_profiles)
+  const rawLocalProfiles = Array.isArray(req.body?.local_profiles)
     ? req.body.local_profiles
-        .filter(p => typeof p === 'string' && /^p_\d{10,16}$/.test(p.trim()))
+        .filter(p => typeof p === 'string' && OFFLINE_PROFILE_ID_RE.test(p.trim()))
         .map(p => p.trim())
         .slice(0, 4)
     : [];
+  const sqliteDb = getSqliteDb();
+  const existingPidSet = new Set(existing?.pids || []);
+  const localProfiles = [];
+  for (const lp of rawLocalProfiles) {
+    if (existingPidSet.has(lp) || await isUnclaimedOfflineProfile(sqliteDb, lp)) {
+      localProfiles.push(lp);
+    }
+  }
 
   if (existing) {
     sessionId = existing.sid || `sid_${crypto.randomBytes(8).toString('hex')}`;
@@ -148,16 +180,20 @@ router.get('/auth/session', requireStudentSession, (req, res) => {
  * POST /api/auth/profiles
  * 在当前学生会话内创建新的子学习档案（或切换已属于自己的子档案），并签发更新后的会话令牌。
  */
-router.post('/auth/profiles', requireStudentSession, (req, res) => {
+router.post('/auth/profiles', requireStudentSession, async (req, res) => {
   const action = req.body?.action || 'create';
 
   if (action === 'switch') {
     const targetPid = typeof req.body?.profile_id === 'string' ? req.body.profile_id.trim() : '';
     let nextProfiles = req.auth.allowedProfileIds;
-    const isOfflineLocalProfile = /^p_\d{10,16}$/.test(targetPid);
+    const isOfflineLocalProfile = OFFLINE_PROFILE_ID_RE.test(targetPid);
     if (targetPid && !nextProfiles.includes(targetPid) && isOfflineLocalProfile && nextProfiles.length < MAX_PROFILES_PER_SESSION) {
-      // 允许恢复联网后将本设备离线创建的 p_<timestamp> 子档案无缝纳入当前会话白名单
-      nextProfiles = Array.from(new Set([...nextProfiles, targetPid]));
+      // 仅允许认领全库尚无历史记录的新离线档案，彻底封堵猜测 p_<timestamp> 横向接管他人数据
+      const sqliteDb = getSqliteDb();
+      const unclaimed = await isUnclaimedOfflineProfile(sqliteDb, targetPid);
+      if (unclaimed) {
+        nextProfiles = Array.from(new Set([...nextProfiles, targetPid]));
+      }
     }
     if (!targetPid || !nextProfiles.includes(targetPid)) {
       return res.status(403).json({ error: '无权切换到未授权的学习档案', code: 'ERR_FORBIDDEN' });

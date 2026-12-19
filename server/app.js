@@ -90,12 +90,13 @@ function createApp() {
       return true;
     }
 
-    // Same-origin check: verify protocol + host accurately
+    // Same-origin check: verify protocol + host accurately (allow local loopback http on any port for local production audits)
     if (host) {
       try {
         const url = new URL(origin);
-        const expectedProto = NODE_ENV === 'production' ? 'https:' : url.protocol;
-        if (url.host === host && (NODE_ENV !== 'production' || url.protocol === expectedProto)) {
+        const isLoopbackHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(url.host);
+        const expectedProto = (NODE_ENV === 'production' && !isLoopbackHost) ? 'https:' : url.protocol;
+        if (url.host === host && (NODE_ENV !== 'production' || isLoopbackHost || url.protocol === expectedProto)) {
           return true;
         }
       } catch (e) {}
@@ -179,15 +180,42 @@ function createApp() {
   }));
 
   // Rate limiting on API routes (disable forwardedHeader strict validation for Cloud Run GFE RFC 7239 headers)
-  const apiLimiter = rateLimit({
+  // 分层限流防伪造绕过与 MemoryStore OOM：
+  // 1) authMiddleware 之前仅用标准化 req.ip 做宽松 IP 防洪（绝不信任未验签 Header 作为桶 Key）
+  // 2) authMiddleware 验签之后再按已验签 req.auth.sessionId || req.ip 执行精细读写分离业务限流
+  const READ_ONLY_API_PREFIXES = [
+    '/mistakes', '/chapters', '/chat-history', '/quota', '/mentor',
+    '/parent', '/system', '/membership/status', '/gamification',
+    '/campaign', '/learning-map', '/auth/session', '/config'
+  ];
+  const isReadOnlyApiReq = (req) => {
+    if (req.method !== 'GET') return false;
+    const p = req.path || '';
+    return READ_ONLY_API_PREFIXES.some(prefix => p === prefix || p.startsWith(`${prefix}/`) || p.startsWith(`${prefix}?`));
+  };
+  const buildIpFloodKey = (req) => {
+    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown').trim().slice(0, 64);
+    return `ip:${ip}`;
+  };
+  const buildVerifiedBucketKey = (req) => {
+    const verifiedSid = req.auth?.authenticated && req.auth?.sessionId && req.auth.sessionId !== 'bootstrap_session'
+      ? String(req.auth.sessionId).trim().slice(0, 48)
+      : '';
+    if (verifiedSid) return `sid:${verifiedSid}`;
+    return buildIpFloodKey(req);
+  };
+
+  // 第一层：前置 IP 防洪限流（零未验签 Header 信任，封堵随机伪造 Header 绕过与内存膨胀）
+  const preAuthIpFloodLimiter = rateLimit({
     windowMs: RATE_LIMIT_WINDOW_MS,
-    max: RATE_LIMIT_MAX,
+    max: Math.max(RATE_LIMIT_MAX * 6, 480),
+    keyGenerator: buildIpFloodKey,
     standardHeaders: true,
     legacyHeaders: false,
-    validate: { forwardedHeader: false, trustProxy: false },
-    message: { error: '请求太频繁，请休息片刻' }
+    validate: { forwardedHeader: false, trustProxy: false, keyGeneratorIpFallback: false },
+    message: { error: '当前网络请求过于频繁，请稍候片刻再试' }
   });
-  app.use('/api/', apiLimiter);
+  app.use('/api/', preAuthIpFloodLimiter);
 
   // Prevent intermediate/browser caching of dynamic API responses
   app.use('/api/', (req, res, next) => {
@@ -197,6 +225,31 @@ function createApp() {
 
   // Authentication middleware (optional in dev)
   app.use('/api/', authMiddleware);
+
+  // 第二层：已验签业务读写分离限流（基于服务端签发的 sessionId 或标准化 IP）
+  const readOnlyApiLimiter = rateLimit({
+    windowMs: RATE_LIMIT_WINDOW_MS,
+    max: Math.max(RATE_LIMIT_MAX * 4, 300),
+    keyGenerator: buildVerifiedBucketKey,
+    skip: (req) => !isReadOnlyApiReq(req),
+    standardHeaders: true,
+    legacyHeaders: false,
+    validate: { forwardedHeader: false, trustProxy: false, keyGeneratorIpFallback: false },
+    message: { error: '页面数据刷新过于频繁，请稍候片刻再试' }
+  });
+
+  const apiLimiter = rateLimit({
+    windowMs: RATE_LIMIT_WINDOW_MS,
+    max: RATE_LIMIT_MAX,
+    keyGenerator: buildVerifiedBucketKey,
+    skip: (req) => isReadOnlyApiReq(req),
+    standardHeaders: true,
+    legacyHeaders: false,
+    validate: { forwardedHeader: false, trustProxy: false, keyGeneratorIpFallback: false },
+    message: { error: '请求太频繁，请休息片刻' }
+  });
+  app.use('/api/', readOnlyApiLimiter);
+  app.use('/api/', apiLimiter);
 
   // Signature verification middleware
   app.use('/api/', signatureMiddleware);

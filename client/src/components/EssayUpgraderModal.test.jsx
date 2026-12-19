@@ -13,7 +13,7 @@ describe('EssayUpgraderModal Component', () => {
     );
 
     expect(screen.getByText(/中高考作文五维精批与逐句升格台/)).toBeDefined();
-    const sampleBtn = screen.getByText(/载入中考满分作文范例/);
+    const sampleBtn = screen.getByText(/载入中考范例|载入中考范文|载入中考满分作文范例/);
     fireEvent.click(sampleBtn);
 
     expect(screen.getByDisplayValue(/阳光总在风雨后/)).toBeDefined();
@@ -63,15 +63,18 @@ describe('EssayUpgraderModal Component', () => {
     );
 
     // Load sample
-    fireEvent.click(screen.getByText(/载入中考满分作文范例/));
+    fireEvent.click(screen.getByText(/载入中考范例|载入中考范文|载入中考满分作文范例/));
 
     // Click submit
-    const submitBtn = screen.getByText(/提交特级名师精批与逐句升格/);
+    const submitBtn = screen.getByText(/开始名师精批与逐句升格|提交特级名师精批与逐句升格/);
     fireEvent.click(submitBtn);
 
     await waitFor(() => {
       expect(screen.getByText(/46 \/ 50 分/)).toBeDefined();
       expect(screen.getByText(/暴雨如注，狠狠敲打在窗棂上。/)).toBeDefined();
+      const radarSvg = document.querySelector('svg[aria-label*="五维"]');
+      expect(radarSvg).toBeTruthy();
+      expect(radarSvg.querySelectorAll('polygon').length).toBeGreaterThanOrEqual(2);
     });
 
     // Click "带入课堂请教名师"

@@ -16,9 +16,9 @@ test('v1.8.5 Static Gate-1: 移动端顶栏必须双层全宽展示且首行永�
   assert.ok(!/\.header-brand\s*\{\s*display:\s*none/s.test(indexCss), 'index.css must NEVER hide .header-brand on mobile');
   assert.ok(!/\.header-brand\s*\{\s*display:\s*none/s.test(appCss), 'App.css must NEVER hide .header-brand on mobile');
 
-  // 1. 提取移动端 @media (max-width: 768px), (pointer: coarse) 块
-  const mobileMediaIdx = indexCss.indexOf('@media (max-width: 768px), (pointer: coarse)');
-  assert.ok(mobileMediaIdx !== -1, 'index.css must contain mobile @media (max-width: 768px), (pointer: coarse)');
+  // 1. 提取移动端 @media (max-width: 768px), (max-width: 900px) and (pointer: coarse) 块
+  const mobileMediaIdx = indexCss.indexOf('@media (max-width: 768px), (max-width: 900px) and (pointer: coarse)');
+  assert.ok(mobileMediaIdx !== -1, 'index.css must contain mobile @media (max-width: 768px), (max-width: 900px) and (pointer: coarse)');
   const mobileBlock = indexCss.slice(mobileMediaIdx);
 
   // 顶栏允许折成双行，首行显示 .header-brand，次行学情胶囊通过 order: 3 与 flex: 1 0 100% 独占完整宽度

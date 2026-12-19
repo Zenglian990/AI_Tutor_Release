@@ -68,9 +68,14 @@ function computeProblemTurnCount(history, currentQuery) {
 // POST /api/chat — main chat endpoint with SSE streaming
 router.post('/chat', requireQuotaOrVip('chat'), async (req, res) => {
   try {
-    const { query, grade, subject, history, profile_id, socratic, edition, model, student_name, voice_mode, teaching_mode, feynman_mode, turn_count } = req.body;
-    if (!query) return res.status(400).json({ error: "Query is required", code: "ERR_VALIDATION" });
+    const { query, grade, subject, history, profile_id, socratic, edition, model, student_name, voice_mode, teaching_mode, feynman_mode, turn_count } = req.body || {};
+    if (typeof query !== 'string' || !query.trim()) {
+      return res.status(400).json({ error: "Query is required and must be a non-empty string", code: "ERR_VALIDATION" });
+    }
     if (query.length > 2000) return res.status(400).json({ error: "Query is too long (max 2000 characters)", code: "ERR_VALIDATION" });
+    if (history !== undefined && !Array.isArray(history)) {
+      return res.status(400).json({ error: "History must be an array", code: "ERR_VALIDATION" });
+    }
 
     const authCheck = resolveAuthorizedProfileId(req, profile_id);
     if (!authCheck.ok) return res.status(authCheck.status || 403).json({ error: authCheck.error });
@@ -164,6 +169,7 @@ router.post('/chat', requireQuotaOrVip('chat'), async (req, res) => {
           db,
           query,
           profileId: targetPid,
+          grade: grade || '7_up',
           subject: subject || '数学',
           turnCount,
           teachingMode: teaching_mode || (feynman_mode ? 'feynman_roleplay' : 'standard'),
@@ -173,13 +179,14 @@ router.post('/chat', requireQuotaOrVip('chat'), async (req, res) => {
           triPrompt = '\n' + triCoord.prompts.compositeSystemPrompt;
         }
 
-        // 真正激活 L1-L3 动态认知状态演化引擎：记录真实互动事件落库
+        // 真正激活 L1-L3 动态认知状态演化引擎：记录真实互动事件落库（严格对齐 isSuccess / errorType / notes 契约）
         if (db && !isGreeting && typeof triCoord?.recordOutcome === 'function') {
-          const inferredCorrect = /懂了|明白了|算出来|做对了/.test(cleanQuery);
+          const inferredCorrect = /懂了|明白了|算出来|做对了|掌握了|原来如此|我知道了/.test(cleanQuery);
           triCoord.recordOutcome({
             eventType: feynman_mode ? 'feynman_explain' : 'chat_practice',
-            isCorrect: inferredCorrect,
-            evidenceText: cleanQuery.slice(0, 120)
+            isSuccess: inferredCorrect,
+            errorType: '',
+            notes: cleanQuery.slice(0, 120)
           }).catch(() => {});
         }
 
@@ -360,10 +367,10 @@ router.post('/chat', requireQuotaOrVip('chat'), async (req, res) => {
     const enrichedContextMemory = `${fullContextMemory}${jevContextStr}${voiceModeStr}`;
     let prompt = getChatPrompt(query, correctedResults, slicedHistory, grade, subject, socratic, enrichedContextMemory);
 
-    // Intercept Active Chapter Start Action
+    // Intercept Active Chapter Start Action（保留学生记忆画像、防超纲分册边界与语音模式提示）
     if (query.startsWith('[ACTION_START_CHAPTER]')) {
       const chapterName = query.match(/《([^》]+)》/)?.[1] || query.replace('[ACTION_START_CHAPTER]', '').trim() || '未知章节';
-      prompt = getChapterStartPrompt(chapterName, correctedResults, grade, subject);
+      prompt = getChapterStartPrompt(chapterName, correctedResults, grade, subject, enrichedContextMemory);
     }
 
     // Dynamic thinking budget for complex STEM reasoning in secondary grades (7-12)

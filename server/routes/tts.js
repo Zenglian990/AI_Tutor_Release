@@ -7,9 +7,9 @@ const logger = require('../services/logger');
 const { requireQuotaOrVip } = require('../middleware/quota');
 router.post('/tts', requireQuotaOrVip('tts'), async (req, res) => {
   try {
-    const { text, grade, voice } = req.body;
-    if (!text) {
-      return res.status(400).json({ error: 'Text parameter is required' });
+    const { text, grade, voice } = req.body || {};
+    if (typeof text !== 'string' || !text.trim()) {
+      return res.status(400).json({ error: 'Text parameter is required and must be a non-empty string', code: 'ERR_VALIDATION' });
     }
     if (text.length > 5000) {
       return res.status(400).json({ error: 'Text is too long for TTS (max 5000 chars)', code: 'ERR_VALIDATION' });

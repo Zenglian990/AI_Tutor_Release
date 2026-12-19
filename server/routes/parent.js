@@ -328,10 +328,11 @@ router.get('/parent/daily-memo', async (req, res) => {
     let weekChatCount = 0;
     let totalMistakes = 0;
     let masteredMistakes = 0;
+    let todayActiveSubjects = [];
 
     if (db) {
       try {
-        const [chatRow, mistakeRow, weekChatRow, overallMistakeRow] = await Promise.all([
+        const [chatRow, mistakeRow, weekChatRow, overallMistakeRow, activeSubjRows] = await Promise.all([
           db.get(
             `SELECT COUNT(*) as count FROM chat_history WHERE profile_id = ? AND role = 'user' AND date(timestamp, '+8 hours') = date('now', '+8 hours')`,
             [targetPid]
@@ -347,6 +348,10 @@ router.get('/parent/daily-memo', async (req, res) => {
           db.get(
             `SELECT COUNT(*) as total, SUM(CASE WHEN COALESCE(review_count, 0) >= 3 THEN 1 ELSE 0 END) as mastered FROM mistakes WHERE profile_id = ?`,
             [targetPid]
+          ),
+          db.all(
+            `SELECT subject, grade, COUNT(*) as cnt FROM chat_history WHERE profile_id = ? AND role = 'user' AND date(timestamp, '+8 hours') = date('now', '+8 hours') AND subject IS NOT NULL AND subject != '' GROUP BY subject, grade ORDER BY cnt DESC LIMIT 3`,
+            [targetPid]
           )
         ]);
         todayChatCount = chatRow ? chatRow.count : 0;
@@ -354,6 +359,7 @@ router.get('/parent/daily-memo', async (req, res) => {
         weekChatCount = weekChatRow ? weekChatRow.count : 0;
         totalMistakes = overallMistakeRow?.total || 0;
         masteredMistakes = overallMistakeRow?.mastered || 0;
+        todayActiveSubjects = Array.isArray(activeSubjRows) ? activeSubjRows : [];
       } catch (e) {
         logger.warn('[ParentMemo] Failed counting daily activity:', e.message);
       }
@@ -364,18 +370,27 @@ router.get('/parent/daily-memo', async (req, res) => {
       ? `${Math.min(99, 70 + Math.min(todayChatCount * 4 + todayMistakesSolved * 5, 29))} (今日已真实伴学)`
       : '暂无学习记录';
 
+    // 如实区分当前切换学段与今日实际累计学段，防止切到高三后便签里只滞留二年级旧文案引发错位感
+    const primarySubjNames = Array.from(new Set(todayActiveSubjects.map(r => r.subject).filter(Boolean)));
+    const activeGradeLabels = Array.from(new Set(todayActiveSubjects.map(r => r.grade ? formatGradeName(r.grade) : '').filter(Boolean)));
+    const matchesCurrentGrade = activeGradeLabels.includes(gradeLabel);
+    const primaryGradeLabel = activeGradeLabels.length === 0
+      ? gradeLabel
+      : (matchesCurrentGrade ? gradeLabel : `${gradeLabel}（今日累计含 ${activeGradeLabels.join(' / ')}）`);
+    const realSubjectDisplay = primarySubjNames.length > 0 ? primarySubjNames.join('、') : subject;
+
     const studentCall = formatStudentSalutation(resolvedName, '同学');
-    const memoTitle = `家长您好，这是【${resolvedName}】今日专属学情家访便签 💌`;
+    const memoTitle = `家长您好，这是 ${studentCall} 今日专属学情家访便签 💌`;
     const memoContent = todayChatCount > 0 || todayMistakesSolved > 0
       ? [
-          `🌟 今日伴学概况：${studentCall}今天在【${gradeLabel} · ${subject}】真实互动探讨 ${todayChatCount} 轮（近7天累计 ${weekChatCount} 轮），专注学习约 ${activeMinutes} 分钟。`,
+          `🌟 今日伴学概况：${studentCall}今天在【${primaryGradeLabel} · ${realSubjectDisplay}】真实互动探讨 ${todayChatCount} 轮（近7天累计 ${weekChatCount} 轮），专注学习约 ${activeMinutes} 分钟。`,
           `🎯 能力与考点追踪：${memory.topWeakTags?.length ? `今日重点聚焦【${memory.topWeakTags.join('、')}】薄弱考点。` : '今日推导过程平稳，暂无新增高频薄弱标签。'}`,
           `💡 督学跟进建议：${todayMistakesSolved > 0 ? `今天顺利复盘了 ${todayMistakesSolved} 道错题（累计彻底消灭 ${masteredMistakes}/${totalMistakes} 题），抗遗忘巩固效果良好！` : `当前累计收录 ${totalMistakes} 道错题（已消灭 ${masteredMistakes} 题），建议晚间安排 10 分钟错题复盘后适度放松。`}`
         ]
       : [
-          `🌟 今日伴学概况：${studentCall}今天在【${gradeLabel} · ${subject}】尚无有效对话或错题复盘记录（近7天累计互动 ${weekChatCount} 轮）。`,
+          `🌟 今日伴学概况：${studentCall}今天尚无有效对话或错题复盘记录（近7天累计互动 ${weekChatCount} 轮）。`,
           `🎯 能力与考点追踪：待孩子开始答疑、拍题批改或闪卡复习后，系统将基于真实作答生成薄弱点分析。`,
-          `💡 督学跟进建议：建议晚间陪孩子一起打开 10 分钟趣味答疑、口算天天练或周末错题清零卷，轻松开启今日节奏。`
+          `💡 督学跟进建议：建议晚间陪孩子一起打开 10 分钟趣味答疑、速算练习或周末错题清零卷，轻松开启今日节奏。`
         ];
 
     res.json({
@@ -389,6 +404,8 @@ router.get('/parent/daily-memo', async (req, res) => {
       weekChatCount,
       totalMistakes,
       masteredMistakes,
+      activeSubject: realSubjectDisplay,
+      activeGrade: primaryGradeLabel,
       memoContent,
       comfortScore,
       hasRealActivity: todayChatCount > 0 || todayMistakesSolved > 0
@@ -415,14 +432,18 @@ router.post('/parent/push-webhook', async (req, res) => {
       }
     }
 
-    const { webhook_url, memo_title, memo_content = [], student_name = '同学', date_str, comfort_score = '待开启学习' } = req.body;
+    const { webhook_url, memo_title, memo_content = [], student_name = '同学', date_str, comfort_score = '待开启学习' } = req.body || {};
+    if (!Array.isArray(memo_content)) {
+      return res.status(400).json({ error: '便签内容格式无效，必须为段落数组' });
+    }
+    const safeContentLines = memo_content.map(line => String(line ?? '').trim()).filter(Boolean);
 
     const urlCheck = await validateSafeUrlAsync(webhook_url);
     if (!urlCheck.safe) {
       return res.status(400).json({ error: `非法或不安全的 Webhook 链接: ${urlCheck.error}` });
     }
 
-    const markdownText = `### ${memo_title || `名师晚间家访便签 💌`}\n**学员**：${student_name} | **日期**：${date_str || new Date().toLocaleDateString('zh-CN')}\n\n${memo_content.join('\n\n')}\n\n> 🛡️ **今日伴学指数**：${comfort_score}\n> 💡 *由 AI 专属私教自动归纳生成*`;
+    const markdownText = `### ${memo_title || `名师晚间家访便签 💌`}\n**学员**：${student_name} | **日期**：${date_str || new Date().toLocaleDateString('zh-CN')}\n\n${safeContentLines.join('\n\n')}\n\n> 🛡️ **今日伴学指数**：${comfort_score}\n> 💡 *由曾练私教自动归纳生成*`;
 
     let payload = {};
     if (webhook_url.includes('dingtalk.com')) {
@@ -469,7 +490,15 @@ router.post('/parent/push-webhook', async (req, res) => {
     }
 
     const respText = await fetchResponse.text();
-    logger.info('[ParentMemo] Pushed memo to webhook:', webhook_url.slice(0, 35) + '...', respText.slice(0, 50));
+    logger.info('[ParentMemo] Pushed memo to webhook:', webhook_url.slice(0, 35) + '...', `status=${fetchResponse.status}`, respText.slice(0, 50));
+
+    if (!fetchResponse.ok) {
+      return res.status(502).json({
+        success: false,
+        error: `上游 Webhook 返回错误状态 (${fetchResponse.status})，请检查机器人链接是否有效或已被停用`,
+        status: fetchResponse.status
+      });
+    }
 
     res.json({
       success: true,

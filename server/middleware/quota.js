@@ -36,10 +36,128 @@ function hasByokKey(req, featureNameOrHeaders = null) {
 }
 
 /**
+ * 解析当前请求对应的家庭授权档案集合与主归属档案 ID（单一事实源）
+ * - 付费 VIP：家庭会话内多孩共享（绝不混入公共 'default'，防止跨设备白嫖）
+ * - 免费 30 次配额：同会话下所有已授权家庭档案合并计桶，封堵建 10 个档案白嫖 300 次漏洞
+ */
+function resolveQuotaScope(req, requestedProfileId) {
+  const rawReqPid = requestedProfileId !== undefined
+    ? requestedProfileId
+    : (req.body?.profile_id || req.query?.profile_id || 'default');
+  const resolvedPid = String(rawReqPid || req.auth?.activeProfileId || 'default').trim() || 'default';
+  const sessionPrimaryPid = req.auth?.activeProfileId && req.auth.activeProfileId !== 'default'
+    ? req.auth.activeProfileId
+    : resolvedPid;
+  const profileId = (resolvedPid === 'default' && sessionPrimaryPid !== 'default')
+    ? sessionPrimaryPid
+    : resolvedPid;
+
+  const familyIsolatedPids = Array.isArray(req.auth?.allowedProfileIds)
+    ? req.auth.allowedProfileIds.filter(p => p && p !== 'default')
+    : [];
+
+  const scopePids = Array.from(new Set(
+    [profileId, ...familyIsolatedPids].filter(p => p && (p !== 'default' || profileId === 'default'))
+  ));
+
+  return {
+    profileId,
+    scopePids: scopePids.length > 0 ? scopePids : [profileId]
+  };
+}
+
+/**
+ * 统一解析有效 VIP 会员状态（供 requireQuotaOrVip / membership/status / quota/status 三端共用）
+ */
+async function resolveEffectiveVipStatus(sqliteDb, req, requestedProfileId) {
+  const { profileId, scopePids } = resolveQuotaScope(req, requestedProfileId);
+  if (!sqliteDb || scopePids.length === 0) {
+    return {
+      profileId,
+      tier: 'free',
+      isVip: false,
+      expire_at: null,
+      days_remaining: 0,
+      activated_at: null,
+      matchedProfileId: null,
+      hasExpiredOwnPro: false
+    };
+  }
+
+  const placeholders = scopePids.map(() => '?').join(', ');
+  const rows = await sqliteDb.all(
+    `SELECT profile_id, tier, expire_at, activated_at FROM memberships WHERE profile_id IN (${placeholders}) ORDER BY expire_at DESC`,
+    scopePids
+  );
+
+  const nowMs = Date.now();
+  let activeRow = null;
+  let ownRow = null;
+  for (const r of (rows || [])) {
+    if (r.profile_id === profileId && !ownRow) ownRow = r;
+    if (!activeRow && r.tier && r.tier !== 'free' && r.expire_at) {
+      const expireMs = new Date(r.expire_at).getTime();
+      if (!Number.isNaN(expireMs) && expireMs > nowMs) {
+        activeRow = r;
+      }
+    }
+  }
+
+  if (activeRow) {
+    const expireMs = new Date(activeRow.expire_at).getTime();
+    const daysRemaining = Math.max(1, Math.ceil((expireMs - nowMs) / (1000 * 60 * 60 * 24)));
+    return {
+      profileId,
+      tier: activeRow.tier || 'pro',
+      isVip: true,
+      expire_at: activeRow.expire_at,
+      days_remaining: daysRemaining,
+      activated_at: activeRow.activated_at || null,
+      matchedProfileId: activeRow.profile_id,
+      hasExpiredOwnPro: false
+    };
+  }
+
+  const hasExpiredOwnPro = Boolean(
+    ownRow && ownRow.tier && ownRow.tier !== 'free' &&
+    (!ownRow.expire_at || Number.isNaN(new Date(ownRow.expire_at).getTime()) || new Date(ownRow.expire_at).getTime() <= nowMs)
+  );
+
+  return {
+    profileId,
+    tier: 'free',
+    isVip: false,
+    expire_at: ownRow?.expire_at || null,
+    days_remaining: 0,
+    activated_at: ownRow?.activated_at || null,
+    matchedProfileId: null,
+    hasExpiredOwnPro
+  };
+}
+
+/**
+ * 统一统计当日免费 AI 调用次数（北京时间 UTC+8，同家庭会话多档案合并计桶，严禁多档案白嫖）
+ */
+async function countTodayFreeUsage(sqliteDb, req, requestedProfileId) {
+  const { profileId, scopePids } = resolveQuotaScope(req, requestedProfileId);
+  if (!sqliteDb || scopePids.length === 0) return { profileId, todayUsed: 0 };
+
+  const placeholders = scopePids.map(() => '?').join(', ');
+  const usageRow = await sqliteDb.get(
+    `SELECT COUNT(*) as cnt FROM api_usage WHERE profile_id IN (${placeholders}) AND (status IS NULL OR status = 'success') AND date(timestamp, '+8 hours') = date('now', '+8 hours')`,
+    scopePids
+  );
+  return {
+    profileId,
+    todayUsed: usageRow?.cnt || 0
+  };
+}
+
+/**
  * 服务端会员 VIP 与每日免费体验配额门禁中间件
  * - 自带本路由实际支持的有效 BYOK 密钥：标记隔离模式并放行（下游网关严禁回退服务端池）
- * - 管理员或有效 VIP 会员（memberships.expire_at > now）：直接放行
- * - 免费用户：按已授权 profile_id 实施每日配额上限，防止无门槛盗刷服务端付费大模型账单
+ * - 管理员或有效 VIP 会员（家庭内任一已授权档案有效即共享放行）：直接放行
+ * - 免费用户：按当前会话家庭已授权档案合并计桶每日 30 次上限，防建 10 档案白嫖
  */
 function requireQuotaOrVip(featureName = 'ai', allowedByokHeaders = null) {
   return async (req, res, next) => {
@@ -66,51 +184,24 @@ function requireQuotaOrVip(featureName = 'ai', allowedByokHeaders = null) {
         return next();
       }
 
-      // 优先采用已验签授权档案，杜绝通过伪造 profile_id 重置免费配额；
-      // 若旧客户端或首屏请求传 'default' 但会话已签发独立 stu_* 档案，按独立设备档案计桶，避免全站匿名访客互相挤爆每日 30 次免费额度
       const requestedPid = req.body?.profile_id || req.query?.profile_id;
       const authCheck = req.auth ? resolveAuthorizedProfileId(req, requestedPid) : null;
       if (authCheck && !authCheck.ok) {
         return res.status(authCheck.status || 403).json({ error: authCheck.error });
       }
-      const resolvedPid = (authCheck?.profileId || req.auth?.activeProfileId || String(requestedPid || 'default').trim() || 'default');
-      const sessionPrimaryPid = req.auth?.activeProfileId && req.auth.activeProfileId !== 'default'
-        ? req.auth.activeProfileId
-        : resolvedPid;
-      const profileId = (resolvedPid === 'default' && sessionPrimaryPid !== 'default')
-        ? sessionPrimaryPid
-        : resolvedPid;
+      const authorizedPid = authCheck?.profileId || requestedPid;
 
-      // 1. 校验有效 VIP 会员（仅检查当前会话已授权的专属家庭档案集合，严禁将公共 'default' 混入查询导致跨设备白嫖）
-      const familyIsolatedPids = Array.isArray(req.auth?.allowedProfileIds)
-        ? req.auth.allowedProfileIds.filter(p => p && p !== 'default')
-        : [];
-      const vipQueryPids = Array.from(new Set(
-        [profileId, ...familyIsolatedPids].filter(p => p && (p !== 'default' || profileId === 'default'))
-      ));
-      const placeholders = vipQueryPids.map(() => '?').join(', ');
-      const member = vipQueryPids.length > 0
-        ? await sqliteDb.get(
-            `SELECT tier, expire_at FROM memberships WHERE profile_id IN (${placeholders}) ORDER BY expire_at DESC LIMIT 1`,
-            vipQueryPids
-          )
-        : null;
-      if (member && member.tier && member.tier !== 'free' && member.expire_at) {
-        const expireMs = new Date(member.expire_at).getTime();
-        if (!Number.isNaN(expireMs) && expireMs > Date.now()) {
-          req.hasPremiumModelAccess = true;
-          return next();
-        }
+      // 1. 校验有效 VIP 会员（单一事实源：家庭内共享）
+      const vipStatus = await resolveEffectiveVipStatus(sqliteDb, req, authorizedPid);
+      if (vipStatus.isVip) {
+        req.hasPremiumModelAccess = true;
+        return next();
       }
 
       req.hasPremiumModelAccess = false;
 
-      // 2. 校验免费用户当日累计成功调用次数（严格使用北京时间 UTC+8，报错/降级不白扣额度）
-      const usageRow = await sqliteDb.get(
-        `SELECT COUNT(*) as cnt FROM api_usage WHERE profile_id = ? AND (status IS NULL OR status = 'success') AND date(timestamp, '+8 hours') = date('now', '+8 hours')`,
-        [profileId]
-      );
-      const todayUsed = usageRow?.cnt || 0;
+      // 2. 校验免费用户当日累计成功调用次数（同家庭会话合并计桶）
+      const { profileId, todayUsed } = await countTodayFreeUsage(sqliteDb, req, authorizedPid);
 
       if (todayUsed >= FREE_DAILY_AI_QUOTA) {
         logger.warn(`[Quota] Daily free quota exceeded for profile=${profileId}, feature=${featureName}, used=${todayUsed}/${FREE_DAILY_AI_QUOTA}`);
@@ -163,6 +254,9 @@ module.exports = {
   requireQuotaOrVip,
   hasByokKey,
   resolveTieredModel,
+  resolveEffectiveVipStatus,
+  countTodayFreeUsage,
+  resolveQuotaScope,
   FREE_DAILY_AI_QUOTA,
   FEATURE_BYOK_ALLOWLIST
 };

@@ -20,8 +20,14 @@ __pycache__/
 
 # Local database files, generated secrets, and logs
 data/mistakes.db*
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.db-journal
 data/api_token
 data/db_key
+data/parent_session_secret
+data/parent_view_secret
 data/textbooks/
 data/backups/
 logs/

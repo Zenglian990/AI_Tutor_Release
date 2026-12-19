@@ -12,8 +12,12 @@ describe('PrimaryVisualManipulatives Component', () => {
     expect(screen.getByText(/当前组成数量/)).toBeDefined();
   });
 
-  it('switches to balance tab and equation intuition', () => {
-    render(<PrimaryVisualManipulatives isOpen={true} onClose={() => {}} onApplyToChat={() => {}} />);
+  it('switches to balance tab and equation intuition for grades 5-6 and hides it for grades 1-4', () => {
+    const { unmount } = render(<PrimaryVisualManipulatives isOpen={true} currentGrade="2_up" onClose={() => {}} onApplyToChat={() => {}} />);
+    expect(screen.queryByText('等式方程天平')).toBeNull();
+    unmount();
+
+    render(<PrimaryVisualManipulatives isOpen={true} currentGrade="5_up" onClose={() => {}} onApplyToChat={() => {}} />);
 
     const balanceBtn = screen.getByText('等式方程天平');
     fireEvent.click(balanceBtn);

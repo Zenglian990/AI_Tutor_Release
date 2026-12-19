@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { verifyStepTransition, COMMON_MATH_SYMBOLS } from '../utils/stepVerifier';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 /**
  * StepByStepMathScratchpad
@@ -9,34 +10,51 @@ import { verifyStepTransition, COMMON_MATH_SYMBOLS } from '../utils/stepVerifier
  * 2. 模式匹配识别“移项未变号”、“漏除常数”等学生易错陷阱
  * 3. 快捷数学符号软键盘与一键同步至私教对话
  */
+export function getGradeDefaultEquation(grade) {
+  const gNum = parseInt(String(grade || '7').replace(/\D/g, ''), 10) || 7;
+  if (gNum <= 4) return '12 + 8 × 3';
+  if (gNum <= 6) return '3x + 5 = 20';
+  if (gNum === 7) return '2x + 4 = 10';
+  if (gNum === 8) return '3(x - 1) = x + 5';
+  if (gNum === 9) return 'x^2 - 5x + 6 = 0';
+  if (gNum === 10) return '(x - 1)(x + 3) = 5';
+  return 'f(x) = x^3 - 3x';
+}
+
 function getInitialSuggestedStep(equation) {
   const norm = String(equation || '').replace(/\s+/g, '');
+  if (norm === '12+8×3' || norm === '12+8*3') return '12 + 24';
   if (norm === '2x+4=10') return '2x = 10 - 4';
   if (norm === '3x+5=20') return '3x = 20 - 5';
+  if (norm === '3(x-1)=x+5') return '3x - 3 = x + 5';
   if (norm === 'x^2-5x+6=0') return '(x - 2)(x - 3) = 0';
+  if (norm === '(x-1)(x+3)=5') return 'x^2 + 2x - 3 = 5';
   if (norm === 'f(x)=x^3-3x') return "f'(x) = 3x^2 - 3";
   return '';
 }
 
 export default function StepByStepMathScratchpad({
   isOpen,
-  initialEquation = '2x + 4 = 10',
+  initialEquation = '',
   grade = '7_up',
   onClose,
   onApplyToChat
 }) {
-  const [baseEquation, setBaseEquation] = useState(initialEquation);
+  const resolvedInitialEq = String(initialEquation || '').trim() || getGradeDefaultEquation(grade);
+  const [baseEquation, setBaseEquation] = useState(resolvedInitialEq);
   const [steps, setSteps] = useState(() => {
-    const first = getInitialSuggestedStep(initialEquation);
+    const first = getInitialSuggestedStep(resolvedInitialEq);
     return first
-      ? [{ text: first, ...verifyStepTransition(initialEquation || '2x + 4 = 10', first) }]
+      ? [{ text: first, ...verifyStepTransition(resolvedInitialEq, first) }]
       : [{ text: '', valid: false, status: 'empty', message: '等待输入推导...', tip: '' }];
   });
   const [activeStepIdx, setActiveStepIdx] = useState(0);
+  const stepInputRefs = useRef([]);
+  useModalBehavior(isOpen, onClose, { label: '分步实时代数演算纸' });
 
   useEffect(() => {
     if (isOpen) {
-      const targetEq = initialEquation || '2x + 4 = 10';
+      const targetEq = String(initialEquation || '').trim() || getGradeDefaultEquation(grade);
       setBaseEquation(targetEq);
       const suggestedFirst = getInitialSuggestedStep(targetEq);
       if (suggestedFirst) {
@@ -47,7 +65,7 @@ export default function StepByStepMathScratchpad({
       }
       setActiveStepIdx(0);
     }
-  }, [isOpen, initialEquation]);
+  }, [isOpen, initialEquation, grade]);
 
   const recomputeAllSteps = (eq, list) => {
     return list.map((step, i) => {
@@ -72,11 +90,14 @@ export default function StepByStepMathScratchpad({
   };
 
   const handleAddStep = () => {
-    setSteps(prev => [
-      ...prev,
-      { text: '', valid: false, status: 'empty', message: '等待输入推导...', tip: '' }
-    ]);
-    setActiveStepIdx(steps.length);
+    setSteps(prev => {
+      const nextIdx = prev.length;
+      setActiveStepIdx(nextIdx);
+      return [
+        ...prev,
+        { text: '', valid: false, status: 'empty', message: '等待输入推导...', tip: '' }
+      ];
+    });
   };
 
   const handleDeleteStep = (idx) => {
@@ -91,8 +112,23 @@ export default function StepByStepMathScratchpad({
   const handleInsertSymbol = (sym) => {
     const curStep = steps[activeStepIdx];
     if (!curStep) return;
-    const newText = (curStep.text || '') + sym;
-    handleStepChange(activeStepIdx, newText);
+    const raw = curStep.text || '';
+    const inputEl = stepInputRefs.current[activeStepIdx];
+    if (inputEl && typeof inputEl.selectionStart === 'number') {
+      const start = inputEl.selectionStart;
+      const end = typeof inputEl.selectionEnd === 'number' ? inputEl.selectionEnd : start;
+      const newText = raw.slice(0, start) + sym + raw.slice(end);
+      handleStepChange(activeStepIdx, newText);
+      setTimeout(() => {
+        try {
+          inputEl.focus();
+          const nextPos = start + sym.length;
+          inputEl.setSelectionRange(nextPos, nextPos);
+        } catch {}
+      }, 0);
+      return;
+    }
+    handleStepChange(activeStepIdx, raw + sym);
   };
 
   const handleSendToChat = () => {
@@ -110,16 +146,17 @@ export default function StepByStepMathScratchpad({
   if (!isOpen) return null;
 
   const allValid = steps.length > 0 && steps.every(s => s.valid);
+  const hasIncompleteRoots = steps.some(s => s.incompleteRoots);
 
   return (
     <div style={{
       position: 'fixed', top: 0, left: 0, width: '100vw', height: '100dvh',
       background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(8px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'flex-start', zIndex: 1200,
+      display: 'flex', justifyContent: 'center', alignItems: 'flex-start', zIndex: 'var(--z-modal, 2000)',
       padding: 'max(16px, env(safe-area-inset-top)) 10px max(16px, env(safe-area-inset-bottom))',
       boxSizing: 'border-box', overflowY: 'auto'
     }}>
-      <div style={{
+      <div className="step-scratchpad-modal-card" style={{
         background: '#ffffff', borderRadius: '20px', width: '100%', maxWidth: 'min(740px, calc(100vw - 20px))',
         maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto', overflowX: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.35)',
         display: 'flex', flexDirection: 'column', boxSizing: 'border-box', margin: 'auto 0'
@@ -137,11 +174,24 @@ export default function StepByStepMathScratchpad({
                 分步实时代数演算纸 (CAS 实时验算卫士)
               </h3>
               <div style={{ fontSize: '0.8rem', color: '#a7f3d0', marginTop: '2px' }}>
-                写一步验一步 · 变号漏项实时标黄提醒 · 步步踏实不再做错！
+                写一步验一步 · 变号漏项实时高亮提醒 · 步步踏实不再做错！
               </div>
             </div>
           </div>
-          <button onClick={onClose} aria-label="关闭演算纸" style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.4rem', cursor: 'pointer', flexShrink: 0 }}>✕</button>
+          <button
+            type="button"
+            className="modal-close-icon-btn"
+            onClick={onClose}
+            aria-label="关闭演算纸"
+            style={{
+              width: '34px', height: '34px', borderRadius: '10px',
+              background: 'rgba(255, 255, 255, 0.2)', border: '1px solid rgba(255, 255, 255, 0.35)',
+              color: '#fff', fontSize: '1.1rem', fontWeight: 700, cursor: 'pointer',
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
+            }}
+          >
+            ✕
+          </button>
         </div>
 
         {/* Content */}
@@ -199,6 +249,7 @@ export default function StepByStepMathScratchpad({
                     Step {idx + 1}:
                   </span>
                   <input
+                    ref={el => { stepInputRefs.current[idx] = el; }}
                     type="text"
                     value={step.text}
                     onChange={e => handleStepChange(idx, e.target.value)}
@@ -258,7 +309,7 @@ export default function StepByStepMathScratchpad({
           </div>
 
           {/* Master Summary Banner */}
-          {allValid && steps.length >= 2 && (
+          {allValid && steps.length >= 2 && !hasIncompleteRoots && (
             <div style={{
               background: 'linear-gradient(135deg, #dcfce7 0%, #bbf7d0 100%)',
               border: '1px solid #86efac', borderRadius: '14px', padding: '12px 16px',
@@ -268,6 +319,19 @@ export default function StepByStepMathScratchpad({
               <div>
                 <div style={{ fontWeight: '800', fontSize: '0.92rem' }}>全流程代数推导 100% 严谨成立！</div>
                 <div style={{ fontSize: '0.8rem' }}>每一步变换均通过神经符号 CAS 等价认证，可直接作为标准解答誊写！</div>
+              </div>
+            </div>
+          )}
+          {allValid && hasIncompleteRoots && (
+            <div style={{
+              background: '#fffbeb',
+              border: '1px solid #fcd34d', borderRadius: '14px', padding: '12px 16px',
+              display: 'flex', alignItems: 'center', gap: '10px', color: '#92400e'
+            }}>
+              <span style={{ fontSize: '1.5rem' }}>⚠️</span>
+              <div>
+                <div style={{ fontWeight: '800', fontSize: '0.9rem' }}>分枝求根正确，但请补全原方程的全部实根！</div>
+                <div style={{ fontSize: '0.78rem' }}>二次或高次方程遗漏另一支解会被扣分，请将最后一步合并写成如“x = 2 或 x = 3”。</div>
               </div>
             </div>
           )}

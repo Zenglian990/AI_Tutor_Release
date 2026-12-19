@@ -30,7 +30,7 @@ describe('FSRSFlashcardSprintModal Component', () => {
       />
     );
 
-    expect(screen.getByText(/FSRS 3分钟记忆闪卡冲刺/)).toBeDefined();
+    expect(screen.getByText(/FSRS 3分钟闪卡冲刺|FSRS 闪卡冲刺|FSRS 3分钟记忆闪卡冲刺/)).toBeDefined();
     expect(screen.getByText(/若 2x \+ 4 = 10，则 x 等于多少？/)).toBeDefined();
     expect(screen.getByText(/卡片 1 \/ 2/)).toBeDefined();
   });
@@ -62,7 +62,7 @@ describe('FSRSFlashcardSprintModal Component', () => {
     fireEvent.click(flipBtn);
 
     // Check that answer and rating buttons appear
-    expect(screen.getByText(/标准思路与答案：/)).toBeDefined();
+    expect(screen.getByText(/核心思路与答案要点|核心要点与答案|标准思路与答案/)).toBeDefined();
     const goodBtn = screen.getByText(/掌握/);
     fireEvent.click(goodBtn);
 

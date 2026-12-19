@@ -1,16 +1,23 @@
 import React, { useState, useRef, useEffect } from 'react';
 import InteractiveMathCanvas from './InteractiveMathCanvas';
 import { AUXILIARY_LINE_MODELS } from '../utils/geometryScaffolding';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 /**
  * DynamicGeometrySandbox
  * 初中压轴动点、二次函数与几何辅助线因果动因逆推沙盒
  * 专为 7-9 年级心智模型打造：化抽象逻辑为动态轨迹，击穿中考动点与几何压轴痛点
  */
-export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat, currentGrade = '7_up' }) {
-  const rawGradeNum = parseInt(String(currentGrade || '7').split('_')[0], 10) || 7;
+export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat, currentGrade }) {
+  const hasExplicitGrade = currentGrade !== undefined && currentGrade !== null && String(currentGrade).trim() !== '';
+  const rawGradeNum = parseInt(String(currentGrade || '9').split('_')[0], 10) || 9;
   const isHighSchool = rawGradeNum >= 10;
-  const [activeTab, setActiveTab] = useState(isHighSchool ? 'conic_ellipse' : 'moving_point'); // 'conic_ellipse' | 'moving_point' | 'parabola' | 'auxiliary_line' | 'interactive_canvas'
+  const canShowConic = rawGradeNum >= 11;
+  const canShowParabola = !hasExplicitGrade || rawGradeNum >= 9;
+  const canShowAuxiliary = !hasExplicitGrade || (rawGradeNum >= 8 && rawGradeNum <= 9);
+  const defaultGeoTab = canShowConic ? 'conic_ellipse' : (rawGradeNum === 10 && hasExplicitGrade ? 'interactive_canvas' : 'moving_point');
+  const [activeTab, setActiveTab] = useState(defaultGeoTab); // 'conic_ellipse' | 'moving_point' | 'parabola' | 'auxiliary_line' | 'interactive_canvas'
+  useModalBehavior(isOpen, onClose, { label: '动态几何与圆锥曲线沙盒' });
 
   // High School Conic Section States (Ellipse / Hyperbola / Parabola)
   const [conicType, setConicType] = useState('ellipse'); // 'ellipse' | 'hyperbola' | 'parabola_conic'
@@ -21,9 +28,9 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
 
   useEffect(() => {
     if (isOpen) {
-      setActiveTab(isHighSchool ? 'conic_ellipse' : 'moving_point');
+      setActiveTab(defaultGeoTab);
     }
-  }, [isOpen, isHighSchool]);
+  }, [isOpen, defaultGeoTab]);
 
   // Moving Point States
   const [timeT, setTimeT] = useState(3); // t from 0 to 10 seconds
@@ -57,14 +64,24 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
     }
   }, [isPlaying, activeTab]);
 
-  // Render Canvas
+  // Render Canvas (DPR 高分屏锐利渲染，彻底消除 2x/3x 视网膜屏模糊)
   useEffect(() => {
     if (!isOpen) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const width = 440;
+    const height = 260;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const targetW = Math.round(width * dpr);
+    const targetH = Math.round(height * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
     const ctx = canvas.getContext('2d');
-    const width = canvas.width;
-    const height = canvas.height;
+    if (ctx && typeof ctx.setTransform === 'function') {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
 
     ctx.clearRect(0, 0, width, height);
 
@@ -158,7 +175,7 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
           }
           ctx.stroke();
         }
-        const tVal = ((ellipseTheta % 180) - 90) / 90 * 1.1;
+        const tVal = ((ellipseTheta - 180) / 180) * 1.1;
         const ptP = { x: midX + a * Math.cosh(tVal) * scale, y: midY - b * Math.sinh(tVal) * scale };
         const f1 = { x: midX - c * scale, y: midY };
         const f2 = { x: midX + c * scale, y: midY };
@@ -198,7 +215,7 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
         }
         ctx.stroke();
 
-        const yVal = ((ellipseTheta % 180) - 90) / 28;
+        const yVal = ((ellipseTheta - 180) / 180) * 3.2;
         const xVal = (yVal * yVal) / (2 * p);
         const fPt = { x: midX + (p / 2) * scale, y: midY };
         const ptP = { x: midX + xVal * scale, y: midY - yVal * scale };
@@ -337,24 +354,31 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
       }
       ctx.stroke();
 
-      // Vertex Point
-      const vx = midX + paramH * scale;
-      const vy = midY - paramK * scale;
-      ctx.fillStyle = '#dc2626';
-      ctx.beginPath();
-      ctx.arc(vx, vy, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.font = 'bold 12px sans-serif';
-      ctx.fillText(`顶点 (${paramH}, ${paramK})`, vx + 8, vy - 6);
+      // 仅当 a !== 0 时绘制抛物线顶点与对称轴；a === 0 时退化为水平常数直线 y = k
+      if (paramA !== 0) {
+        const vx = midX + paramH * scale;
+        const vy = midY - paramK * scale;
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.arc(vx, vy, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(`顶点 (${paramH}, ${paramK})`, vx + 8, vy - 6);
 
-      // Axis of Symmetry
-      ctx.strokeStyle = '#ea580c';
-      ctx.setLineDash([4, 4]);
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(vx, 0); ctx.lineTo(vx, height);
-      ctx.stroke();
-      ctx.setLineDash([]);
+        // Axis of Symmetry
+        ctx.strokeStyle = '#ea580c';
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(vx, 0); ctx.lineTo(vx, height);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        const lineY = Math.max(24, Math.min(height - 16, midY - paramK * scale - 10));
+        ctx.fillStyle = '#1d4ed8';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(`水平直线 y = ${paramK}（a = 0，无顶点与对称轴）`, 14, lineY);
+      }
     } else if (activeTab === 'auxiliary_line') {
       // 1. Draw Subtle Grid
       ctx.strokeStyle = '#f1f5f9';
@@ -479,13 +503,19 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
   };
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, width: '100%', height: '100dvh',
-      background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(8px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '12px', paddingBottom: 'max(12px, env(safe-area-inset-bottom))', boxSizing: 'border-box'
-    }}>
-      <div style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="动态几何与圆锥曲线沙盒"
+      onClick={(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}
+      style={{
+        position: 'fixed', inset: 0, width: '100%', height: '100dvh',
+        background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(8px)',
+        display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 'var(--z-modal, 2000)',
+        padding: '12px', paddingBottom: 'max(12px, env(safe-area-inset-bottom))', boxSizing: 'border-box'
+      }}
+    >
+      <div className="geometry-sandbox-modal-card" style={{
         background: '#ffffff', color: '#0f172a', borderRadius: '20px', width: '100%', maxWidth: '840px',
         maxHeight: '92dvh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.35)',
         display: 'flex', flexDirection: 'column'
@@ -500,19 +530,25 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
             <span style={{ fontSize: '1.5rem', flexShrink: 0 }}>📐</span>
             <div style={{ minWidth: 0 }}>
               <h3 style={{ margin: 0, fontSize: 'clamp(1rem, 3.6vw, 1.25rem)', fontWeight: '800' }}>
-                {isHighSchool ? '高中解析几何圆锥曲线与函数极值沙盒' : '初中压轴动点与函数动态沙盒'}
+                {canShowConic
+                  ? '高中解析几何圆锥曲线与函数极值沙盒'
+                  : (rawGradeNum === 10 && hasExplicitGrade ? '高一函数图像与动态参数探究沙盒' : '初中压轴动点与几何动态沙盒')}
               </h3>
               <div style={{ fontSize: '0.8rem', color: '#bfdbfe', marginTop: '2px' }}>
-                {isHighSchool ? '10-12年级椭圆焦点轨迹 · 离心率演化与抛物线极值可视化探究' : '7-9年级动点轨迹模拟 · 直观攻克中考压轴综合题'}
+                {canShowConic
+                  ? '高二高三椭圆焦点轨迹 · 离心率演化与抛物线极值可视化探究'
+                  : (rawGradeNum === 10 && hasExplicitGrade
+                    ? '高一函数单调奇偶、最值与图像平移缩放可视化探究'
+                    : (rawGradeNum === 7 && hasExplicitGrade ? '七年级数形结合动点与坐标函数动态推演' : '动点轨迹模拟 · 直观攻克初中几何综合题'))}
               </div>
             </div>
           </div>
-          <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.4rem', cursor: 'pointer', flexShrink: 0 }}>✕</button>
+          <button type="button" onClick={onClose} aria-label="关闭几何沙盒" style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.4rem', cursor: 'pointer', flexShrink: 0 }}>✕</button>
         </div>
 
-        {/* Tab switcher（严格按学段排序过滤：初中生不再在首位看到高中圆锥曲线，防止超纲错配） */}
+        {/* Tab switcher（严格按 7-12 年级分册过滤，杜绝初一看到二次函数、高一看到圆锥曲线超纲） */}
         <div style={{ display: 'flex', flexWrap: 'wrap', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', padding: '8px 12px', gap: '6px' }}>
-          {isHighSchool && (
+          {canShowConic && (
             <button
               onClick={() => setActiveTab('conic_ellipse')}
               style={{
@@ -540,32 +576,36 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
             <span>🏃</span>
             <span>动点几何轨迹</span>
           </button>
-          <button
-            onClick={() => setActiveTab('parabola')}
-            style={{
-              padding: '7px 12px', borderRadius: '10px', border: 'none',
-              background: activeTab === 'parabola' ? '#2563eb' : 'transparent',
-              color: activeTab === 'parabola' ? '#fff' : '#475569',
-              fontWeight: '700', fontSize: '0.84rem', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap'
-            }}
-          >
-            <span>📈</span>
-            <span>二次函数抛物线</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('auxiliary_line')}
-            style={{
-              padding: '8px 16px', borderRadius: '12px', border: 'none',
-              background: activeTab === 'auxiliary_line' ? '#2563eb' : 'transparent',
-              color: activeTab === 'auxiliary_line' ? '#fff' : '#64748b',
-              fontWeight: '700', fontSize: '0.9rem', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: '6px'
-            }}
-          >
-            <span>📐</span>
-            <span>辅助线因果动因逆推台</span>
-          </button>
+          {canShowParabola && (
+            <button
+              onClick={() => setActiveTab('parabola')}
+              style={{
+                padding: '7px 12px', borderRadius: '10px', border: 'none',
+                background: activeTab === 'parabola' ? '#2563eb' : 'transparent',
+                color: activeTab === 'parabola' ? '#fff' : '#475569',
+                fontWeight: '700', fontSize: '0.84rem', cursor: 'pointer',
+                display: 'flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap'
+              }}
+            >
+              <span>📈</span>
+              <span>二次函数抛物线</span>
+            </button>
+          )}
+          {canShowAuxiliary && (
+            <button
+              onClick={() => setActiveTab('auxiliary_line')}
+              style={{
+                padding: '8px 16px', borderRadius: '12px', border: 'none',
+                background: activeTab === 'auxiliary_line' ? '#2563eb' : 'transparent',
+                color: activeTab === 'auxiliary_line' ? '#fff' : '#64748b',
+                fontWeight: '700', fontSize: '0.9rem', cursor: 'pointer',
+                display: 'flex', alignItems: 'center', gap: '6px'
+              }}
+            >
+              <span>📐</span>
+              <span>辅助线因果动因逆推台</span>
+            </button>
+          )}
           <button
             onClick={() => setActiveTab('interactive_canvas')}
             style={{
@@ -594,7 +634,7 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
             <>
               {/* Canvas Viewport */}
               <div style={{ display: 'flex', justifyContent: 'center', background: '#f8fafc', borderRadius: '16px', border: '1px solid #cbd5e1', overflow: 'hidden' }}>
-                <canvas ref={canvasRef} width={440} height={260} style={{ display: 'block', maxWidth: '100%' }} />
+                <canvas ref={canvasRef} width={440} height={260} style={{ display: 'block', width: '100%', maxWidth: '440px', height: 'auto', aspectRatio: '440 / 260' }} />
               </div>
 
           {activeTab === 'conic_ellipse' ? (
@@ -648,11 +688,33 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
                   <>
                     <div style={{ background: '#f5f3ff', padding: '10px', borderRadius: '10px' }}>
                       <div style={{ fontSize: '0.8rem', color: '#5b21b6', marginBottom: '4px' }}>{conicType === 'ellipse' ? `半长轴 a (${formatNumClean(ellipseA)})` : `实半轴 a (${formatNumClean(ellipseA)})`}</div>
-                      <input type="range" min="2.5" max="7" step="0.5" value={ellipseA} onChange={e => setEllipseA(parseFloat(e.target.value))} style={{ width: '100%' }} />
+                      <input
+                        type="range"
+                        min="2.5"
+                        max="7"
+                        step="0.5"
+                        value={ellipseA}
+                        onChange={e => {
+                          const nextA = parseFloat(e.target.value);
+                          setEllipseA(nextA);
+                          if (conicType === 'ellipse' && ellipseB > nextA - 0.5) {
+                            setEllipseB(Math.max(1.5, nextA - 0.5));
+                          }
+                        }}
+                        style={{ width: '100%' }}
+                      />
                     </div>
                     <div style={{ background: '#eff6ff', padding: '10px', borderRadius: '10px' }}>
                       <div style={{ fontSize: '0.8rem', color: '#1e40af', marginBottom: '4px' }}>{conicType === 'ellipse' ? `半短轴 b (${formatNumClean(Math.min(ellipseA - 0.5, ellipseB))})` : `虚半轴 b (${formatNumClean(ellipseB)})`}</div>
-                      <input type="range" min="1.5" max="6" step="0.5" value={ellipseB} onChange={e => setEllipseB(parseFloat(e.target.value))} style={{ width: '100%' }} />
+                      <input
+                        type="range"
+                        min="1.5"
+                        max={conicType === 'ellipse' ? Math.max(1.5, ellipseA - 0.5) : 6}
+                        step="0.5"
+                        value={conicType === 'ellipse' ? Math.min(ellipseA - 0.5, ellipseB) : ellipseB}
+                        onChange={e => setEllipseB(parseFloat(e.target.value))}
+                        style={{ width: '100%' }}
+                      />
                     </div>
                   </>
                 ) : (
@@ -706,7 +768,7 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
               </div>
 
               {/* Dynamic stats cards */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', textAlign: 'center' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(92px, 1fr))', gap: '10px', textAlign: 'center' }}>
                 <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
                   <div style={{ fontSize: '0.78rem', color: '#64748b' }}>路程 AP (vt)</div>
                   <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#2563eb' }}>{currentAP}</div>
@@ -735,7 +797,7 @@ export default function DynamicGeometrySandbox({ isOpen, onClose, onApplyToChat,
                 </span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))', gap: '10px' }}>
                 <div style={{ background: '#eff6ff', padding: '10px', borderRadius: '10px' }}>
                   <div style={{ fontSize: '0.8rem', color: '#1e40af', marginBottom: '4px' }}>开口 a ({paramA})</div>
                   <input type="range" min="-2" max="2" step="0.2" value={paramA} onChange={e => setParamA(parseFloat(e.target.value))} style={{ width: '100%' }} />

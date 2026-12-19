@@ -44,7 +44,7 @@ describe('PhysicsSimulatorsModal Component', () => {
     );
 
     // Switch to Circuits Tab
-    const circuitTab = screen.getByText(/欧姆定律电路仿真/);
+    const circuitTab = screen.getByText(/欧姆定律电路/);
     fireEvent.click(circuitTab);
 
     expect(screen.getByText(/电路状态：I = 0.24 A \(正常通电\)/)).toBeDefined();

@@ -553,6 +553,26 @@
         "name": "Unit 6 Useful numbers",
         "description": "年龄、购物与数字 1-10 综合交际"
       }
+    ],
+    "科学": [
+      {
+        "id": "3_up_sci_1",
+        "name": "第一单元：水",
+        "description": "水的蒸发、沸腾、结冰与溶解分离实验观察",
+        "difficulty": "★"
+      },
+      {
+        "id": "3_up_sci_2",
+        "name": "第二单元：空气",
+        "description": "空气占据空间、有质量、热空气上升与风的成因",
+        "difficulty": "★★"
+      },
+      {
+        "id": "3_up_sci_3",
+        "name": "第三单元：天气",
+        "description": "气温、降水量、风向风速观测与天气日历记录",
+        "difficulty": "★"
+      }
     ]
   },
   "3_down": {
@@ -663,6 +683,26 @@
         "name": "Unit 6 How many?",
         "description": "数字 11-20 认读与 How many... do you see?"
       }
+    ],
+    "科学": [
+      {
+        "id": "3_down_sci_1",
+        "name": "第一单元：物体的运动",
+        "description": "直线运动、曲线运动、斜面快慢与相对位置描述",
+        "difficulty": "★★"
+      },
+      {
+        "id": "3_down_sci_2",
+        "name": "第二单元：动物的一生",
+        "description": "蚕的卵、幼虫、蛹、成虫生命周期与卵生胎生比较",
+        "difficulty": "★"
+      },
+      {
+        "id": "3_down_sci_3",
+        "name": "第三单元：太阳、地球和月球",
+        "description": "影子的变化、月相规律与地球水资源分布",
+        "difficulty": "★★"
+      }
     ]
   },
   "4_up": {
@@ -772,6 +812,26 @@
         "id": "en4u_6",
         "name": "Unit 6 Meet my family!",
         "description": "家庭人数与职业表达（doctor, cook, driver, farmer）"
+      }
+    ],
+    "科学": [
+      {
+        "id": "4_up_sci_1",
+        "name": "第一单元：声音",
+        "description": "声音由物体振动产生、音高强弱与听觉保护",
+        "difficulty": "★★"
+      },
+      {
+        "id": "4_up_sci_2",
+        "name": "第二单元：呼吸与消化",
+        "description": "肺活量、呼吸器官协同与食物营养均衡消化",
+        "difficulty": "★★"
+      },
+      {
+        "id": "4_up_sci_3",
+        "name": "第三单元：运动和力",
+        "description": "重力、弹力、反冲力与摩擦力的生活应用探究",
+        "difficulty": "★★★"
       }
     ]
   },
@@ -889,6 +949,26 @@
         "name": "Unit 6 Shopping",
         "description": "购物试穿与价格询问 How much is it?"
       }
+    ],
+    "科学": [
+      {
+        "id": "4_down_sci_1",
+        "name": "第一单元：植物的生长变化",
+        "description": "种子萌发、根茎叶花果实结构与传播种子方式",
+        "difficulty": "★★"
+      },
+      {
+        "id": "4_down_sci_2",
+        "name": "第二单元：电路",
+        "description": "简易电路连接、电路检测器、导体与绝缘体安全用电",
+        "difficulty": "★★★"
+      },
+      {
+        "id": "4_down_sci_3",
+        "name": "第三单元：岩石与土壤",
+        "description": "常见岩石特征、矿物辨识与沙质土/黏质土渗水实验",
+        "difficulty": "★★"
+      }
     ]
   },
   "5_up": {
@@ -993,6 +1073,32 @@
         "name": "Unit 6 In a nature park",
         "description": "自然公园景物与 Is/Are there...? 疑问句"
       }
+    ],
+    "科学": [
+      {
+        "id": "5_up_sci_1",
+        "name": "第一单元：光",
+        "description": "光的直线传播、光的反射、色散与潜望镜原理",
+        "difficulty": "★★★"
+      },
+      {
+        "id": "5_up_sci_2",
+        "name": "第二单元：地球表面的变化",
+        "description": "地形地貌、火山地震与风、流水对地表的侵蚀沉积",
+        "difficulty": "★★"
+      },
+      {
+        "id": "5_up_sci_3",
+        "name": "第三单元：计量时间",
+        "description": "日晷、水钟、摆的等时性与精准计时演变",
+        "difficulty": "★★★"
+      },
+      {
+        "id": "5_up_sci_4",
+        "name": "第四单元：健康生活",
+        "description": "运动系统、血液循环、神经调节与情绪管理",
+        "difficulty": "★★"
+      }
     ]
   },
   "5_down": {
@@ -1096,6 +1202,32 @@
         "id": "en5d_6",
         "name": "Unit 6 Work quietly!",
         "description": "公共场所行为规范祈使句与正在进行动作描述"
+      }
+    ],
+    "科学": [
+      {
+        "id": "5_down_sci_1",
+        "name": "第一单元：生物与环境",
+        "description": "种子发芽对比实验、食物链食物网与生态平衡",
+        "difficulty": "★★"
+      },
+      {
+        "id": "5_down_sci_2",
+        "name": "第二单元：船的研究",
+        "description": "浮力与排水量、船体形状阻力与动力小船设计",
+        "difficulty": "★★★"
+      },
+      {
+        "id": "5_down_sci_3",
+        "name": "第三单元：环境与我们",
+        "description": "垃圾分类回收、水资源节约与再生资源低碳行动",
+        "difficulty": "★★"
+      },
+      {
+        "id": "5_down_sci_4",
+        "name": "第四单元：热",
+        "description": "水的三态吸放热、热传导、热对流与保温杯设计",
+        "difficulty": "★★★"
       }
     ]
   },
@@ -1207,6 +1339,32 @@
         "name": "Unit 6 How do you feel?",
         "description": "情绪表达（afraid, angry, worried）与 should 建议句"
       }
+    ],
+    "科学": [
+      {
+        "id": "6_up_sci_1",
+        "name": "第一单元：微小世界",
+        "description": "放大镜、光学显微镜使用与动植物细胞微生物观察",
+        "difficulty": "★★★"
+      },
+      {
+        "id": "6_up_sci_2",
+        "name": "第二单元：地球的运动",
+        "description": "昼夜交替自转、公转与四季成因模拟实验",
+        "difficulty": "★★★"
+      },
+      {
+        "id": "6_up_sci_3",
+        "name": "第三单元：工具与技术",
+        "description": "斜面、杠杆、轮轴省力原理与信息传播技术",
+        "difficulty": "★★★"
+      },
+      {
+        "id": "6_up_sci_4",
+        "name": "第四单元：能量",
+        "description": "电与磁、电磁铁磁力强弱与太阳能能量转化",
+        "difficulty": "★★★"
+      }
     ]
   },
   "6_down": {
@@ -1288,6 +1446,32 @@
         "id": "en6d_4",
         "name": "Unit 4 Then and now",
         "description": "今昔变化对比（There was/were vs There is/are）与小学总复习"
+      }
+    ],
+    "科学": [
+      {
+        "id": "6_down_sci_1",
+        "name": "第一单元：小小工程师",
+        "description": "塔台承重抗风抗震设计与工程测试迭代流程",
+        "difficulty": "★★"
+      },
+      {
+        "id": "6_down_sci_2",
+        "name": "第二单元：生物的多样性",
+        "description": "校园生物普查、性状遗传变异与古生物化石探索",
+        "difficulty": "★★"
+      },
+      {
+        "id": "6_down_sci_3",
+        "name": "第三单元：宇宙",
+        "description": "太阳系八大行星、日食成因、星座与银河系探索",
+        "difficulty": "★★★"
+      },
+      {
+        "id": "6_down_sci_4",
+        "name": "第四单元：物质的变化",
+        "description": "物理变化与化学变化辨析、小苏打与白醋反应及防锈",
+        "difficulty": "★★★"
       }
     ]
   },

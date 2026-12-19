@@ -1,45 +1,63 @@
 import React, { useState, useEffect } from 'react';
 import { useAppStore } from '../store/useStore';
+import useModalBehavior from '../hooks/useModalBehavior';
+import {
+  adaptRankTierName,
+  adaptBadgeTitle,
+  adaptPeerTitle,
+  getPeerBondSectionTitle
+} from '../utils/gamificationLabels';
 
 export default function StreakModal({ isOpen, onClose }) {
   const { currentProfile, authFetch } = useAppStore();
   const [streakData, setStreakData] = useState(null);
   const [gamificationProfile, setGamificationProfile] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [retrySeq, setRetrySeq] = useState(0);
   const [claiming, setClaiming] = useState(false);
   const [claimSuccess, setClaimSuccess] = useState(false);
   const [claimNotice, setClaimNotice] = useState('');
-
-  const fetchStreak = async () => {
-    try {
-      setLoading(true);
-      const pid = encodeURIComponent(currentProfile?.id || 'default');
-      const [streakRes, profRes] = await Promise.all([
-        authFetch(`/api/gamification/streak?profile_id=${pid}`),
-        authFetch(`/api/gamification/profile?profile_id=${pid}&student_name=${encodeURIComponent(currentProfile?.name || '同学')}`)
-      ]);
-      if (streakRes.ok) {
-        const json = await streakRes.json();
-        setStreakData(json.streak);
-      }
-      if (profRes.ok) {
-        const pJson = await profRes.json();
-        setGamificationProfile(pJson);
-      }
-    } catch (e) {
-      console.error('Failed to load streak info:', e);
-    } finally {
-      setLoading(false);
-    }
-  };
+  useModalBehavior(isOpen, onClose, { label: '连续学习连胜榜' });
 
   useEffect(() => {
-    if (isOpen) {
-      fetchStreak();
-      setClaimSuccess(false);
-      setClaimNotice('');
-    }
-  }, [isOpen, currentProfile?.id]);
+    if (!isOpen) return undefined;
+    const controller = new AbortController();
+    setClaimSuccess(false);
+    setClaimNotice('');
+    setLoadError('');
+    setLoading(true);
+    const pid = encodeURIComponent(currentProfile?.id || 'default');
+    const gradeParam = currentProfile?.grade ? `&grade=${encodeURIComponent(currentProfile.grade)}` : '';
+    Promise.all([
+      authFetch(`/api/gamification/streak?profile_id=${pid}${gradeParam}`, { signal: controller.signal }),
+      authFetch(`/api/gamification/profile?profile_id=${pid}&student_name=${encodeURIComponent(currentProfile?.name || '同学')}${gradeParam}`, { signal: controller.signal })
+    ])
+      .then(async ([streakRes, profRes]) => {
+        if (!streakRes.ok) {
+          throw new Error(`连胜数据拉取失败 (${streakRes.status})`);
+        }
+        const json = await streakRes.json();
+        if (!controller.signal.aborted) {
+          setStreakData(json.streak || null);
+        }
+        if (profRes.ok) {
+          const pJson = await profRes.json();
+          if (!controller.signal.aborted) setGamificationProfile(pJson);
+        }
+      })
+      .catch(e => {
+        if (!controller.signal.aborted && e?.name !== 'AbortError') {
+          console.warn('Failed to load streak info:', e);
+          setStreakData(null);
+          setLoadError(e.message || '连胜记录加载失败，请检查网络后重试');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => { controller.abort(); };
+  }, [isOpen, currentProfile?.id, currentProfile?.name, currentProfile?.grade, authFetch, retrySeq]);
 
   const handleClaimFreeze = async () => {
     try {
@@ -68,10 +86,11 @@ export default function StreakModal({ isOpen, onClose }) {
 
   if (!isOpen) return null;
 
-  const currentStreak = streakData?.currentStreak || 0;
-  const longestStreak = streakData?.longestStreak || 0;
-  const freezeCount = streakData?.streakFreezeCount ?? 2;
+  const currentStreak = streakData?.currentStreak ?? 0;
+  const longestStreak = streakData?.longestStreak ?? 0;
+  const freezeCount = streakData?.streakFreezeCount ?? 0;
   const isTodayDone = streakData?.isTodayCompleted || false;
+  const currentGrade = currentProfile?.grade || '7_up';
   const peer = {
     level: 1,
     title: '初识小同桌',
@@ -81,6 +100,8 @@ export default function StreakModal({ isOpen, onClose }) {
     perk: '好奇反问与基础辅导',
     ...(streakData?.peerIntimacy || {})
   };
+  const adaptedPeerTitle = adaptPeerTitle(peer.title, currentGrade);
+  const peerBondHeading = getPeerBondSectionTitle(currentGrade);
 
   // Calculate 7-day view strictly in Beijing Time (UTC+8)
   const daysOfWeek = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -88,51 +109,77 @@ export default function StreakModal({ isOpen, onClose }) {
   const todayIdx = (bjNowDate.getUTCDay() + 6) % 7; // 0=Mon, 6=Sun
 
   return (
-    <div className="modal-overlay" onClick={onClose} style={{ zIndex: 1100 }}>
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="连续学习连胜榜" onClick={onClose} style={{ zIndex: 'var(--z-modal, 2000)' }}>
       <div 
         className="modal-content streak-modal streak-modal-card"
         onClick={e => e.stopPropagation()}
         style={{
           maxWidth: '460px',
-          width: '90%',
+          width: '100%',
+          maxHeight: '90dvh',
+          overflowY: 'auto',
           background: 'linear-gradient(180deg, #1e293b 0%, #0f172a 100%)',
           borderRadius: '20px',
-          padding: '24px',
+          padding: '20px',
           border: '1px solid rgba(251, 146, 60, 0.3)',
           boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5), 0 0 30px rgba(249, 115, 22, 0.15)',
           color: '#f8fafc',
-          position: 'relative'
+          position: 'relative',
+          boxSizing: 'border-box'
         }}
       >
         {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '32px', filter: 'drop-shadow(0 0 10px rgba(249, 115, 22, 0.6))' }}>🔥</span>
-            <div>
-              <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 'bold', color: '#ffedd5' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <span style={{ fontSize: '30px', flexShrink: 0, filter: 'drop-shadow(0 0 10px rgba(249, 115, 22, 0.6))' }}>🔥</span>
+            <div style={{ minWidth: 0 }}>
+              <h2 style={{ margin: 0, fontSize: 'clamp(1rem, 4.2vw, 1.18rem)', fontWeight: 'bold', color: '#ffedd5', whiteSpace: 'nowrap' }}>
                 连续学习连胜榜
               </h2>
               <span style={{ fontSize: '12px', color: '#fdba74' }}>
-                多邻国式行为自驱 · 每天 1 题守护连胜
+                行为自驱 · 每天 1 题守护连胜
               </span>
             </div>
           </div>
           <button 
+            type="button"
             onClick={onClose}
+            aria-label="关闭连胜榜"
             style={{
-              background: 'rgba(255, 255, 255, 0.1)',
-              border: 'none',
-              borderRadius: '50%',
-              width: '32px',
-              height: '32px',
+              background: 'rgba(148, 163, 184, 0.16)',
+              border: '1px solid rgba(148, 163, 184, 0.25)',
+              borderRadius: '10px',
+              width: '40px',
+              height: '40px',
               color: '#94a3b8',
               cursor: 'pointer',
-              fontSize: '16px'
+              fontSize: '16px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0
             }}
           >
             ✕
           </button>
         </div>
+
+        {loading && !streakData ? (
+          <div style={{ textAlign: 'center', padding: '36px 12px', color: '#94a3b8' }}>⏳ 正在同步真实连胜打卡记录...</div>
+        ) : loadError && !streakData ? (
+          <div style={{ textAlign: 'center', padding: '28px 16px', background: 'rgba(239, 68, 68, 0.1)', borderRadius: '14px', border: '1px solid rgba(239, 68, 68, 0.3)', marginBottom: '12px' }}>
+            <div style={{ fontSize: '28px', marginBottom: '8px' }}>⚠️</div>
+            <div style={{ fontSize: '13px', color: '#f87171', marginBottom: '12px' }}>{loadError}</div>
+            <button
+              type="button"
+              onClick={() => setRetrySeq(s => s + 1)}
+              style={{ padding: '8px 18px', borderRadius: '8px', border: 'none', background: '#3b82f6', color: '#ffffff', fontWeight: 700, cursor: 'pointer' }}
+            >
+              🔄 重新加载连胜记录
+            </button>
+          </div>
+        ) : (
+        <>
 
         {/* Streak Big Number */}
         <div style={{
@@ -202,9 +249,11 @@ export default function StreakModal({ isOpen, onClose }) {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '10px',
           marginBottom: '20px'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 180px' }}>
             <span style={{ fontSize: '28px' }}>🛡️</span>
             <div>
               <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#93c5fd' }}>
@@ -251,7 +300,7 @@ export default function StreakModal({ isOpen, onClose }) {
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
               <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#34d399' }}>
-                🏆 真实攻坚战绩 · {gamificationProfile.rankTier?.icon || '🥉'} {gamificationProfile.rankTier?.name || '求知学童'}
+                🏆 真实攻坚战绩 · {gamificationProfile.rankTier?.icon || '🥉'} {adaptRankTierName(gamificationProfile.rankTier?.name || '青铜·求知学童', currentGrade)}
               </span>
               <span style={{ fontSize: '12px', color: '#94a3b8' }}>
                 已复盘 <strong>{gamificationProfile.reviewedMistakesCount || 0}</strong> 题 · 已消灭 <strong>{gamificationProfile.masteredMistakesCount || 0}</strong> 题
@@ -268,7 +317,7 @@ export default function StreakModal({ isOpen, onClose }) {
                   color: b === '错题粉碎机' || b === '周末清零王' ? '#6ee7b7' : '#e2e8f0',
                   fontWeight: 600
                 }}>
-                  🏅 {b}
+                  🏅 {adaptBadgeTitle(b, currentGrade)}
                 </span>
               ))}
             </div>
@@ -286,7 +335,7 @@ export default function StreakModal({ isOpen, onClose }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ fontSize: '22px' }}>🧑‍🤝‍🧑</span>
               <span style={{ fontSize: '14px', fontWeight: 'bold', color: '#f1f5f9' }}>
-                同桌小明羁绊：{peer.title}
+                {peerBondHeading}：{adaptedPeerTitle}
               </span>
             </div>
             <span style={{
@@ -320,6 +369,8 @@ export default function StreakModal({ isOpen, onClose }) {
             <span>下一阶段：{peer.nextLevelXp} XP</span>
           </div>
         </div>
+        </>
+        )}
 
       </div>
     </div>

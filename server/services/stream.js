@@ -139,9 +139,11 @@ async function streamChatToClient(contentsPayload, res, opts = {}) {
 
     let limitExceeded = false;
     let lastInStreamError = null;
+    let actualModelUsed = primaryModel;
 
     for (let mIdx = 0; mIdx < attemptModels.length; mIdx++) {
       const targetModel = attemptModels[mIdx];
+      actualModelUsed = targetModel;
       const isLastAttempt = mIdx === attemptModels.length - 1;
       let retryableInStreamError = false;
 
@@ -272,15 +274,16 @@ async function streamChatToClient(contentsPayload, res, opts = {}) {
       res.end();
     }
 
+    const hasValidAnswer = Boolean(fullAnswer && fullAnswer.trim().length > 0);
     try {
-      logApiUsage(config.CHAT_MODEL, 'chat', query || '', fullAnswer || '', 'success', profile_id || 'default');
+      logApiUsage(actualModelUsed || model || config.CHAT_MODEL, 'chat', query || '', fullAnswer || '', hasValidAnswer ? 'success' : 'error', profile_id || 'default');
     } catch (usageErr) {
       logger.error('Failed to log streaming API usage:', usageErr);
     }
   } catch (e) {
     cleanupTimersAndStream();
     try {
-      logApiUsage(config.CHAT_MODEL, 'chat', query || '', 0, 'error', profile_id || 'default');
+      logApiUsage(model || config.CHAT_MODEL, 'chat', query || '', 0, 'error', profile_id || 'default');
     } catch (usageErr) {
       logger.error('Failed to log streaming API usage on error:', usageErr);
     }
@@ -294,30 +297,38 @@ async function streamChatToClient(contentsPayload, res, opts = {}) {
       logger.error('Streaming Chat Error:', e);
       if (!res.writableEnded) {
         let errorMsg = '服务器流式响应出错，请稍后重试。';
+        let errorCode = 'ERR_UPSTREAM_AI_UNAVAILABLE';
         const errStr = (e && e.message) ? e.message : String(e);
         if (e?.name === 'AbortError' || /aborted|ECONNRESET|socket|timeout|UND_ERR/i.test(errStr)) {
-          errorMsg = '对话连接已中断或响应超时，请点击重试继续交流。';
+          errorMsg = '对话连接已中断或响应超时（未扣减您的个人学习额度），请点击重试继续交流。';
+          errorCode = 'ERR_STREAM_TIMEOUT';
         } else if (e?.code === 'ERR_MISSING_API_KEY' || e?.isMissingKey || /缺少.*Key/i.test(errStr)) {
           errorMsg = '未检测到可用大模型 API Key，请点击右上角设置 (⚙️) 配置有效密钥。';
+          errorCode = 'ERR_MISSING_API_KEY';
         } else if (e?.code === 'ERR_INVALID_CLIENT_KEY' || /API_KEY_INVALID|API key not valid|401/i.test(errStr)) {
           errorMsg = '您配置的 API Key 无效或权限受限，请在设置 (⚙️) 中检查密钥。';
+          errorCode = 'ERR_INVALID_CLIENT_KEY';
         } else if (errStr.includes('QUOTA_EXHAUSTED') || errStr.includes('429')) {
-          errorMsg = '今日 AI 调用额度已达上限。请稍后再试，或在设置 (⚙️) 中填入可用的自定义 API Key。';
+          errorMsg = '当前云端 AI 模型通道繁忙或上游密钥限流（未扣减您的个人 30 次免费额度）。请稍后再试，或点击右上角设置 (⚙️) 切换其他模型通道 / 填入个人 API Key。';
+          errorCode = 'ERR_UPSTREAM_QUOTA';
         } else if (/insufficient_quota|balance|402/i.test(errStr)) {
           errorMsg = '当前 AI 大模型账户余额不足 (402)。请充值或点击右上角设置 (⚙️) 切换其他模型通道。';
-        } else if (/API_KEY|PERMISSION_DENIED|not configured/i.test(errStr)) {
-          errorMsg = 'AI 密钥配置异常或当前所选模型未配置有效 Key。请点击右上角设置 (⚙️) 检查对应模型的密钥。';
+          errorCode = 'ERR_UPSTREAM_BALANCE';
+        } else if (/API_KEY|PERMISSION_DENIED|403|not configured/i.test(errStr)) {
+          errorMsg = '当前云端 AI 引擎通道密钥受限或区域暂不可用（未扣减您的个人学习额度）。请点击右上角设置 (⚙️) 切换其他模型通道或配置您的个人 API Key。';
+          errorCode = 'ERR_UPSTREAM_PERMISSION';
         }
-        res.write(`data: ${JSON.stringify({ error: errorMsg, details: isSafeProductionMode() ? undefined : e.message })}\n\n`);
+        res.write(`data: ${JSON.stringify({ error: errorMsg, code: errorCode, details: isSafeProductionMode() ? undefined : e.message })}\n\n`);
         res.write('data: [DONE]\n\n');
         res.end();
       }
     }
   } finally {
     const sqliteDb = getSqliteDb();
-    if (sqliteDb && (query || fullAnswer)) {
+    // 仅当 AI 真正生成了非空有效回复时才写入历史与发放 XP/打卡，彻底消灭上游失败/断流产生的孤儿提问记录和刷假 XP
+    if (sqliteDb && fullAnswer && fullAnswer.trim().length > 0) {
       const safeQuery = (query || '').slice(0, 2000);
-      const safeAnswer = fullAnswer ? fullAnswer.slice(0, 8000) : '';
+      const safeAnswer = fullAnswer.slice(0, 8000);
       const encQuery = encryptField(safeQuery);
       const ftsQuery = generateFtsIndexText(safeQuery);
       const encAnswer = safeAnswer ? encryptField(safeAnswer) : '';

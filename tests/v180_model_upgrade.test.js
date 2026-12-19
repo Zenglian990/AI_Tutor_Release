@@ -142,7 +142,7 @@ test('v1.8.0 Gate-5: 前端模型矩阵、旧缓存无感迁移与 v1.8.0 (versi
   const settingsText = fs.readFileSync(path.join(rootDir, 'client/src/components/SettingsModal.jsx'), 'utf8');
 
   assert.equal(rootPkg.version, clientPkg.version);
-  assert.match(rootPkg.version, /^1\.8\.\d+$/);
+  assert.match(rootPkg.version, /^1\.(8|9)\.\d+$/);
   const vcMatch = gradleText.match(/versionCode\s+(\d+)/);
   assert.ok(vcMatch && parseInt(vcMatch[1], 10) >= 35, 'Android versionCode must be >= 35');
   assert.ok(gradleText.includes(`versionName "${rootPkg.version}"`), `Gradle versionName must match ${rootPkg.version}`);
@@ -159,7 +159,12 @@ test('v1.8.0 Gate-5: 前端模型矩阵、旧缓存无感迁移与 v1.8.0 (versi
   assert.match(settingsText, /deepseek-v4-pro/);
   assert.match(settingsText, /Qwen\/Qwen3-VL-235B-A22B-Instruct/);
   assert.match(settingsText, /glm-4\.6v-flash/);
-  assert.ok(settingsText.includes(`曾练私教 v${rootPkg.version}`), `SettingsModal must display v${rootPkg.version}`);
+  const brandText = fs.readFileSync(path.join(rootDir, 'client/src/config/brand.js'), 'utf8');
+  assert.ok(
+    settingsText.includes(`曾练私教 v${rootPkg.version}`) ||
+    (settingsText.includes('APP_VERSION') && brandText.includes(`APP_VERSION = '${rootPkg.version}'`)),
+    `SettingsModal must display v${rootPkg.version} (via APP_VERSION SSOT or literal)`
+  );
 });
 
 test('v1.8.0 Gate-6: 14s 流式首包快速熔断与 gemini-4 -> 3.8-flash -> 3.5-flash-lite 直连切模容灾（剔除挂死中间层）', () => {

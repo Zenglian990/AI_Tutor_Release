@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { getApiUrl } from '../store/useStore';
+import React, { useState, useEffect, useRef } from 'react';
+import { getApiUrl, formatGrade } from '../store/useStore';
 
 /**
  * ParentRemoteDashboard
@@ -21,6 +21,7 @@ export default function ParentRemoteDashboard({ token: initialToken }) {
   const [error, setError] = useState('');
   const [activeProfile, setActiveProfile] = useState('');
   const [copied, setCopied] = useState(false);
+  const fetchAbortRef = useRef(null);
 
   const fetchRemoteData = async (targetToken, switchProfile = '') => {
     if (!targetToken) {
@@ -28,6 +29,9 @@ export default function ParentRemoteDashboard({ token: initialToken }) {
       setLoading(false);
       return;
     }
+    try { fetchAbortRef.current?.abort(); } catch {}
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
     setLoading(true);
     setError('');
     try {
@@ -38,8 +42,9 @@ export default function ParentRemoteDashboard({ token: initialToken }) {
       if (switchProfile) {
         url += `&switch_profile_id=${encodeURIComponent(switchProfile)}`;
       }
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: controller.signal });
       const json = await res.json();
+      if (controller.signal.aborted) return;
       if (!res.ok || !json.success) {
         setError(json.error || '获取学情档案失败，访问链接可能已过期');
       } else {
@@ -47,14 +52,29 @@ export default function ParentRemoteDashboard({ token: initialToken }) {
         setActiveProfile(json.profileId);
       }
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       setError('网络连接异常，无法连接到伴学服务器');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   };
 
+  // 解锁全局文档流垂直滚动：避免主应用 body { height: 100dvh; overflow: hidden } 将家长看板截断在首屏导致下滑看不到错题区
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    document.documentElement.classList.add('parent-remote-page');
+    document.body.classList.add('parent-remote-page');
+    return () => {
+      document.documentElement.classList.remove('parent-remote-page');
+      document.body.classList.remove('parent-remote-page');
+    };
+  }, []);
+
   useEffect(() => {
     fetchRemoteData(token);
+    return () => {
+      try { fetchAbortRef.current?.abort(); } catch {}
+    };
   }, [token]);
 
   const handleSwitchProfile = (pId) => {
@@ -77,7 +97,7 @@ export default function ParentRemoteDashboard({ token: initialToken }) {
   if (loading) {
     return (
       <div style={{
-        minHeight: '100vh',
+        minHeight: '100dvh',
         background: '#f8fafc',
         display: 'flex',
         flexDirection: 'column',
@@ -96,7 +116,7 @@ export default function ParentRemoteDashboard({ token: initialToken }) {
   if (error) {
     return (
       <div style={{
-        minHeight: '100vh',
+        minHeight: '100dvh',
         background: '#f8fafc',
         display: 'flex',
         flexDirection: 'column',
@@ -140,13 +160,14 @@ export default function ParentRemoteDashboard({ token: initialToken }) {
     weakTags = [],
     recentMistakes = [],
     memoContent = [],
-    comfortScore = '98 (放心特优)',
+    comfortScore = '暂无学习记录',
     availableProfiles = []
   } = data || {};
 
   return (
     <div style={{
-      minHeight: '100vh',
+      width: '100%',
+      minHeight: '100dvh',
       background: 'linear-gradient(180deg, #eff6ff 0%, #f8fafc 180px, #f1f5f9 100%)',
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", sans-serif',
       paddingBottom: '40px',
@@ -197,48 +218,57 @@ export default function ParentRemoteDashboard({ token: initialToken }) {
           </div>
 
           <button
+            type="button"
             onClick={() => fetchRemoteData(token, activeProfile)}
+            aria-label="刷新最新数据"
             style={{
-              background: 'rgba(255, 255, 255, 0.2)',
-              border: 'none',
+              background: 'rgba(255, 255, 255, 0.22)',
+              border: '1px solid rgba(255, 255, 255, 0.35)',
               borderRadius: '50%',
               width: '36px',
               height: '36px',
-              color: '#fff',
-              fontSize: '1rem',
+              color: '#ffffff',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'center'
+              justifyContent: 'center',
+              flexShrink: 0
             }}
             title="刷新最新数据"
           >
-            🔄
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
           </button>
         </div>
 
-        {/* Multi-child family profile switch */}
+        {/* Multi-child family profile switch（隐藏原始 stu_xxx 技术 ID） */}
         {availableProfiles.length > 1 && (
           <div style={{ display: 'flex', gap: '8px', marginTop: '18px', overflowX: 'auto', paddingBottom: '4px' }}>
-            {availableProfiles.map(pId => (
-              <button
-                key={pId}
-                onClick={() => handleSwitchProfile(pId)}
-                style={{
-                  background: activeProfile === pId ? '#fff' : 'rgba(255, 255, 255, 0.15)',
-                  color: activeProfile === pId ? '#1e3a8a' : '#fff',
-                  border: 'none',
-                  borderRadius: '16px',
-                  padding: '4px 12px',
-                  fontSize: '0.8rem',
-                  fontWeight: activeProfile === pId ? '700' : '500',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                👤 孩子档案 ({pId})
-              </button>
-            ))}
+            {availableProfiles.map((pItem, idx) => {
+              const pId = typeof pItem === 'string' ? pItem : pItem.id;
+              const pLabel = typeof pItem === 'object' && pItem.name ? pItem.name : `学习档案 #${idx + 1}`;
+              return (
+                <button
+                  key={pId}
+                  onClick={() => handleSwitchProfile(pId)}
+                  style={{
+                    background: activeProfile === pId ? '#fff' : 'rgba(255, 255, 255, 0.15)',
+                    color: activeProfile === pId ? '#1e3a8a' : '#fff',
+                    border: 'none',
+                    borderRadius: '16px',
+                    padding: '4px 12px',
+                    fontSize: '0.8rem',
+                    fontWeight: activeProfile === pId ? '700' : '500',
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  👤 {pLabel}
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -334,11 +364,11 @@ export default function ParentRemoteDashboard({ token: initialToken }) {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {[
-              { label: '概念透彻度 (底层定理推演)', score: radarData.conceptClarity ?? 0, color: '#3b82f6' },
-              { label: '计算严谨度 (草稿验算习惯)', score: radarData.computationPrecision ?? 0, color: '#10b981' },
-              { label: '逻辑推演度 (分步有据论证)', score: radarData.logicDeduction ?? 0, color: '#8b5cf6' },
-              { label: '主动探究力 (反向挑战费曼)', score: radarData.activeFocus ?? 0, color: '#f59e0b' },
-              { label: '错题清零度 (艾宾浩斯抗遗忘)', score: radarData.habitConsistency ?? 0, color: '#ec4899' }
+              { label: '概念透彻度 (底层定理推演)', score: Math.max(0, Math.min(100, Number(radarData.conceptClarity) || 0)), color: '#3b82f6' },
+              { label: '计算严谨度 (草稿验算习惯)', score: Math.max(0, Math.min(100, Number(radarData.computationPrecision) || 0)), color: '#10b981' },
+              { label: '逻辑推演度 (分步有据论证)', score: Math.max(0, Math.min(100, Number(radarData.logicDeduction) || 0)), color: '#8b5cf6' },
+              { label: '主动探究力 (反向挑战费曼)', score: Math.max(0, Math.min(100, Number(radarData.activeFocus) || 0)), color: '#f59e0b' },
+              { label: '错题清零度 (艾宾浩斯抗遗忘)', score: Math.max(0, Math.min(100, Number(radarData.habitConsistency) || 0)), color: '#ec4899' }
             ].map(item => (
               <div key={item.label}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '4px' }}>
@@ -431,7 +461,7 @@ export default function ParentRemoteDashboard({ token: initialToken }) {
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748b', marginBottom: '4px' }}>
-                    <span style={{ fontWeight: '600', color: '#1e40af' }}>{m.subject} · {m.grade}</span>
+                    <span style={{ fontWeight: '600', color: '#1e40af' }}>{m.subject} · {formatGrade(m.grade)}</span>
                     <span style={{
                       color: m.reviewCount >= 3 ? '#059669' : (m.isDue ? '#ef4444' : '#64748b'),
                       fontWeight: '600'

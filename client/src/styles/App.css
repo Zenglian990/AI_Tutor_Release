@@ -91,7 +91,11 @@
   margin: 0;
 }
 .message .katex {
+  display: inline-block;
   max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
 }
 
 /* 引用块与名师思考风琴卡片样式 */
@@ -402,12 +406,12 @@ body.light-mode .table-responsive tr:hover {
   border: none;
   outline: none;
   color: var(--text-primary);
-  font-size: 1rem;
+  font-size: 0.96rem;
   font-family: inherit;
-  line-height: 1.45;
-  padding: 8px 10px;
+  line-height: 1.48;
+  padding: 9px 10px;
   resize: none;
-  min-height: 44px;
+  min-height: 48px;
   max-height: 130px;
   overflow-y: auto;
   writing-mode: horizontal-tb !important;
@@ -418,7 +422,7 @@ body.light-mode .table-responsive tr:hover {
 
 .chat-textarea::placeholder {
   color: rgba(255, 255, 255, 0.35);
-  font-size: 0.95rem;
+  font-size: 0.9rem;
 }
 
 body.light-mode .input-form {
@@ -730,7 +734,7 @@ body.light-mode .chat-textarea::placeholder {
 
 @keyframes slideUp {
   from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0); }
+  to   { opacity: 1; transform: none; }
 }
 
 @keyframes bounce {
@@ -825,6 +829,23 @@ body.light-mode .chat-textarea::placeholder {
   animation: pulse-border 1.5s infinite;
 }
 
+/* v1.9.5 紧凑消息操作栏：清除子按钮冗余 margin-top 并在 360px 窄屏释放正文阅读空间 */
+.message-actions-bar .tts-btn {
+  margin-top: 0;
+}
+
+@media (max-width: 600px) {
+  .message-actions-bar {
+    gap: 6px !important;
+    margin-top: 10px !important;
+  }
+  .message-actions-bar .tts-btn {
+    padding: 5px 9px;
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
+}
+
 @keyframes pulse-border {
   0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.4); }
   70% { box-shadow: 0 0 0 4px rgba(59, 130, 246, 0); }
@@ -879,7 +900,7 @@ body.light-mode .chat-textarea::placeholder {
 }
 
 /* 320px-520px 手机窄屏辅助导航栏与聊天态垂直视野精修（顶栏双行全宽布局已统一由 index.css 管理，严禁裁切学科选择器） */
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px), (max-width: 900px) and (pointer: coarse) {
   .quick-hints-bar {
     flex-wrap: nowrap !important;
     overflow-x: auto !important;
@@ -971,20 +992,22 @@ body.light-mode .chat-textarea::placeholder {
     text-overflow: ellipsis !important;
   }
   .header-btn-eyecare.is-running {
-    width: 32px !important;
-    padding: 0 !important;
+    width: auto !important;
+    min-width: 52px !important;
+    padding: 0 6px !important;
+    gap: 3px !important;
     position: relative !important;
   }
   .header-btn-eyecare.is-running .eyecare-countdown-text {
-    position: absolute !important;
-    bottom: -4px !important;
-    right: -4px !important;
+    position: static !important;
+    display: inline-flex !important;
+    align-items: center !important;
     background: #059669 !important;
     color: #ffffff !important;
-    font-size: 9px !important;
-    line-height: 1.1 !important;
-    padding: 1px 3px !important;
-    border-radius: 6px !important;
+    font-size: 10px !important;
+    line-height: 1.15 !important;
+    padding: 1px 5px !important;
+    border-radius: 999px !important;
     pointer-events: none !important;
   }
 }
@@ -1173,13 +1196,18 @@ body.light-mode .chat-textarea::placeholder {
 .stage-feature-pill {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
+  gap: 10px;
+  padding: 9px 14px 9px 16px;
   background: rgba(59, 130, 246, 0.1);
   border-left: 3px solid #3b82f6;
   border-radius: 8px;
   font-size: 0.85rem;
   color: #bfdbfe;
+}
+
+.stage-feature-pill > span:first-child {
+  flex-shrink: 0;
+  line-height: 1.2;
 }
 
 /* 1-9 Stage Switcher */
@@ -1733,11 +1761,72 @@ body.light-mode .mistake-overlay {
 
 body.light-mode .theme-adaptive-modal,
 body.light-mode .settings-modal,
-body.light-mode .formula-modal-card {
+body.light-mode .formula-modal-card,
+body.light-mode .add-profile-modal-card,
+body.light-mode .eyecare-modal-card {
   background: #ffffff !important;
   color: #0f172a !important;
   border-color: #cbd5e1 !important;
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.16) !important;
+}
+
+body.light-mode .add-profile-modal-card h2,
+body.light-mode .add-profile-modal-card h3,
+body.light-mode .add-profile-modal-card label,
+body.light-mode .eyecare-modal-card h2,
+body.light-mode .eyecare-modal-card h3 {
+  color: #0f172a !important;
+}
+
+body.light-mode .add-profile-modal-card input,
+body.light-mode .add-profile-modal-card select {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+body.light-mode .add-profile-modal-card option {
+  background: #ffffff !important;
+  color: #0f172a !important;
+}
+
+body.light-mode .add-profile-modal-card button[type="button"] {
+  background: #f1f5f9 !important;
+  color: #334155 !important;
+  border-color: #cbd5e1 !important;
+}
+
+body.light-mode .chapter-stepper-bar {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08) !important;
+}
+
+body.light-mode .chapter-stepper-bar div {
+  color: #0f172a !important;
+}
+
+body.light-mode .chapter-stepper-bar button {
+  color: #334155 !important;
+}
+
+body.light-mode .chapter-stepper-bar button[style*="linear-gradient"] {
+  color: #ffffff !important;
+}
+
+body.light-mode .voice-dialogue-overlay {
+  background: rgba(255, 255, 255, 0.97) !important;
+  color: #0f172a !important;
+  border-color: #93c5fd !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18) !important;
+}
+
+body.light-mode .voice-dialogue-overlay span,
+body.light-mode .voice-dialogue-overlay p,
+body.light-mode .voice-dialogue-overlay h2,
+body.light-mode .voice-dialogue-overlay h3 {
+  color: #0f172a !important;
 }
 
 body.light-mode .settings-modal h2,
@@ -2007,6 +2096,7 @@ body.eink-mode input,
 body.eink-mode textarea {
   border: 1.5px solid #000000 !important;
   background-color: #ffffff !important;
+  background-image: none !important;
   color: #000000 !important;
   font-weight: 700 !important;
 }
@@ -2059,9 +2149,18 @@ body.eink-mode .trace-modal-card,
 body.eink-mode .formula-modal-card,
 body.eink-mode .essay-modal-card,
 body.eink-mode .admin-modal-card,
+body.eink-mode .add-profile-modal-card,
+body.eink-mode .mental-math-modal-card,
+body.eink-mode .homework-batch-modal-card,
+body.eink-mode .badge-modal-card,
+body.eink-mode .eyecare-modal-card,
+body.eink-mode .variant-modal-card,
+body.eink-mode .onboarding-modal-card,
+body.eink-mode .voice-dialogue-overlay,
 body.eink-mode .exam-room-question-pane,
 body.eink-mode .exam-room-question-card {
   background: #ffffff !important;
+  background-image: none !important;
   color: #000000 !important;
   border: 2px solid #000000 !important;
 }
@@ -2078,9 +2177,33 @@ body.eink-mode .trace-modal-card *,
 body.eink-mode .formula-modal-card *,
 body.eink-mode .essay-modal-card *,
 body.eink-mode .admin-modal-card *,
-body.eink-mode .exam-room-question-card * {
+body.eink-mode .mental-math-modal-card *,
+body.eink-mode .homework-batch-modal-card *,
+body.eink-mode .badge-modal-card *,
+body.eink-mode .eyecare-modal-card *,
+body.eink-mode .variant-modal-card *,
+body.eink-mode .onboarding-modal-card *,
+body.eink-mode .daily-achievement-modal-card *,
+body.eink-mode .fsrs-sprint-modal-card *,
+body.eink-mode .membership-modal-card *,
+body.eink-mode .physics-lab-modal-card *,
+body.eink-mode .chemistry-lab-modal-card *,
+body.eink-mode .english-roleplay-modal-card *,
+body.eink-mode .exam-submit-confirm-card *,
+body.eink-mode .exam-room-question-card *,
+body.eink-mode .mastery-quiz-modal-card *,
+body.eink-mode .step-scratchpad-modal-card *,
+body.eink-mode .manipulatives-modal-card *,
+body.eink-mode .parent-memo-modal-card *,
+body.eink-mode .feynman-modal-card *,
+body.eink-mode .geometry-sandbox-modal-card *,
+body.eink-mode .scratchpad-modal-card *,
+body.eink-mode .cropper-modal *,
+body.eink-mode .mistake-tag-prompt-bar *,
+body.eink-mode .interactive-math-card * {
   color: #000000 !important;
   border-color: #333333 !important;
+  text-shadow: none !important;
 }
 
 body.eink-mode .modal-content div,
@@ -2091,9 +2214,35 @@ body.eink-mode .settings-modal div,
 body.eink-mode .roadmap-modal-card div,
 body.eink-mode .streak-modal-card div,
 body.eink-mode .trace-modal-card div,
-body.eink-mode .formula-modal-card div {
+body.eink-mode .formula-modal-card div,
+body.eink-mode .mental-math-modal-card div,
+body.eink-mode .mental-math-modal-card span,
+body.eink-mode .mental-math-modal-card button,
+body.eink-mode .exam-submit-confirm-card div,
+body.eink-mode .exam-submit-confirm-card button,
+body.eink-mode .daily-achievement-modal-card div,
+body.eink-mode .fsrs-sprint-modal-card div,
+body.eink-mode .membership-modal-card div,
+body.eink-mode .physics-lab-modal-card div,
+body.eink-mode .chemistry-lab-modal-card div,
+body.eink-mode .english-roleplay-modal-card div,
+body.eink-mode .mastery-quiz-modal-card div,
+body.eink-mode .step-scratchpad-modal-card div,
+body.eink-mode .manipulatives-modal-card div,
+body.eink-mode .parent-memo-modal-card div,
+body.eink-mode .feynman-modal-card div,
+body.eink-mode .geometry-sandbox-modal-card div,
+body.eink-mode .scratchpad-modal-card div,
+body.eink-mode .mistake-tag-prompt-bar div {
   background-color: transparent !important;
   background-image: none !important;
+}
+
+body.eink-mode .mental-math-modal-card button,
+body.eink-mode .exam-submit-confirm-card button {
+  background: #ffffff !important;
+  border: 1.5px solid #111111 !important;
+  box-shadow: none !important;
 }
 
 /* 墨水屏护眼模式选中态强反差黑底白字（压过上方通配 *，确保考卷单选/多选/判断与公式 Tab 选中一目了然） */
@@ -2436,8 +2585,463 @@ body.eink-mode .welcome-footer-banner {
 }
 
 /* ==========================================================================
-   全局通用弹窗遮罩与人机工程学安全边距 (适配全面屏及手机底部 Home 键/手势条防误触)
+   v1.9.0 三态主题深度闭环（深色细滚动条 / 浅色高对比清零 / 墨水屏零漏网）与 5 层 z-index 梯队
+   严格遵守 v182 静态防线：保留 6 个深色沉浸太空舱弹窗原生高反差配色，不强刷白底
    ========================================================================== */
+
+/* 1. 深色模式全局细滚动条与 ChapterStepper 留白防压首条消息 */
+body:not(.light-mode):not(.eink-mode) ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+body:not(.light-mode):not(.eink-mode) ::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+}
+body:not(.light-mode):not(.eink-mode) ::-webkit-scrollbar-track {
+  background: transparent;
+}
+.chapter-stepper-bar {
+  margin-top: 8px !important;
+  margin-bottom: 12px !important;
+}
+
+/* 2. 浅色护眼模式剩余盲区高对比度清零 */
+body.light-mode .parent-gate-card p,
+body.light-mode .parent-gate-card label,
+body.light-mode .parent-gate-card span:not(.gate-shield-icon) {
+  color: #1e293b !important;
+}
+body.light-mode .parent-gate-card button[style*="linear-gradient"],
+body.light-mode .parent-gate-card button[style*="linear-gradient"] *,
+body.light-mode .parent-gate-card button[style*="#2563eb"],
+body.light-mode .parent-gate-card button[style*="#2563eb"] * {
+  color: #ffffff !important;
+}
+body.light-mode .attribution-chip.careless {
+  background: #fef3c7 !important;
+  border-color: #d97706 !important;
+  color: #92400e !important;
+}
+body.light-mode .attribution-chip.reading {
+  background: #e0f2fe !important;
+  border-color: #0284c7 !important;
+  color: #0369a1 !important;
+}
+body.light-mode .attribution-chip.formula {
+  background: #f3e8ff !important;
+  border-color: #7c3aed !important;
+  color: #6d28d9 !important;
+}
+body.light-mode .attribution-chip.concept {
+  background: #fee2e2 !important;
+  border-color: #dc2626 !important;
+  color: #b91c1c !important;
+}
+body.light-mode .settings-modal button:not([style*="linear-gradient"]):not([style*="#10b981"]):not([style*="#2563eb"]):not([style*="#0284c7"]):not(.profile-rename-save-btn) {
+  color: #334155 !important;
+  border-color: #cbd5e1 !important;
+}
+body.light-mode .settings-modal p,
+body.light-mode .settings-modal div[style*="#94a3b8"],
+body.light-mode .settings-modal span[style*="#94a3b8"] {
+  color: #475569 !important;
+}
+body.light-mode .settings-modal button:disabled {
+  background: #e2e8f0 !important;
+  color: #64748b !important;
+  opacity: 0.8 !important;
+}
+body.light-mode .message [style*="#fde047"],
+body.light-mode .message [style*="#fbbf24"],
+body.light-mode .message [style*="#fcd34d"] {
+  color: #92400e !important;
+}
+body.light-mode .quick-hint-chip {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border: 1px solid #93c5fd !important;
+}
+body.light-mode .onboarding-modal-card {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+  box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.22) !important;
+}
+body.light-mode .onboarding-modal-card .onboarding-title {
+  color: #1d4ed8 !important;
+}
+body.light-mode .onboarding-modal-card .onboarding-desc {
+  color: #334155 !important;
+}
+body.light-mode .onboarding-modal-card .onboarding-skip-btn {
+  color: #475569 !important;
+}
+body.light-mode .onboarding-modal-card .onboarding-back-btn {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+/* 3. 墨水屏护眼模式（body.eink-mode）零漏网全站黑白高反差闭环 */
+body.eink-mode {
+  --map-road-stroke: #000000 !important;
+}
+body.eink-mode .chat-nav-bar,
+body.eink-mode .chapter-stepper-bar,
+body.eink-mode .parent-gate-card,
+body.eink-mode .learning-map-container,
+body.eink-mode .map-island-card,
+body.eink-mode .exam-room-overlay,
+body.eink-mode .exam-room-header,
+body.eink-mode .exam-room-topbar,
+body.eink-mode .exam-room-body,
+body.eink-mode .exam-room-sheet,
+body.eink-mode .exam-submit-confirm-card,
+body.eink-mode .daily-achievement-modal-card,
+body.eink-mode .fsrs-sprint-modal-card,
+body.eink-mode .membership-modal-card,
+body.eink-mode .physics-lab-modal-card,
+body.eink-mode .chemistry-lab-modal-card,
+body.eink-mode .english-roleplay-modal-card,
+body.eink-mode .cropper-modal,
+body.eink-mode .mastery-quiz-modal-card,
+body.eink-mode .step-scratchpad-modal-card,
+body.eink-mode .manipulatives-modal-card,
+body.eink-mode .parent-memo-modal-card,
+body.eink-mode .feynman-modal-card,
+body.eink-mode .geometry-sandbox-modal-card,
+body.eink-mode .scratchpad-modal-card,
+body.eink-mode .mistake-tag-prompt-bar,
+body.eink-mode .interactive-math-card,
+body.eink-mode .error-boundary-card {
+  background: #ffffff !important;
+  background-image: none !important;
+  color: #000000 !important;
+  border: 1.5px solid #000000 !important;
+}
+
+/* 墨水屏理化实验室 SVG 舞台高反差教科书插图模式：彻底消灭白底浅黄光线/白字隐形 */
+body.eink-mode .lab-svg-stage {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  border: 2px solid #000000 !important;
+  box-shadow: none !important;
+}
+body.eink-mode .lab-svg-stage svg text {
+  fill: #000000 !important;
+  font-weight: 700 !important;
+}
+body.eink-mode .lab-svg-stage svg line,
+body.eink-mode .lab-svg-stage svg path,
+body.eink-mode .lab-svg-stage svg rect,
+body.eink-mode .lab-svg-stage svg circle,
+body.eink-mode .lab-svg-stage svg polygon {
+  stroke: #111111 !important;
+}
+body.eink-mode .lab-svg-stage svg circle[fill="#ffffff"],
+body.eink-mode .lab-svg-stage svg circle[fill="#fef08a"],
+body.eink-mode .lab-svg-stage svg circle[fill="#e2e8f0"] {
+  fill: #333333 !important;
+}
+body.eink-mode .lab-svg-stage svg rect[fill^="rgba"],
+body.eink-mode .lab-svg-stage svg path[fill^="rgba"] {
+  fill: #f1f5f9 !important;
+}
+body.eink-mode .exam-submit-confirm-card button.exam-submit-confirm-btn {
+  background: #000000 !important;
+  background-color: #000000 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  border: 1.5px solid #000000 !important;
+}
+body.eink-mode .exam-room-question-card .exam-question-num-badge {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  -webkit-text-fill-color: #000000 !important;
+  border: 1.5px solid #000000 !important;
+}
+body.eink-mode .chat-nav-bar *,
+body.eink-mode .chapter-stepper-bar *,
+body.eink-mode .parent-gate-card *,
+body.eink-mode .learning-map-container *,
+body.eink-mode .exam-room-overlay * {
+  color: #000000 !important;
+  border-color: #000000 !important;
+}
+body.eink-mode .message pre,
+body.eink-mode .message code,
+body.eink-mode .message blockquote,
+body.eink-mode .message th,
+body.eink-mode .message td,
+body.eink-mode .message strong,
+body.eink-mode .message a,
+body.eink-mode .message summary {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border-color: #000000 !important;
+}
+body.eink-mode .welcome-dashboard *,
+body.eink-mode .welcome-hero-card * {
+  background-image: none !important;
+}
+body.eink-mode .header-btn-eyecare.is-running .eyecare-countdown-text {
+  background: #000000 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+body.eink-mode button:disabled {
+  border-style: dashed !important;
+  opacity: 0.55 !important;
+}
+body.eink-mode button.eink-active,
+body.eink-mode button.eink-active *,
+body.eink-mode button[aria-pressed="true"],
+body.eink-mode button[aria-pressed="true"] * {
+  background: #000000 !important;
+  background-color: #000000 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  border-color: #000000 !important;
+}
+
+/* 墨水屏根层物理级电子纸灰阶滤镜（挂载于 html 根元素：W3C 规范豁免 fixed 定位，将全部 OS 彩色 Emoji / SVG / 弹窗统一转为 Kindle 纯黑白灰阶） */
+html.eink-mode,
+html:has(body.eink-mode) {
+  filter: grayscale(100%) contrast(1.06) !important;
+  -webkit-filter: grayscale(100%) contrast(1.06) !important;
+  background: #ffffff !important;
+}
+
+/* 浅色模式设置弹窗顶部 Tab 导航：清爽浅灰轨 + 纯白高亮激活卡 + 清晰蓝/紫底线，彻底根治选中态发暗反直觉 */
+body.light-mode .settings-tab-bar {
+  background: #f1f5f9 !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  padding-top: 6px !important;
+}
+body.light-mode .settings-tab-btn {
+  background: transparent !important;
+  color: #64748b !important;
+  border-radius: 10px 10px 0 0 !important;
+  border-bottom: 2.5px solid transparent !important;
+}
+body.light-mode .settings-tab-btn.is-active {
+  background: #ffffff !important;
+  color: #0369a1 !important;
+  border-bottom: 2.5px solid #0284c7 !important;
+  box-shadow: 0 -1px 4px rgba(15, 23, 42, 0.06) !important;
+}
+body.light-mode .settings-tab-btn-keys.is-active {
+  color: #7e22ce !important;
+  border-bottom: 2.5px solid #9333ea !important;
+}
+body.light-mode .settings-tab-btn:not(.is-active):hover {
+  background: rgba(255, 255, 255, 0.55) !important;
+  color: #334155 !important;
+}
+
+/* v1.9.1 浅色模式高对比度补盲（严守 v182 Static Gate-2，不触碰 6 个深色太空舱选择器） */
+body.light-mode .voice-dialogue-overlay {
+  background: rgba(255, 255, 255, 0.96) !important;
+  color: #0f172a !important;
+  border-color: #3b82f6 !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16) !important;
+}
+body.light-mode .voice-dialogue-overlay .voice-dialogue-focus-box {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+body.light-mode .voice-dialogue-overlay .voice-dialogue-listen-box {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border-color: #93c5fd !important;
+}
+body.light-mode .voice-dialogue-overlay .voice-dialogue-processing-text {
+  color: #1e293b !important;
+}
+body.light-mode .voice-dialogue-overlay .voice-overlay-barge-btn {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+body.light-mode .voice-dialogue-overlay .voice-overlay-barge-btn.active {
+  background: #ecfdf5 !important;
+  border-color: #10b981 !important;
+  color: #047857 !important;
+}
+body.light-mode .voice-dialogue-overlay .voice-overlay-close-btn {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+body.light-mode .voice-dialogue-overlay .voice-overlay-footer {
+  background: #f1f5f9 !important;
+  border: 1px solid #e2e8f0 !important;
+}
+body.light-mode .voice-dialogue-overlay .voice-overlay-status-text {
+  color: #475569 !important;
+}
+body.light-mode .voice-dialogue-overlay .voice-overlay-listen-hint {
+  color: #1d4ed8 !important;
+}
+body.light-mode .voice-dialogue-overlay .voice-overlay-primary-action {
+  color: #ffffff !important;
+}
+body.light-mode .exam-room-overlay {
+  background: #f8fafc !important;
+  color: #0f172a !important;
+}
+body.light-mode .exam-room-topbar {
+  background: #ffffff !important;
+  border-bottom-color: #cbd5e1 !important;
+}
+body.light-mode .exam-topbar-title,
+body.light-mode .exam-question-body {
+  color: #0f172a !important;
+}
+body.light-mode .exam-room-question-pane {
+  background: #f1f5f9 !important;
+}
+body.light-mode .exam-room-question-card {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08) !important;
+}
+body.light-mode .exam-room-sheet {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+body.light-mode .exam-mobile-sheet-toggle {
+  color: #0f172a !important;
+  border-color: #94a3b8 !important;
+}
+body.light-mode .exam-room-topbar .exam-mobile-sheet-toggle {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+  border-color: #94a3b8 !important;
+}
+body.light-mode .exam-room-sheet .exam-mobile-sheet-toggle span:first-child {
+  color: #0f172a !important;
+}
+body.light-mode .exam-room-sheet .exam-mobile-sheet-toggle span:last-child {
+  color: #1d4ed8 !important;
+}
+body.light-mode .exam-room-sheet .exam-sheet-collapsible > div:first-child {
+  color: #0f172a !important;
+}
+body.light-mode .exam-room-question-card button[aria-pressed="false"] {
+  background: #f8fafc !important;
+  color: #1e293b !important;
+  border-color: #cbd5e1 !important;
+}
+body.light-mode .exam-room-question-card button[aria-pressed="true"] {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border-color: #2563eb !important;
+}
+body.light-mode .exam-submit-confirm-card {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+body.light-mode .exam-submit-cancel-btn {
+  background: #f1f5f9 !important;
+  color: #334155 !important;
+  border-color: #cbd5e1 !important;
+}
+body.light-mode .mental-math-modal-card {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+body.light-mode .mental-math-modal-card h2,
+body.light-mode .mental-math-modal-card h3 {
+  color: #0f172a !important;
+}
+body.light-mode .mental-math-modal-card .mental-math-header {
+  background: #f8fafc !important;
+  border-bottom-color: #e2e8f0 !important;
+}
+body.light-mode .mental-math-modal-card .mental-math-toolbar {
+  background: #f1f5f9 !important;
+  border-bottom-color: #e2e8f0 !important;
+}
+body.light-mode .mental-math-modal-card .mental-math-close-btn {
+  background: #e2e8f0 !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+body.light-mode .mental-math-modal-card .mental-math-grade-select {
+  background: #ffffff !important;
+  color: #0369a1 !important;
+  border-color: #93c5fd !important;
+}
+body.light-mode .mental-math-modal-card .mental-math-progress-track {
+  background: #e2e8f0 !important;
+}
+body.light-mode .mental-math-modal-card .mental-math-stage-box {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: inset 0 1px 4px rgba(15, 23, 42, 0.06) !important;
+}
+body.light-mode .mental-math-modal-card .mental-math-expr,
+body.light-mode .mental-math-modal-card .mental-math-finish-title {
+  color: #0f172a !important;
+}
+body.light-mode .mental-math-modal-card .mental-math-input-preview {
+  background: #ffffff !important;
+  border-color: #38bdf8 !important;
+  color: #0369a1 !important;
+}
+body.light-mode .mental-math-modal-card .mental-math-keypad-btn {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.06) !important;
+}
+body.light-mode .mental-math-modal-card .mental-math-keypad-fn {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+body.light-mode .mental-math-modal-card .mental-math-keypad-del {
+  color: #dc2626 !important;
+}
+body.light-mode .mental-math-modal-card .mental-math-summary-grid {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+}
+body.light-mode .mental-math-modal-card .mental-math-exit-btn {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+body.light-mode .share-preview-modal .share-preview-close-btn {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+/* ==========================================================================
+   全局通用弹窗遮罩与明确 5 层 z-index 层级梯队：
+   --z-bar (1000) < --z-modal (2000) < --z-submodal (3000) < --z-gate (4000) < --z-toast (5000)
+   严禁对 z-index 使用 !important，确保考场中打开电子草稿纸/家长锁永远按层悬浮不互相遮挡
+   ========================================================================== */
+:root {
+  --z-bar: 1000;
+  --z-modal: 2000;
+  --z-submodal: 3000;
+  --z-gate: 4000;
+  --z-toast: 5000;
+  /* 向后兼容旧变量别名 */
+  --z-onboarding: 1100;
+  --z-tool-overlay: 3000;
+  --z-privacy-blocker: 4000;
+}
+
 .modal-overlay {
   position: fixed !important;
   top: 0 !important;
@@ -2445,7 +3049,6 @@ body.eink-mode .welcome-footer-banner {
   right: 0 !important;
   bottom: 0 !important;
   width: 100vw !important;
-  height: 100vh !important;
   height: 100dvh !important;
   background: rgba(15, 23, 42, 0.85) !important;
   backdrop-filter: blur(10px) !important;
@@ -2453,7 +3056,7 @@ body.eink-mode .welcome-footer-banner {
   display: flex !important;
   justify-content: center !important;
   align-items: center !important;
-  z-index: 99999 !important;
+  z-index: var(--z-modal, 2000);
   padding: 12px 14px !important;
   padding-bottom: max(env(safe-area-inset-bottom, 24px), 36px) !important;
   box-sizing: border-box !important;
@@ -2463,6 +3066,136 @@ body.eink-mode .welcome-footer-banner {
   box-sizing: border-box !important;
   max-height: calc(100dvh - max(env(safe-area-inset-bottom, 24px), 36px) - 36px) !important;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7) !important;
+}
+
+/* ==========================================================================
+   v1.9.2 浅色模式残余白底浅字清零、全站弹窗公式防溢出与软键盘矮视口优化
+   （严守 v182 铁门红线：绝不对 6 个深色太空舱弹窗强刷白底）
+   ========================================================================== */
+body.light-mode .header-btn-voice {
+  background: #ecfdf5 !important;
+  color: #047857 !important;
+  border-color: #10b981 !important;
+  box-shadow: none !important;
+}
+body.light-mode .header-btn-streak {
+  background: #fff7ed !important;
+  color: #c2410c !important;
+  border-color: #fb923c !important;
+  box-shadow: none !important;
+}
+body.light-mode .header-btn-socratic {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border-color: #93c5fd !important;
+}
+body.light-mode .header-actions-divider {
+  background: #cbd5e1 !important;
+}
+body.light-mode .math-symbols-scroll-bar {
+  background: #f8fafc !important;
+  border-color: #93c5fd !important;
+}
+body.light-mode .math-symbols-scroll-bar .symbol-pill-chip {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+body.light-mode .image-preview-bar {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+}
+body.light-mode .image-preview-bar .preview-label {
+  color: #1d4ed8 !important;
+}
+body.light-mode .ai-thinking-accordion {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+body.light-mode .ai-thinking-accordion * {
+  color: #334155 !important;
+}
+body.light-mode .answer-anti-peek-card .anti-peek-toggle-btn[style*="rgba(148"] {
+  background: #e2e8f0 !important;
+  color: #1e293b !important;
+}
+body.light-mode .answer-anti-peek-card .anti-peek-aux-box {
+  background: #fffbeb !important;
+  border-color: #f59e0b !important;
+  color: #78350f !important;
+}
+body.light-mode .answer-anti-peek-card .anti-peek-aux-box * {
+  color: #78350f !important;
+}
+body.light-mode .add-profile-modal-card .add-profile-error-alert {
+  color: #dc2626 !important;
+}
+body.light-mode .settings-modal strong[style*="#c084fc"] {
+  color: #7e22ce !important;
+}
+body.light-mode .settings-modal div[style*="#4ade80"] {
+  color: #15803d !important;
+}
+body.light-mode .settings-modal div[style*="#f87171"] {
+  color: #b91c1c !important;
+}
+body.light-mode .settings-modal button.profile-rename-save-btn {
+  background: #0284c7 !important;
+  color: #ffffff !important;
+  border-color: #0284c7 !important;
+}
+body.light-mode .rec-badge-blue {
+  background: #0284c7 !important;
+  color: #ffffff !important;
+}
+body.eink-mode button[aria-pressed="true"],
+body.eink-mode button[aria-selected="true"] {
+  background: #0f172a !important;
+  color: #ffffff !important;
+  border: 2px solid #0f172a !important;
+  font-weight: 800 !important;
+}
+body.eink-mode button[aria-pressed="true"] *,
+body.eink-mode button[aria-selected="true"] * {
+  color: #ffffff !important;
+}
+body.eink-mode .modal-close-icon-btn {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 10px !important;
+  border: 1.5px solid #0f172a !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  padding: 0 !important;
+}
+
+/* 全站弹窗内长公式统一允许容器内横向平滑滚动，绝不撑破 360px 窄屏或裁切 */
+.modal-content .katex-display,
+.variant-modal-card .katex-display,
+.mistake-item .katex-display,
+.feynman-modal-card .katex-display,
+.mastery-quiz-modal-card .katex-display,
+.knowledge-test-modal .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+}
+
+/* 手机软键盘弹起矮视口适配：收紧设置弹窗顶底壳，为 API Key 输入框释放充足滚动视野 */
+@media (max-height: 520px) {
+  .settings-modal .settings-tab-bar button {
+    padding: 6px 10px !important;
+    font-size: 0.8rem !important;
+  }
+  .settings-modal .settings-modal-footer {
+    padding: 6px 12px !important;
+    gap: 4px !important;
+  }
+  .settings-modal .settings-footer-links {
+    display: none !important;
+  }
 }
 
 

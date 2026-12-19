@@ -281,6 +281,17 @@ const MAX_AST_DEPTH = 64;
 
 function normalizeLatexToMath(expr) {
   return String(expr)
+    .replace(/[０-９Ａ-Ｚａ-ｚ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/[＝]/g, '=')
+    .replace(/[＋]/g, '+')
+    .replace(/[－—–−]/g, '-')
+    .replace(/[×✕＊]/g, '*')
+    .replace(/[÷／]/g, '/')
+    .replace(/[（]/g, '(')
+    .replace(/[）]/g, ')')
+    .replace(/[．]/g, '.')
+    .replace(/²/g, '^2')
+    .replace(/³/g, '^3')
     .replace(/\\left/g, '')
     .replace(/\\right/g, '')
     .replace(/\\times/g, '*')
@@ -472,11 +483,16 @@ function evalMathTokens(tokens, varMap = {}) {
         if (!Number.isFinite(val)) throw new SyntaxError(`Invalid variable value for ${tok.value}`);
         return val;
       }
-      // 支持隐式单字符连乘如 "xy" 当 varMap 含单字母变量时
-      if (tok.value.length > 1 && [...tok.value].every(ch => Object.prototype.hasOwnProperty.call(varMap, ch))) {
+      if (Object.prototype.hasOwnProperty.call(varMap, lowerName)) {
+        const val = Number(varMap[lowerName]);
+        if (!Number.isFinite(val)) throw new SyntaxError(`Invalid variable value for ${tok.value}`);
+        return val;
+      }
+      // 支持隐式单字符连乘如 "xy" 当 varMap 含单字母变量时（大小写兼容）
+      if (tok.value.length > 1 && [...tok.value].every(ch => Object.prototype.hasOwnProperty.call(varMap, ch) || Object.prototype.hasOwnProperty.call(varMap, ch.toLowerCase()))) {
         let prod = 1;
         for (const ch of tok.value) {
-          prod *= Number(varMap[ch]);
+          prod *= Number(Object.prototype.hasOwnProperty.call(varMap, ch) ? varMap[ch] : varMap[ch.toLowerCase()]);
         }
         return prod;
       }
@@ -508,10 +524,16 @@ function evalMathTokens(tokens, varMap = {}) {
 }
 
 function stripFunctionPrefix(expr) {
-  return String(expr || '')
-    .trim()
+  const norm = normalizeLatexToMath(expr).trim();
+  const fnStripped = norm
     .replace(/^[a-zA-Z]\s*\(\s*[a-zA-Z]\s*\)\s*=\s*/, '')
     .replace(/^y\s*=\s*/i, '');
+  // 支持单变量赋值答案归一化（如学生写 "x = 2" 或 "2 = x"，标准答案为 "2" 时均可等价核验）
+  const leftAssign = fnStripped.match(/^[a-zA-Z]\s*=\s*(.+)$/);
+  if (leftAssign && !leftAssign[1].includes('=')) return leftAssign[1].trim();
+  const rightAssign = fnStripped.match(/^(.+?)\s*=\s*[a-zA-Z]$/);
+  if (rightAssign && !rightAssign[1].includes('=')) return rightAssign[1].trim();
+  return fnStripped;
 }
 
 /**
@@ -527,20 +549,62 @@ function evaluateExpressionAt(expr, varMap = {}) {
 
 /**
  * Algebraic Equivalence Verification via Schwartz-Zippel Lemma
+ * 支持纯代数式等价、全角/大写变量容错、单变量赋值答案（如 x=2 vs 2）与一般方程等价（A=B vs C=D）
  */
 function areAlgebraicallyEquivalent(exprA, exprB, varName = 'x') {
   if (!exprA || !exprB) return false;
+  const normRawA = normalizeLatexToMath(exprA).trim();
+  const normRawB = normalizeLatexToMath(exprB).trim();
+
+  // 双边均为完整一般方程（如 2x + 4 = 10 与 2x = 6）：比较 (LHS-RHS) 成非零常数比例
+  const partsA = normRawA.split('=');
+  const partsB = normRawB.split('=');
+  const isGeneralEq = (parts) => parts.length === 2 && parts[0].trim() && parts[1].trim() && !/^[a-zA-Z]\s*\(\s*[a-zA-Z]\s*\)$/.test(parts[0].trim());
+  const testPoints = [2.718, -3.141, 5.25, -7.8, 11.3];
+  const lowerVar = String(varName || 'x').toLowerCase();
+
+  if (isGeneralEq(partsA) && isGeneralEq(partsB)) {
+    const diffA = `(${partsA[0].trim()}) - (${partsA[1].trim()})`;
+    const diffB = `(${partsB[0].trim()}) - (${partsB[1].trim()})`;
+    let ratio = null;
+    let eqMatches = 0;
+    for (const pt of testPoints) {
+      try {
+        const vA = evalMathTokens(tokenizeMathExpr(diffA), { [lowerVar]: pt });
+        const vB = evalMathTokens(tokenizeMathExpr(diffB), { [lowerVar]: pt });
+        if (Number.isFinite(vA) && Number.isFinite(vB)) {
+          if (Math.abs(vA) < 1e-6 && Math.abs(vB) < 1e-6) {
+            eqMatches++;
+          } else if (Math.abs(vA) > 1e-6 && Math.abs(vB) > 1e-6) {
+            const r = vB / vA;
+            if (ratio === null) {
+              ratio = r;
+              eqMatches++;
+            } else if (Math.abs(r - ratio) < 1e-4 * Math.max(1, Math.abs(ratio))) {
+              eqMatches++;
+            } else {
+              return false;
+            }
+          } else {
+            return false;
+          }
+        }
+      } catch {
+        return false;
+      }
+    }
+    return eqMatches >= 4 && ratio !== null && Math.abs(ratio) > 1e-6;
+  }
+
   const cleanA = stripFunctionPrefix(exprA);
   const cleanB = stripFunctionPrefix(exprB);
-  if (cleanA === cleanB) return true;
-
-  const testPoints = [2.718, -3.141, 5.25, -7.8, 11.3];
+  if (cleanA.toLowerCase() === cleanB.toLowerCase()) return true;
 
   let matches = 0;
   for (const pt of testPoints) {
     try {
-      const valA = evaluateExpressionAt(cleanA, { [varName]: pt });
-      const valB = evaluateExpressionAt(cleanB, { [varName]: pt });
+      const valA = evaluateExpressionAt(cleanA, { [lowerVar]: pt });
+      const valB = evaluateExpressionAt(cleanB, { [lowerVar]: pt });
 
       if (Number.isFinite(valA) && Number.isFinite(valB)) {
         if (Math.abs(valA - valB) < 1e-6) {

@@ -22,13 +22,16 @@ const ShareCard = forwardRef(({ profileName, parentName, activeProfile, stats, r
       ref={ref}
       style={{
         width: '600px',
-        height: '900px',
+        minHeight: '900px',
+        height: 'auto',
         background: 'linear-gradient(to bottom, #1e1b4b, #0f172a, #020617)',
         color: 'white',
         position: 'relative',
         fontFamily: '"Segoe UI", system-ui, sans-serif',
-        padding: '25px',
+        padding: '34px 36px 36px',
         boxSizing: 'border-box',
+        display: 'flex',
+        flexDirection: 'column',
         overflow: 'hidden'
       }}
     >
@@ -41,12 +44,13 @@ const ShareCard = forwardRef(({ profileName, parentName, activeProfile, stats, r
       <div style={{ position: 'absolute', top: '25px', left: '25px', right: '25px', bottom: '25px', border: '1px solid rgba(245,158,11,0.3)', pointerEvents: 'none' }} />
 
       {/* Header */}
-      <div style={{ textAlign: 'center', marginTop: '35px', position: 'relative', zIndex: 1 }}>
+      <div style={{ textAlign: 'center', marginTop: '14px', position: 'relative', zIndex: 1 }}>
         <h1 style={{ 
           margin: 0, fontSize: '32px', 
-          background: 'linear-gradient(to right, #fbbf24, #f59e0b, #d97706)', 
-          WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' 
-        }}>AI 专属私教</h1>
+          color: '#fbbf24',
+          textShadow: '0 2px 14px rgba(245, 158, 11, 0.35)',
+          letterSpacing: '2px'
+        }}>曾练私教</h1>
         <h2 style={{ margin: '15px 0 10px', fontSize: '20px', color: '#67e8f9' }}>✨ 伴读成长周报 ✨</h2>
         <div style={{ color: '#94a3b8', fontSize: '14px' }}>{dateStr}</div>
       </div>
@@ -55,15 +59,15 @@ const ShareCard = forwardRef(({ profileName, parentName, activeProfile, stats, r
       <div style={{ 
         background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', 
         borderRadius: '12px', padding: '15px 25px', marginTop: '35px',
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px',
         position: 'relative', zIndex: 1
       }}>
         <div>
           <div style={{ fontSize: '22px', fontWeight: 'bold' }}>学生档案: {profileName}</div>
           <div style={{ fontSize: '16px', color: '#cbd5e1', marginTop: '8px' }}>年级学段: {profileGradeStr}</div>
         </div>
-        <div style={{ fontSize: '18px', fontWeight: 'bold', color: '#a78bfa' }}>
-          已开启全科智能辅导 ⚔️
+        <div style={{ fontSize: '16px', fontWeight: 'bold', color: '#a78bfa', whiteSpace: 'nowrap' }}>
+          全科同步智能辅导
         </div>
       </div>
 
@@ -89,18 +93,18 @@ const ShareCard = forwardRef(({ profileName, parentName, activeProfile, stats, r
       <div style={{ marginTop: '40px', position: 'relative', zIndex: 1 }}>
         <h3 style={{ fontSize: '18px', margin: '0 0 20px 10px' }}>📊 薄弱学科分布分析</h3>
         {subjectData.slice(0, 4).map((d, i) => {
-          const fillPct = (d.value / maxVal) * 100;
+          const fillPct = Math.max(8, Math.round((d.value / maxVal) * 100));
           return (
-            <div key={i} style={{ display: 'flex', alignItems: 'center', marginBottom: '12px' }}>
-              <div style={{ width: '80px', textAlign: 'right', marginRight: '20px', color: '#cbd5e1', fontSize: '14px' }}>{d.label}</div>
-              <div style={{ flex: 1, background: 'rgba(255,255,255,0.05)', borderRadius: '4px', height: '20px', position: 'relative' }}>
-                <div style={{ 
+            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
+              <div style={{ width: '74px', flexShrink: 0, textAlign: 'right', color: '#cbd5e1', fontSize: '14px', whiteSpace: 'nowrap' }}>{d.label}</div>
+              <div style={{ flex: 1, background: 'rgba(255,255,255,0.06)', borderRadius: '4px', height: '20px', overflow: 'hidden' }}>
+                <div style={{
                   width: `${fillPct}%`, height: '100%', borderRadius: '4px',
-                  background: `linear-gradient(to right, ${colors[i % colors.length]}, ${colors[i % colors.length]}77)`
+                  background: `linear-gradient(to right, ${colors[i % colors.length]}, ${colors[i % colors.length]}99)`
                 }} />
-                <div style={{ position: 'absolute', top: '0', bottom: '0', left: `calc(${fillPct}% + 10px)`, display: 'flex', alignItems: 'center', color: '#f8fafc', fontSize: '12px', fontWeight: 'bold' }}>
-                  {d.value}道错题
-                </div>
+              </div>
+              <div style={{ width: '76px', flexShrink: 0, textAlign: 'right', color: '#f8fafc', fontSize: '13px', fontWeight: 'bold', whiteSpace: 'nowrap' }}>
+                {d.value} 道错题
               </div>
             </div>
           );
@@ -110,10 +114,10 @@ const ShareCard = forwardRef(({ profileName, parentName, activeProfile, stats, r
       {/* Encouragement */}
       <div style={{ 
         background: 'rgba(251, 191, 36, 0.08)', border: '1px solid rgba(251, 191, 36, 0.2)',
-        borderRadius: '12px', padding: '25px', marginTop: '40px', position: 'relative', zIndex: 1
+        borderRadius: '12px', padding: '22px 24px', marginTop: '28px', position: 'relative', zIndex: 1
       }}>
-        <h3 style={{ margin: '0 0 15px 0', color: '#fbbf24', fontSize: '18px' }}>🏆 本周获得荣誉：勤学深思勋章 (Active Thinker)</h3>
-        <p style={{ color: '#e2e8f0', fontSize: '14px', fontStyle: 'italic', lineHeight: '1.6', margin: 0 }}>
+        <h3 style={{ margin: '0 0 12px 0', color: '#fbbf24', fontSize: '18px' }}>🏆 本周获得荣誉：勤学深思勋章 (Active Thinker)</h3>
+        <p style={{ color: '#e2e8f0', fontSize: '14px', fontStyle: 'italic', lineHeight: '1.65', margin: 0 }}>
           「学而时习之，不亦说乎。」{profileName}本周在曾练私教老师的引导下，<br/>
           能够积极面对疑惑，探究错题背后的核心逻辑与易错点。<br/>
           苏格拉底式的循循诱导正在帮助孩子养成自主思考的好习惯！<br/>
@@ -121,9 +125,9 @@ const ShareCard = forwardRef(({ profileName, parentName, activeProfile, stats, r
         </p>
       </div>
 
-      {/* Footer */}
-      <div style={{ position: 'absolute', bottom: '40px', left: '0', right: '0', textAlign: 'center', zIndex: 1 }}>
-        <div style={{ color: '#4b5563', fontSize: '12px', marginBottom: '8px' }}>—— 由 AI Tutor 智能成长引擎技术生成 ——</div>
+      {/* Footer（弹性流式布局置于荣誉框下方安全区，彻底杜绝绝对定位导致寄语与水印重影） */}
+      <div style={{ marginTop: 'auto', paddingTop: '28px', textAlign: 'center', position: 'relative', zIndex: 1 }}>
+        <div style={{ color: '#64748b', fontSize: '12px', marginBottom: '6px' }}>—— 由 AI Tutor 智能成长引擎技术生成 ——</div>
         <div style={{ color: '#94a3b8', fontSize: '14px', fontWeight: 'bold' }}>长按图片保存或分享给家人，见证孩子的每一次成长点滴 🌱</div>
       </div>
     </div>

@@ -67,6 +67,34 @@ function generateParentSessionToken(profileId = 'admin', ttlSeconds = 1800) {
 }
 
 /**
+ * 签发有效期为 30 分钟的家庭家长锁会话令牌（严格绑定当前 profileId，与管理员 admin 令牌类型隔离）
+ */
+function generateFamilySessionToken(profileId = 'default', ttlSeconds = 1800) {
+  const now = Date.now();
+  const safePid = String(profileId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+  const payload = {
+    typ: 'family',
+    profileId: safePid,
+    iat: now,
+    exp: now + ttlSeconds * 1000,
+    jti: crypto.randomBytes(8).toString('hex')
+  };
+  return signCompactToken(payload, config.PARENT_SESSION_SECRET);
+}
+
+/**
+ * 验证家庭家长锁会话令牌
+ */
+function verifyFamilySessionToken(token) {
+  const decoded = verifyCompactToken(token, config.PARENT_SESSION_SECRET, 'family');
+  if (!decoded) return null;
+  return {
+    profileId: decoded.profileId || 'default',
+    exp: decoded.exp
+  };
+}
+
+/**
  * 验证家长/管理员会话令牌
  */
 function verifyParentSessionToken(token) {
@@ -172,6 +200,8 @@ module.exports = {
   getEffectiveSetupSecret,
   generateParentSessionToken,
   verifyParentSessionToken,
+  generateFamilySessionToken,
+  verifyFamilySessionToken,
   isWeakPinHash,
   KNOWN_WEAK_PIN_HASHES
 };

@@ -12,62 +12,93 @@ const { sanitizeAndArbitrateHomeworkResults } = require('../services/homeworkVal
 const { createSafeUpload, withUploadGuard, detectImageFormat } = require('../utils/uploadMiddleware');
 const { requireQuotaOrVip, resolveTieredModel } = require('../middleware/quota');
 const { resolveAuthorizedProfileId } = require('../middleware/auth');
+const dbQueue = require('../services/dbQueue');
 
 const upload = createSafeUpload({ kind: 'image', maxSizeBytes: 10 * 1024 * 1024 });
 
-/**
- * POST /api/homework/batch-grade
- * 整页作业/试卷多题秒级识别与智能批改流水线
- */
-router.post('/homework/batch-grade', requireQuotaOrVip('homework'), withUploadGuard(upload.single('image')), async (req, res) => {
-  try {
-    const {
-      profile_id = 'default',
-      grade = '7_up',
-      subject = '数学',
-      student_name = '同学',
-      model
-    } = req.body;
-
-    const authCheck = resolveAuthorizedProfileId(req, profile_id);
-    if (!authCheck.ok) {
-      return res.status(authCheck.status || 403).json({ error: authCheck.error });
+function buildStageFewShotExample(grade = '7_up') {
+  const gradeNum = parseInt(String(grade || '7').replace(/\D/g, ''), 10) || 7;
+  if (gradeNum <= 6) {
+    return `{
+  "totalCount": 2,
+  "correctCount": 1,
+  "wrongCount": 1,
+  "accuracyPct": 50,
+  "summaryHeadline": "竖式与基础计算工整，拼接图形周长需画图标明长和宽",
+  "teacherPraise": "基础口算和竖式对位很认真，习惯非常棒！",
+  "teacherAdvice": "遇到多个图形拼在一起求周长时，先在草稿纸上标出拼成后大长方形的长和宽，再算周长。",
+  "results": [
+    {
+      "questionNumber": 1,
+      "type": "计算题",
+      "questionSnippet": "24 × 3 = ?",
+      "studentAnswer": "72",
+      "standardAnswer": "72（先算 20×3=60，再算 4×3=12，合起来是 72）",
+      "box_2d": [120, 45, 290, 955],
+      "status": "correct",
+      "score": 10,
+      "maxScore": 10,
+      "mistakeReason": "",
+      "keyInsight": "两位数乘一位数进位准确无误"
+    },
+    {
+      "questionNumber": 2,
+      "type": "应用题",
+      "questionSnippet": "3 个边长 2cm 的正方形排成一排拼成长方形，求周长",
+      "studentAnswer": "学生写 24cm",
+      "standardAnswer": "16cm（拼成后长=3×2=6cm，宽=2cm，周长=(6+2)×2=16cm）",
+      "box_2d": [310, 45, 680, 955],
+      "status": "wrong",
+      "score": 4,
+      "maxScore": 10,
+      "mistakeReason": "直接把 3 个正方形周长相加，忘记减去拼接重合的 4 条边",
+      "keyInsight": "拼图形求周长先确定新图形的长和宽，再用 (长+宽)×2",
+      "stepByStepDeduction": "① 单个正方形边长 2cm 审题正确；② 误将 3 个正方形独立周长直接相加得到 24cm；③ 建议画出排成一排的示意图，标出长 6cm、宽 2cm，即可一眼算出周长 16cm。"
     }
-    const targetPid = authCheck.profileId;
-
-    const imageBuffer = req.file?.buffer;
-    if (!imageBuffer) {
-      return res.status(400).json({ error: '请上传整页作业或试卷照片' });
+  ]
+}`;
+  }
+  if (gradeNum >= 10) {
+    return `{
+  "totalCount": 2,
+  "correctCount": 1,
+  "wrongCount": 1,
+  "accuracyPct": 50,
+  "summaryHeadline": "基础运算准确，含参函数单调性讨论需补全定义域与端点检验",
+  "teacherPraise": "导数求导公式运用娴熟，书写层次分明！",
+  "teacherAdvice": "讨论含参单调区间时，养成先写定义域、再分类比较极值点与区间端点的规范习惯。",
+  "results": [
+    {
+      "questionNumber": 1,
+      "type": "选择题",
+      "questionSnippet": "求集合交集与不等式解集",
+      "studentAnswer": "B",
+      "standardAnswer": "B（先化简对数不等式，再结合定义域求交集）",
+      "box_2d": [120, 45, 290, 955],
+      "status": "correct",
+      "score": 5,
+      "maxScore": 5,
+      "mistakeReason": "",
+      "keyInsight": "准确把握真数大于零的隐含定义域"
+    },
+    {
+      "questionNumber": 2,
+      "type": "解答题",
+      "questionSnippet": "讨论函数 f(x) 的单调区间",
+      "studentAnswer": "仅讨论了 a > 0 的情形",
+      "standardAnswer": "需按 a <= 0 与 a > 0 分类讨论导函数符号变化",
+      "box_2d": [310, 45, 680, 955],
+      "status": "wrong",
+      "score": 6,
+      "maxScore": 12,
+      "mistakeReason": "未对参数 a <= 0 的临界情形进行分类讨论导致漏解",
+      "keyInsight": "含参求导先看最高次项系数与零点是否在定义域内",
+      "stepByStepDeduction": "① 求导与通分完全正确；② 直接默认 a > 0，漏掉 a <= 0 时导数恒正的单调递增情形；③ 建议先列参数分界点表再逐段作答。"
     }
-
-    const detectedMime = detectImageFormat(imageBuffer);
-    if (!detectedMime) {
-      return res.status(400).json({ error: '上传文件不是有效的图片内容（二进制魔数校验失败），请重新拍摄或选择 JPEG/PNG/WebP 照片' });
-    }
-    const mimeType = detectedMime;
-
-    const base64Image = imageBuffer.toString('base64');
-
-    const boundaryRule = getCurriculumBoundaryRule(grade, subject);
-    const prompt = `你是一位顶尖的中小学作业与试卷批阅特级教师。
-请仔细识别并批改图片中包含的【所有作业/试卷题目】（支持手写演算、填空、选择、解答大题）。
-学生姓名：【${student_name}】，学段年级：【${grade}】，学科：【${subject}】。
-${boundaryRule}
-
-【极其重要的核心批改准则】：
-1. 【原卷红笔批阅标记最高优先级】：
-   仔细观察卷面上是否有老师原批的红笔标记：
-   - 凡是有老师打红勾（✓）、满分标记、或得分勾选的题目，说明在实际教学中已被老师判定为完全正确，必须输出 "status": "correct"，绝对严禁误判为错误！
-   - 凡是有老师打红叉（✕）、扣分折线或圈出失分的题目，判定为 "wrong" 或 "partial"。
-2. 【理科与几何数学严谨验算，杜绝幻觉】：
-   - 对于几何图形拼接计算（如多个正方形拼成长方形）：必须严格先算出拼成后长方形的长与宽（如3个边长2cm的正方形排成一排，长=3×2=6cm，宽=2cm，周长=(6+2)×2=16cm），严禁凭直觉简单减边长导致计算错误！
-3. 【选择题选项与数值必须一致】：
-   - 选择题学生所选选项（如 "B" 或 "B. 16"）若对应正确答案数值，学生完全做对，必须判定为 "correct"，严禁把正确选项判定为 wrong！
-4. 【status 与 mistakeReason 必须绝对自洽】：
-   - 严禁在 mistakeReason 中写“学生选B实际正确/打勾表示正确/修正为正确”却在 status 中仍输出 "wrong"！只要判定学生做对了，status 必须且只能是 "correct"！
-
-请逐题进行严格审阅批改，并必须严格输出如下 JSON 格式（不要有任何额外的开场白或解释代码块外的文字）：
-{
+  ]
+}`;
+  }
+  return `{
   "totalCount": 3,
   "correctCount": 2,
   "wrongCount": 1,
@@ -104,7 +135,66 @@ ${boundaryRule}
       "stepByStepDeduction": "① 第一次列方程 t=5 推导正确；② 忽略了点P沿射线延伸反向运动的第二种可能；③ 步骤书写工整，但缺乏极端位置分类草图。"
     }
   ]
+}`;
 }
+
+/**
+ * POST /api/homework/batch-grade
+ * 整页作业/试卷多题秒级识别与智能批改流水线
+ * 注意：withUploadGuard 必须前置在 requireQuotaOrVip 之前，避免超限/非法文件误扣额度或漏过 413 守卫
+ */
+router.post('/homework/batch-grade', withUploadGuard(upload.single('image')), requireQuotaOrVip('homework'), async (req, res) => {
+  try {
+    const {
+      profile_id = 'default',
+      grade = '7_up',
+      subject = '数学',
+      student_name = '同学',
+      model,
+      chatModel,
+      archive_thumb = ''
+    } = req.body;
+
+    const authCheck = resolveAuthorizedProfileId(req, profile_id);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status || 403).json({ error: authCheck.error });
+    }
+    const targetPid = authCheck.profileId;
+
+    const imageBuffer = req.file?.buffer;
+    if (!imageBuffer) {
+      return res.status(400).json({ error: '请上传整页作业或试卷照片' });
+    }
+
+    const detectedMime = detectImageFormat(imageBuffer);
+    if (!detectedMime) {
+      return res.status(400).json({ error: '上传文件不是有效的图片内容（二进制魔数校验失败），请重新拍摄或选择 JPEG/PNG/WebP 照片' });
+    }
+    const mimeType = detectedMime;
+
+    const base64Image = imageBuffer.toString('base64');
+
+    const boundaryRule = getCurriculumBoundaryRule(grade, subject);
+    const stageFewShotJson = buildStageFewShotExample(grade);
+    const prompt = `你是一位顶尖的中小学作业与试卷批阅特级教师。
+请仔细识别并批改图片中包含的【所有作业/试卷题目】（支持手写演算、填空、选择、解答大题）。
+学生姓名：【${student_name}】，学段年级：【${grade}】，学科：【${subject}】。
+${boundaryRule}
+
+【极其重要的核心批改准则】：
+1. 【原卷红笔批阅标记最高优先级】：
+   仔细观察卷面上是否有老师原批的红笔标记：
+   - 凡是有老师打红勾（✓）、满分标记、或得分勾选的题目，说明在实际教学中已被老师判定为完全正确，必须输出 "status": "correct"，绝对严禁误判为错误！
+   - 凡是有老师打红叉（✕）、扣分折线或圈出失分的题目，判定为 "wrong" 或 "partial"。
+2. 【理科与几何数学严谨验算，杜绝幻觉】：
+   - 对于几何图形拼接计算（如多个正方形拼成长方形）：必须严格先算出拼成后长方形的长与宽（如3个边长2cm的正方形排成一排，长=3×2=6cm，宽=2cm，周长=(6+2)×2=16cm），严禁凭直觉简单减边长导致计算错误！
+3. 【选择题选项与数值必须一致】：
+   - 选择题学生所选选项（如 "B" 或 "B. 16"）若对应正确答案数值，学生完全做对，必须判定为 "correct"，严禁把正确选项判定为 wrong！
+4. 【status 与 mistakeReason 必须绝对自洽】：
+   - 严禁在 mistakeReason 中写“学生选B实际正确/打勾表示正确/修正为正确”却在 status 中仍输出 "wrong"！只要判定学生做对了，status 必须且只能是 "correct"！
+
+请逐题进行严格审阅批改，并必须严格输出如下 JSON 格式（不要有任何额外的开场白或解释代码块外的文字）：
+${stageFewShotJson}
 
 注意：
 1. status 只能是 "correct"（正确）、"wrong"（错误）或 "partial"（部分对/步骤分）。
@@ -147,7 +237,7 @@ ${boundaryRule}
       'x-custom-api-url': getReqHeader('x-custom-api-url')
     };
 
-    const reqPreferredModel = model || getReqHeader('x-preferred-model');
+    const reqPreferredModel = model || chatModel || getReqHeader('x-preferred-model');
     // Auto-switch to vision model if requested model lacks vision capability (e.g. DeepSeek-V3, DeepSeek-V4-Pro)
     const isVisionCapable = reqPreferredModel && (
       reqPreferredModel.toLowerCase().includes('gemini') ||
@@ -223,7 +313,9 @@ ${boundaryRule}
       });
     }
 
+    let isFallbackPlaceholder = false;
     if (!parsedData || !Array.isArray(parsedData.results)) {
+      isFallbackPlaceholder = true;
       logger.warn('[HomeworkBatch] JSON parser returned empty or invalid structure, raw reply sample:', replyText.substring(0, 300));
       // Fallback clean structured data (clean raw markdown fences from standardAnswer)
       const cleanReply = replyText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
@@ -254,25 +346,33 @@ ${boundaryRule}
       parsedData = await sanitizeAndArbitrateHomeworkResults(parsedData, { subject, grade, student_name }, db);
     }
 
-    // Auto-archive wrong questions to mistakes table if SQLite available
+    // Auto-archive wrong & partial-deduction questions to mistakes table if SQLite available
+    const isSafeArchiveImg = (u) => (
+      typeof u === 'string' &&
+      u.length > 0 &&
+      u.length <= 400 * 1024 &&
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(u.trim())
+    );
+    const safeArchiveThumb = isSafeArchiveImg(archive_thumb) ? archive_thumb.trim() : '';
     const db = getSqliteDb();
     let autoArchivedCount = 0;
     if (db && Array.isArray(parsedData.results)) {
       for (const item of parsedData.results) {
-        if (item.status === 'wrong') {
+        const shouldArchive = item.status === 'wrong' || (item.status === 'partial' && !isFallbackPlaceholder);
+        if (shouldArchive) {
           try {
             const queryText = `【整卷批改第${item.questionNumber}题】${item.questionSnippet || ''}`;
             const answerText = `【学生作答】：${item.studentAnswer || ''}\n【名师解析】：${item.standardAnswer || ''}\n【题眼破局】：${item.keyInsight || ''}`;
-            const reasonText = item.mistakeReason || '整页作业批改识别错误';
+            const reasonText = item.mistakeReason || (item.status === 'partial' ? '解答步骤不完整/部分扣分' : '整页作业批改识别错误');
             const tagsText = `${subject},整页批改,${grade}`;
-            // 防止数 MB 整页原图 Base64 被重复写入多条错题撑爆 SQLite 与容器内存：仅保存 <= 400KB 的图片引用
+            // 优先保存单题图/前端四级压缩归档缩略图（<= 400KB），杜绝高清大图整卷归档丢失原图
             const rawItemImg = item.imageUrl || item.image_url || '';
-            const safeItemImg = (typeof rawItemImg === 'string' && rawItemImg.length <= 400 * 1024 && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(rawItemImg))
-              ? rawItemImg
-              : (base64Image && base64Image.length <= 400 * 1024 ? `data:${mimeType};base64,${base64Image}` : '');
+            const safeItemImg = isSafeArchiveImg(rawItemImg)
+              ? rawItemImg.trim()
+              : (safeArchiveThumb || (base64Image && base64Image.length <= 400 * 1024 ? `data:${mimeType};base64,${base64Image}` : ''));
             const itemCropData = item.box_2d ? (typeof item.box_2d === 'object' ? JSON.stringify(item.box_2d) : String(item.box_2d)) : (item.cropData ? JSON.stringify(item.cropData) : '');
 
-            await db.run(
+            await dbQueue.enqueue(() => db.run(
               'INSERT INTO mistakes (query, answer, grade, subject, source_info, reason, profile_id, tags, image_url, crop_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
               [
                 encryptField(queryText),
@@ -286,7 +386,7 @@ ${boundaryRule}
                 safeItemImg,
                 itemCropData
               ]
-            );
+            ));
             autoArchivedCount++;
           } catch (insertErr) {
             logger.warn('[HomeworkBatch] Insert mistake error:', insertErr.message);

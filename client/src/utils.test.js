@@ -107,7 +107,7 @@ describe('Offline Socratic Engine (Pure Client-Side)', () => {
   });
 });
 
-import { isLowerGrade, injectPinyinToChildren } from './utils/pinyinHelper';
+import { isLowerGrade, injectPinyinToChildren, ensurePinyinLoaded } from './utils/pinyinHelper';
 
 describe('Pinyin Annotation Helper (1-3 Grade)', () => {
   it('identifies 1-3 grades as lower grade', () => {
@@ -122,7 +122,8 @@ describe('Pinyin Annotation Helper (1-3 Grade)', () => {
     expect(isLowerGrade('9_down')).toBe(false);
   });
 
-  it('injects ruby and rt tags to Chinese text when active', () => {
+  it('injects ruby and rt tags to Chinese text when active', async () => {
+    await ensurePinyinLoaded();
     const res = injectPinyinToChildren('加法计算', true);
     expect(res).not.toBeNull();
     // React element should contain dangerouslySetInnerHTML with ruby tags

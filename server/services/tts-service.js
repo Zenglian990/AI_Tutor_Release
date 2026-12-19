@@ -7,6 +7,57 @@ const logger = require('./logger');
 const proxyAgent = proxyUrl ? new ProxyAgent(proxyUrl) : null;
 const ttsCache = new Map();
 const MAX_CACHE_SIZE = 300;
+const MAX_CACHE_BYTES = 64 * 1024 * 1024; // 64 MB 音频缓存字节硬上限，防止大 WAV 缓存触发 OOM
+let ttsCacheBytes = 0;
+
+const SAFE_EDGE_VOICE_RE = /^(?:zh-CN|zh-HK|zh-TW|en-US|en-GB)-[A-Za-z0-9]{2,32}Neural$/;
+
+function sanitizeEdgeVoice(rawVoice, isEnglishDominant) {
+  const candidate = String(rawVoice || '').trim();
+  if (isEnglishDominant) {
+    if (SAFE_EDGE_VOICE_RE.test(candidate) && candidate.startsWith('en-')) {
+      return candidate;
+    }
+    return 'en-US-JennyNeural';
+  }
+  if (SAFE_EDGE_VOICE_RE.test(candidate)) {
+    return candidate;
+  }
+  return 'zh-CN-XiaoxiaoNeural';
+}
+
+function escapeXmlForSsml(raw) {
+  return String(raw || '')
+    // 剔除 XML 1.0 禁止的控制字符 0x00-0x08, 0x0B, 0x0C, 0x0E-0x1F
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function putTtsCache(key, buf) {
+  if (!buf || !buf.length) return;
+  if (buf.length > MAX_CACHE_BYTES / 4) return; // 单条音频超过 16 MB 不入内存缓存
+  if (ttsCache.has(key)) {
+    const old = ttsCache.get(key);
+    ttsCacheBytes = Math.max(0, ttsCacheBytes - (old?.length || 0));
+    ttsCache.delete(key);
+  }
+  while (ttsCache.size >= MAX_CACHE_SIZE || (ttsCacheBytes + buf.length > MAX_CACHE_BYTES && ttsCache.size > 0)) {
+    const oldestKey = ttsCache.keys().next().value;
+    const oldestBuf = ttsCache.get(oldestKey);
+    ttsCacheBytes = Math.max(0, ttsCacheBytes - (oldestBuf?.length || 0));
+    ttsCache.delete(oldestKey);
+  }
+  ttsCache.set(key, buf);
+  ttsCacheBytes += buf.length;
+}
+
+function getTtsCacheStats() {
+  return { entries: ttsCache.size, bytes: ttsCacheBytes, maxBytes: MAX_CACHE_BYTES };
+}
 
 function splitIntoPunctuationChunks(text, maxLen = 120) {
   const sentences = text.match(/[^。！？；\n\r]+[。！？；\n\r]?/g) || [text];
@@ -53,12 +104,7 @@ async function synthesizeViaEdge(text, voice = 'zh-CN-XiaoxiaoNeural') {
   const cjkChars = (String(text || '').match(/[\u4e00-\u9fa5]/g) || []).length;
   const isEnglishDominant = latinChars > 8 && latinChars > cjkChars * 1.5;
 
-  let selectedEdgeVoice = voice;
-  if (isEnglishDominant && (!selectedEdgeVoice || !selectedEdgeVoice.startsWith('en-'))) {
-    selectedEdgeVoice = 'en-US-JennyNeural';
-  } else if (!selectedEdgeVoice || (!selectedEdgeVoice.startsWith('zh-CN-') && !selectedEdgeVoice.startsWith('en-'))) {
-    selectedEdgeVoice = 'zh-CN-XiaoxiaoNeural';
-  }
+  const selectedEdgeVoice = sanitizeEdgeVoice(voice, isEnglishDominant);
   const ssmlLang = selectedEdgeVoice.startsWith('en-') ? 'en-US' : 'zh-CN';
 
   return new Promise((resolve, reject) => {
@@ -101,10 +147,7 @@ async function synthesizeViaEdge(text, voice = 'zh-CN-XiaoxiaoNeural') {
       ws.send(configMsg);
 
       const reqId = crypto.randomUUID().replace(/-/g, '');
-      const escapedText = text
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+      const escapedText = escapeXmlForSsml(text);
       const ssmlMsg = `X-RequestId:${reqId}\r\nContent-Type:application/ssml+xml\r\nPath:ssml\r\n\r\n<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${ssmlLang}'><voice name='${selectedEdgeVoice}'><prosody rate='+4%' pitch='+0Hz'>${escapedText}</prosody></voice></speak>`;
       ws.send(ssmlMsg);
     };
@@ -168,8 +211,12 @@ async function synthesizeViaGoogle(text) {
   const chunks = splitIntoPunctuationChunks(text, 120);
   if (chunks.length === 0) return Buffer.alloc(0);
 
+  const latinChars = (String(text || '').match(/[A-Za-z]/g) || []).length;
+  const cjkChars = (String(text || '').match(/[\u4e00-\u9fa5]/g) || []).length;
+  const tl = (latinChars > 8 && latinChars > cjkChars * 1.5) ? 'en' : 'zh-CN';
+
   const fetchChunk = async (chunk) => {
-    const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(chunk)}&tl=zh-CN&client=tw-ob`;
+    const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(chunk)}&tl=${tl}&client=tw-ob`;
     const opts = {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
@@ -427,8 +474,12 @@ async function synthesizeSpeech(rawText, voice = 'zh-CN-XiaoxiaoNeural', clientG
 
   const cacheKey = crypto.createHash('md5').update(`${voice}:${text}`).digest('hex');
   if (ttsCache.has(cacheKey)) {
+    const hit = ttsCache.get(cacheKey);
+    // LRU 刷新最近访问顺序
+    ttsCache.delete(cacheKey);
+    ttsCache.set(cacheKey, hit);
     logger.info(`[TTS] Cache hit for: "${text.substring(0, 25)}..."`);
-    return ttsCache.get(cacheKey);
+    return hit;
   }
 
   // Tier 1: Microsoft Edge Neural TTS (Natural, emotional, high-fidelity)
@@ -436,11 +487,7 @@ async function synthesizeSpeech(rawText, voice = 'zh-CN-XiaoxiaoNeural', clientG
     const edgeMp3Buffer = await synthesizeViaEdge(text, voice);
     if (edgeMp3Buffer && edgeMp3Buffer.length > 0) {
       edgeMp3Buffer.contentType = 'audio/mp3';
-      if (ttsCache.size >= MAX_CACHE_SIZE) {
-        const firstKey = ttsCache.keys().next().value;
-        ttsCache.delete(firstKey);
-      }
-      ttsCache.set(cacheKey, edgeMp3Buffer);
+      putTtsCache(cacheKey, edgeMp3Buffer);
       logger.info(`[TTS] Edge Neural TTS synthesized ${edgeMp3Buffer.length} bytes MP3 (voice: ${voice}) for: "${text.substring(0, 30)}..."`);
       return edgeMp3Buffer;
     }
@@ -453,11 +500,7 @@ async function synthesizeSpeech(rawText, voice = 'zh-CN-XiaoxiaoNeural', clientG
     const mp3Buffer = await synthesizeViaGoogle(text);
     if (mp3Buffer && mp3Buffer.length > 0) {
       mp3Buffer.contentType = 'audio/mp3';
-      if (ttsCache.size >= MAX_CACHE_SIZE) {
-        const firstKey = ttsCache.keys().next().value;
-        ttsCache.delete(firstKey);
-      }
-      ttsCache.set(cacheKey, mp3Buffer);
+      putTtsCache(cacheKey, mp3Buffer);
       logger.info(`[TTS] Google Speech TTS synthesized ${mp3Buffer.length} bytes MP3 for: "${text.substring(0, 30)}..."`);
       return mp3Buffer;
     }
@@ -519,11 +562,7 @@ async function synthesizeSpeech(rawText, voice = 'zh-CN-XiaoxiaoNeural', clientG
       const pcmBuffer = Buffer.from(audioData, 'base64');
       const wavBuffer = pcmToWav(pcmBuffer, sampleRate, 1, 16);
       wavBuffer.contentType = 'audio/wav';
-      if (ttsCache.size >= MAX_CACHE_SIZE) {
-        const firstKey = ttsCache.keys().next().value;
-        ttsCache.delete(firstKey);
-      }
-      ttsCache.set(cacheKey, wavBuffer);
+      putTtsCache(cacheKey, wavBuffer);
       logger.info(`[TTS] Gemini TTS synthesized ${wavBuffer.length} bytes (model: ${modelName}, voice: ${geminiVoice}, rate: ${sampleRate})`);
       return wavBuffer;
 
@@ -537,5 +576,14 @@ async function synthesizeSpeech(rawText, voice = 'zh-CN-XiaoxiaoNeural', clientG
   throw lastError || new Error('TTS synthesis failed for all models');
 }
 
-module.exports = { synthesizeSpeech, cleanTextForTTS, translateMathToChinese, pcmToWav };
+module.exports = {
+  synthesizeSpeech,
+  cleanTextForTTS,
+  translateMathToChinese,
+  pcmToWav,
+  putTtsCache,
+  getTtsCacheStats,
+  sanitizeEdgeVoice,
+  escapeXmlForSsml
+};
 

@@ -422,10 +422,71 @@ body {
 }
 
 /* ==========================================================================
+   平板竖屏 / 折叠屏展开 / 桌面分屏半窗 (769px - 1120px) 顶栏自适应防裁切
+   确保 56px 单行顶栏在任意中间宽度下右侧 ⚙️ 设置与 🌿 护眼按钮永不被溢出裁切
+   ========================================================================== */
+@media (min-width: 769px) and (max-width: 1120px) {
+  .app-container {
+    width: 98%;
+  }
+
+  .header {
+    padding: 0 12px;
+    gap: 6px;
+  }
+
+  .header-brand .brand-badge {
+    display: none;
+  }
+
+  .header-capsule {
+    padding: 2px 6px;
+    gap: 2px;
+    min-width: 0;
+    flex-shrink: 1;
+  }
+
+  .capsule-select {
+    font-size: 12px;
+    padding: 4px 18px 4px 6px;
+    max-width: 108px;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .header-actions {
+    gap: 4px;
+  }
+
+  .header-btn-pill {
+    padding: 0 8px;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 980px) {
+  .header-btn-pill .btn-label {
+    display: none;
+  }
+
+  .header-btn-pill {
+    padding: 0 7px;
+  }
+
+  .header-actions-divider {
+    display: none;
+  }
+
+  .capsule-select {
+    max-width: 92px;
+  }
+}
+
+/* ==========================================================================
    Android APK & Mobile 9:16 Edge-to-Edge Full-Screen Adaptation
    消除手机端黑边与悬浮卡片缩进，保证 9:16 原生沉浸式满屏展示
    ========================================================================== */
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 768px), (max-width: 900px) and (pointer: coarse) {
   html, body {
     width: 100vw;
     height: 100vh;
@@ -853,13 +914,27 @@ body {
   }
 }
 
-/* 针对 320px-380px 超窄屏微收紧右侧工具间距，确保首行「Logo + 曾练私教」与右侧 6 按钮（含护眼倒计时）永不折行且绝不隐藏品牌名 */
+/* 针对 320px-380px 超窄屏微收紧右侧工具间距与胶囊内边距，确保首行「Logo + 曾练私教」与右侧 6 按钮（含护眼倒计时 🌿20m）总宽 <= 324px 永不折成三行 */
 @media (max-width: 380px) {
   .header-actions {
-    gap: 4px !important;
+    gap: 3px !important;
   }
   .header-brand h1 {
-    font-size: 0.9rem !important;
+    font-size: 0.88rem !important;
+  }
+  .header-btn-pill {
+    padding: 0 6px !important;
+    min-width: 28px !important;
+  }
+  .header-btn-icon {
+    width: 28px !important;
+    min-width: 28px !important;
+    padding: 0 !important;
+  }
+  .header-btn-eyecare.is-running {
+    min-width: 46px !important;
+    padding: 0 5px !important;
+    gap: 2px !important;
   }
 }
 
@@ -874,5 +949,23 @@ body.capacitor-app .app-container {
   border: none !important;
   box-shadow: none !important;
   margin: 0 !important;
+}
+
+/* 家长随身远程只读学情看板独立页：解锁全页自然垂直滚动，防止主应用 100dvh+overflow:hidden 截断下半屏错题本 */
+html.parent-remote-page,
+body.parent-remote-page {
+  height: auto !important;
+  min-height: 100dvh !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  display: block !important;
+  background-color: #f1f5f9 !important;
+  background-image: none !important;
+}
+
+body.parent-remote-page #root {
+  height: auto !important;
+  min-height: 100dvh !important;
+  display: block !important;
 }
 

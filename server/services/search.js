@@ -165,12 +165,29 @@ const SUBJECT_MATCH_KEYWORDS = {
   '科学': ['科学', 'Science']
 };
 
+/**
+ * 过滤 PDF 缺 ToUnicode CMap 提取出的乱码片段（如 `!"#$%&'()*+,-./` 等高密度非可读符号块），
+ * 防止在教材参考引用弹窗中向学生展示乱码原文。
+ */
+function isCleanReadableChunk(text) {
+  const s = String(text || '').trim();
+  if (s.length < 10) return false;
+  // 检测连续 6 个以上 PDF 字体编码偏移乱码特征符号串
+  if (/[!"#$%&'*+/<=>?@\\^_`{|}~]{6,}/.test(s)) return false;
+  const nonWs = s.replace(/\s+/g, '');
+  if (nonWs.length === 0) return false;
+  const readableMatches = nonWs.match(/[\u4e00-\u9fa5a-zA-Z0-9，。！？；：、“”‘’（）《》·\-+=÷×]/g) || [];
+  const readableRatio = readableMatches.length / nonWs.length;
+  return readableRatio >= 0.55;
+}
+
 function filterResultsBySubjectAndStage(results, subject, grade) {
   if (!Array.isArray(results) || results.length === 0) return [];
   const subjTokens = subject && SUBJECT_MATCH_KEYWORDS[subject] ? SUBJECT_MATCH_KEYWORDS[subject] : null;
   const gradeNum = grade ? parseInt(String(grade).replace(/\D/g, ''), 10) : null;
   return results.filter(r => {
     if (!r || r.source === 'mock.txt') return false;
+    if (!isCleanReadableChunk(r.text)) return false;
     const src = String(r.source || '');
     // 1. 严格锁定同科目，绝不允许高三数学串出七年级道法/九年级英语
     if (subjTokens && !subjTokens.some(tok => src.includes(tok))) {
@@ -321,4 +338,4 @@ async function performHybridSearch(query, grade, subject, limit = 3, edition, cl
   }
 }
 
-module.exports = { performHybridSearch, reciprocalRankFusion, searchCanonicalQuestions };
+module.exports = { performHybridSearch, reciprocalRankFusion, searchCanonicalQuestions, isCleanReadableChunk };

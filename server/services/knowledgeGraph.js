@@ -785,6 +785,43 @@ function normalizeSubject(subj) {
 
 const dependencyInfoMap = {};
 
+// 将外部 pep_topics.json 中高中选必册次编码（13/14/15/16）统一归一化到合法学段 1~12 年级
+function normalizeTopicGrade(rawGrade, ageRangeStart) {
+  if (rawGrade === undefined || rawGrade === null || rawGrade === '') {
+    return ageRangeStart >= 12 ? '7_up' : 7;
+  }
+  if (typeof rawGrade === 'number' || /^\d+$/.test(String(rawGrade).trim())) {
+    const g = Number(rawGrade);
+    if (g === 13) return 11;
+    if (g >= 14) return 12;
+    if (g >= 1 && g <= 12) return g;
+  }
+  return rawGrade;
+}
+
+function buildSubjectAdaptiveMeta(subject, name, domain, assessmentPrompt, masteryCriteria) {
+  const isLanguage = subject === '语文' || subject === '英语';
+  const isHumanities = subject === '历史' || subject === '地理' || subject === '道德与法治' || subject === '政治';
+  const fallbackCommonMistake = isLanguage
+    ? '容易脱离上下文语境孤立理解词句，或漏掉题干限定的表达角度与情感基调。'
+    : (isHumanities
+      ? '容易混淆时间线、核心因果逻辑或仅凭印象作答，忽略材料中的关键限定信息。'
+      : '在基本概念与推导步骤的严谨性上容易出现遗漏条件或符号错误。');
+  const commonMistake = assessmentPrompt
+    || (masteryCriteria && masteryCriteria.length > 0 ? `重点掌握：${masteryCriteria.join('；')}` : fallbackCommonMistake);
+  const teacherMnemonic = isLanguage
+    ? `结合语境吃透【${domain || name}】，先抓关键词句再提炼表达效果！`
+    : (isHumanities
+      ? `理清【${domain || name}】的背景、因果与核心观点，结合材料精准落笔！`
+      : `牢牢掌握【${domain || name}】核心定义与标准推导步骤！`);
+  const lifeAnalogy = isLanguage
+    ? `就像听懂别人说话要结合语气和场合一样，学好【${name}】能让你一眼读懂文章背后的深意。`
+    : (isHumanities
+      ? `就像拼拼图需要先对齐边框线索一样，吃透【${name}】就能把零散知识点串成完整体系。`
+      : `就像搭积木必须先放稳底层支架一样，掌握【${name}】是攻克综合题的坚实起点。`);
+  return { commonMistake, teacherMnemonic, lifeAnalogy };
+}
+
 // 自动融合外部权威 PEP 及 K-12 全学段知识拓扑（2804+核心节点 + 4200+条拓扑依赖链）
 try {
   const topicsFile = path.join(__dirname, '..', '..', 'data', 'pep_topics.json');
@@ -806,7 +843,9 @@ try {
 
     for (const t of rawTopics) {
       const mappedSubject = normalizeSubject(t.subject) || '数学';
-      const nodeGrade = t.grade !== undefined ? t.grade : (t.ageRangeStart >= 12 ? '7_up' : 7);
+      const nodeGrade = normalizeTopicGrade(t.grade, t.ageRangeStart);
+      const isElectiveSource = (typeof t.grade === 'number' || /^\d+$/.test(String(t.grade || '').trim())) && Number(t.grade) >= 13;
+      const meta = buildSubjectAdaptiveMeta(mappedSubject, t.name, t.domain, t.assessmentPrompt, t.mastery_criteria);
 
       if (!KNOWLEDGE_GRAPH[t.id]) {
         KNOWLEDGE_GRAPH[t.id] = {
@@ -814,7 +853,7 @@ try {
           name: t.name,
           subject: mappedSubject,
           grade: nodeGrade,
-          semester: t.semester || '',
+          semester: t.semester || (isElectiveSource ? '选择性必修' : ''),
           chapter: t.chapter || '',
           domain: t.domain || '',
           type: t.type || 'conceptual',
@@ -826,13 +865,13 @@ try {
             .filter(Boolean),
           prerequisites: depMap[t.id] || [],
           coreRule: t.description || t.name,
-          commonMistake: t.assessmentPrompt || (t.mastery_criteria && t.mastery_criteria.length > 0 ? `重点掌握：${t.mastery_criteria.join('；')}` : '在基本概念与运算步骤的严谨性上容易出现遗漏或符号错误。'),
+          commonMistake: meta.commonMistake,
           mastery_criteria: t.mastery_criteria || (Array.isArray(t.evidence) ? t.evidence : []),
           diagnostic_question: t.diagnostic_question || null,
           root_reason: t.root_reason || null,
           standards: t.standards || [],
-          teacherMnemonic: `牢牢掌握【${t.domain || t.name}】核心定义与标准解题步骤！`,
-          lifeAnalogy: `就像学习语言必须先背基础词汇一样，掌握${t.name}是解综合大题的敲门砖。`,
+          teacherMnemonic: meta.teacherMnemonic,
+          lifeAnalogy: meta.lifeAnalogy,
           feynmanChallenge: `能否用自己的话，向没有学过的人讲清楚${t.name}的核心内涵？`,
           foundationQuestion: t.diagnostic_question?.question || null,
           foundationAnswer: t.diagnostic_question?.answer || null,
@@ -1030,7 +1069,11 @@ function getGradeRank(gradeStr) {
 }
 
 function formatGradeLabel(grade, semester) {
-  const semStr = semester ? (semester === '上' || semester === 'up' ? '上学期' : '下学期') : '';
+  const semStr = semester
+    ? (semester === '上' || semester === 'up'
+      ? '上学期'
+      : (semester === '下' || semester === 'down' ? '下学期' : String(semester)))
+    : '';
   if (typeof grade === 'number' || /^\d+$/.test(String(grade))) {
     const g = Number(grade);
     if (g >= 1 && g <= 6) return `小学${g}年级${semStr}`;

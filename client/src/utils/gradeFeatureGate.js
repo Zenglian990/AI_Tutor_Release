@@ -79,9 +79,9 @@ export function isFeatureVisible(feature, grade, subject = '') {
     case 'essay':
       return subj === '' || subj === '语文';
 
-    // 英语听说情景对练：必须是英语学科或全部
+    // 英语听说情景对练：严守新课标 3 年级起开设英语，1-2 年级硬拦截（即使选“全部科目”也不展示）
     case 'englishRolePlay':
-      return subj === '' || subj === '英语';
+      return gradeNum >= 3 && (subj === '' || subj === '英语');
 
     // 数理化公式宝典：7-12 年级数理化学科；小学 1-6 年级严禁展示初中数理化公式手册
     case 'formulaHandbook':
@@ -165,6 +165,13 @@ export function getExamFeatureConfig(grade) {
       title: '中考真题阶段摸底卷',
       desc: '精选历年中考经典母题与变式演练，精准定位知识薄弱漏洞',
       cta: '摸底实测 →'
+    };
+  }
+  if (gradeNum <= 11) {
+    return {
+      title: '新高考同步重难点突破卷',
+      desc: '严格锁定本册已学章节边界，按新高考题型与采分点进行阶段重难点突破',
+      cta: '开考同步卷 →'
     };
   }
   return {

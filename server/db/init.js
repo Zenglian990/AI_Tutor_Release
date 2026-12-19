@@ -334,6 +334,12 @@ async function runMigrations(db) {
       await db.exec('INSERT OR IGNORE INTO schema_version (version) VALUES (19)');
     }
 
+    if (v < 20) {
+      await db.exec('CREATE INDEX IF NOT EXISTS idx_mistakes_profile_review ON mistakes(profile_id, next_review_date);');
+      await db.exec('CREATE INDEX IF NOT EXISTS idx_mistakes_profile_ts ON mistakes(profile_id, timestamp DESC);');
+      await db.exec('INSERT OR IGNORE INTO schema_version (version) VALUES (20)');
+    }
+
     await db.exec('COMMIT');
   } catch (err) {
     try {

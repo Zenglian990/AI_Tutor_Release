@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { authFetch, useAppStore } from '../store/useStore';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 export default function MembershipModal({ isOpen, onClose }) {
   const { currentProfile, membershipStatus, checkMembership } = useAppStore();
@@ -11,6 +12,7 @@ export default function MembershipModal({ isOpen, onClose }) {
   const [keyCodeInput, setKeyCodeInput] = useState('');
   const [redeeming, setRedeeming] = useState(false);
   const [redeemMsg, setRedeemMsg] = useState({ type: '', text: '' });
+  useModalBehavior(isOpen, onClose, { label: 'VIP 会员权益与激活中心' });
 
   useEffect(() => {
     if (isOpen) {
@@ -59,40 +61,53 @@ export default function MembershipModal({ isOpen, onClose }) {
   const daysRemaining = membershipStatus?.days_remaining || 0;
 
   return (
-    <div className="modal-overlay" style={{
-      position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-      background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(8px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '16px'
-    }}>
-      <div style={{
-        width: '100%', maxWidth: '680px', maxHeight: '90dvh', background: '#ffffff', color: '#0f172a',
-        borderRadius: '20px', overflow: 'hidden', display: 'flex', flexDirection: 'column',
-        boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.2)'
-      }}>
+    <div
+      className="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="曾练私教功能开放说明"
+      onClick={onClose}
+      style={{
+        position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+        background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(8px)',
+        display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 'var(--z-modal, 2000)',
+        padding: '12px', boxSizing: 'border-box'
+      }}
+    >
+      <div
+        className="membership-modal-card"
+        onClick={e => e.stopPropagation()}
+        style={{
+          width: '100%', maxWidth: '680px', maxHeight: '90dvh', background: '#ffffff', color: '#0f172a',
+          borderRadius: '20px', overflow: 'hidden', display: 'flex', flexDirection: 'column',
+          boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.2)'
+        }}
+      >
         {/* Header */}
         <div style={{
           background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 60%, #3730a3 100%)',
-          color: '#ffffff', padding: '22px 26px', display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+          color: '#ffffff', padding: '18px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexShrink: 0
         }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span style={{ fontSize: '1.6rem' }}>🎓</span>
-              <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, letterSpacing: '0.02em' }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '1.45rem', flexShrink: 0 }}>🎓</span>
+              <h2 style={{ margin: 0, fontSize: 'clamp(1rem, 4vw, 1.25rem)', fontWeight: 700, letterSpacing: '0.02em', lineHeight: 1.3 }}>
                 曾练私教 · 纯净全功能开放说明
               </h2>
             </div>
-            <div style={{ fontSize: '0.82rem', color: '#c7d2fe', marginTop: '6px' }}>
+            <div style={{ fontSize: '0.8rem', color: '#c7d2fe', marginTop: '5px' }}>
               专注打磨教学品质 · 1-12年级全学科教材真题智慧辅导
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="关闭功能开放说明"
             style={{
-              background: 'rgba(255,255,255,0.1)', border: 'none', color: '#e0e7ff',
-              width: '32px', height: '32px', borderRadius: '50%', fontSize: '1.1rem',
+              background: 'rgba(255,255,255,0.14)', border: 'none', color: '#e0e7ff',
+              width: '40px', height: '40px', borderRadius: '50%', fontSize: '1.15rem',
               cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              transition: 'background 0.2s'
+              flexShrink: 0, transition: 'background 0.2s'
             }}
           >
             ✕
@@ -127,8 +142,8 @@ export default function MembershipModal({ isOpen, onClose }) {
           </button>
         </div>
 
-        {/* Body Content */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '22px 26px' }}>
+        {/* Body Content（预留充足底部安全区，杜绝手机端滚到底被页脚遮挡） */}
+        <div style={{ flex: 1, overflowY: 'auto', padding: '18px 20px 110px' }}>
           {activeTab === 'overview' ? (
             /* Pure Free Educational Mode */
             <div>
@@ -136,23 +151,23 @@ export default function MembershipModal({ isOpen, onClose }) {
               <div style={{
                 background: 'linear-gradient(135deg, #f0fdf4, #dcfce7)',
                 border: '1px solid #86efac',
-                borderRadius: '12px', padding: '16px 20px', marginBottom: '20px',
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+                borderRadius: '12px', padding: '14px 16px', marginBottom: '18px',
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px'
               }}>
-                <div>
+                <div style={{ flex: '1 1 200px', minWidth: 0 }}>
                   <div style={{ fontSize: '0.82rem', color: '#15803d' }}>
                     当前学员档案：<b>{currentProfile?.name || '默认学员'}</b>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
                     <span style={{
-                      fontSize: '1.05rem', fontWeight: 'bold',
+                      fontSize: '1rem', fontWeight: 'bold',
                       color: '#166534'
                     }}>
-                      {isVip ? `👑 尊享全功能会员（剩余 ${daysRemaining} 天）` : '🌟 每台设备每日免费 30 次 AI 深度互动'}
+                      {isVip ? `👑 尊享全功能会员（剩余 ${daysRemaining} 天）` : '🌟 每日免费 30 次云端 AI 深度互动'}
                     </span>
                   </div>
                 </div>
-                <div style={{ textAlign: 'right', fontSize: '0.8rem', color: '#166534' }}>
+                <div style={{ fontSize: '0.78rem', color: '#166534', whiteSpace: 'nowrap', fontWeight: 600 }}>
                   {isVip ? '无限高速通道已开启' : '支持自带 Key 无限畅用'}
                 </div>
               </div>
@@ -185,7 +200,7 @@ export default function MembershipModal({ isOpen, onClose }) {
                     <span style={{ textAlign: 'center', color: '#10b981', fontWeight: 'bold' }}>✓ 每日免费30次 / 会员无限</span>
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', padding: '10px 14px', borderTop: '1px solid #f1f5f9' }}>
-                    <span>全国名校中高考真题母题库 (39,335+道)</span>
+                    <span>1–12 年级人教版教材同步与经典母题库</span>
                     <span style={{ textAlign: 'center', color: '#10b981', fontWeight: 'bold' }}>✓ 完整开放</span>
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', padding: '10px 14px', borderTop: '1px solid #f1f5f9' }}>
@@ -197,7 +212,7 @@ export default function MembershipModal({ isOpen, onClose }) {
                     <span style={{ textAlign: 'center', color: '#10b981', fontWeight: 'bold' }}>✓ 完整开放</span>
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', padding: '10px 14px', borderTop: '1px solid #f1f5f9' }}>
-                    <span>局域网 A4 真实打印机无线打印</span>
+                    <span>A4 错题卷高清排版、导出长图与打印</span>
                     <span style={{ textAlign: 'center', color: '#10b981', fontWeight: 'bold' }}>✓ 完整开放</span>
                   </div>
                 </div>

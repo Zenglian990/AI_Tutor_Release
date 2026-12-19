@@ -1,5 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { authFetch, getApiUrl } from '../store/useStore';
+import { authFetch } from '../store/useStore';
+import useModalBehavior from '../hooks/useModalBehavior';
+import {
+  adaptRankTierName,
+  adaptBadgeTitle,
+  isBadgeUnlocked,
+  adaptPeerTitle,
+  getPeerBondSectionTitle
+} from '../utils/gamificationLabels';
 
 /**
  * GamificationBadgeModal
@@ -9,94 +17,126 @@ export default function GamificationBadgeModal({
   isOpen,
   onClose,
   currentProfileId,
+  currentGrade = '7_up',
   studentName = '同学',
   onOpenStreakCalendar
 }) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [retrySeq, setRetrySeq] = useState(0);
+  useModalBehavior(isOpen, onClose, { label: '学霸段位与勋章成长殿堂' });
 
   useEffect(() => {
-    if (!isOpen) return;
-    let mounted = true;
+    if (!isOpen) return undefined;
+    const controller = new AbortController();
     async function fetchGamification() {
       setLoading(true);
+      setLoadError('');
       try {
-        const res = await authFetch(`/api/gamification/profile?profile_id=${encodeURIComponent(currentProfileId || 'default')}&student_name=${encodeURIComponent(studentName)}`);
-        if (res.ok) {
-          const json = await res.json();
-          if (mounted) setData(json);
-        }
+        const gradeParam = currentGrade ? `&grade=${encodeURIComponent(currentGrade)}` : '';
+        const res = await authFetch(`/api/gamification/profile?profile_id=${encodeURIComponent(currentProfileId || 'default')}&student_name=${encodeURIComponent(studentName)}${gradeParam}`, { signal: controller.signal });
+        if (!res.ok) throw new Error(`段位数据拉取失败 (${res.status})`);
+        const json = await res.json();
+        if (!controller.signal.aborted) setData(json);
       } catch (e) {
-        console.warn('Failed to load gamification profile:', e);
+        if (!controller.signal.aborted && e?.name !== 'AbortError') {
+          console.warn('Failed to load gamification profile:', e);
+          setData(null);
+          setLoadError(e.message || '无法加载学霸段位数据，请检查网络后重试');
+        }
       } finally {
-        if (mounted) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
     fetchGamification();
-    return () => { mounted = false; };
-  }, [isOpen, currentProfileId, studentName]);
+    return () => { controller.abort(); };
+  }, [isOpen, currentProfileId, currentGrade, studentName, retrySeq]);
 
   if (!isOpen) return null;
 
   const allBadgesCatalog = [
-    { name: '初露锋芒', icon: '🌱', desc: '开启第一次 AI 名师伴学探索' },
-    { name: '名师门徒', icon: '📜', desc: '践行苏格拉底分步引导不抄答案' },
-    { name: '草稿大师', icon: '📝', desc: '在演练草稿纸上动手推导演算' },
-    { name: '费曼小导师', icon: '🔄', desc: '成功向老师反向讲透一道题' },
-    { name: '错题粉碎机', icon: '🛡️', desc: '艾宾浩斯复盘消灭 5 道以上错题' },
-    { name: '黄金学者', icon: '🥇', desc: '学霸段位突破 600 分里程碑' }
+    { key: '初露锋芒', name: '初露锋芒', icon: '🌱', desc: '开启第一次 AI 名师伴学探索' },
+    { key: '名师门徒', name: '名师门徒', icon: '📜', desc: '践行苏格拉底分步引导不抄答案' },
+    { key: '草稿大师', name: '草稿大师', icon: '📝', desc: '在演练草稿纸上动手推导演算' },
+    { key: '费曼小导师', name: adaptBadgeTitle('费曼小导师', currentGrade), icon: '🔄', desc: '成功向老师反向讲透一道题' },
+    { key: '错题粉碎机', name: '错题粉碎机', icon: '🛡️', desc: '艾宾浩斯复盘消灭 5 道以上错题' },
+    { key: '黄金学者', name: '黄金学者', icon: '🥇', desc: '学霸段位突破 600 分里程碑' }
   ];
 
   return (
-    <div style={{
-      position: 'fixed',
-      top: 0, left: 0, width: '100vw', height: '100vh',
-      background: 'rgba(0, 0, 0, 0.75)',
-      backdropFilter: 'blur(10px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center',
-      zIndex: 1000
-    }}>
-      <div style={{
-        background: '#1e293b',
-        color: '#f8fafc',
-        width: '92%',
-        maxWidth: 'min(680px, calc(100vw - 16px))',
-        maxHeight: '90vh',
-        borderRadius: '24px',
-        boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        border: '1px solid rgba(245, 158, 11, 0.3)'
-      }}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="学霸心智段位与成长荣耀"
+      onClick={onClose}
+      style={{
+        position: 'fixed',
+        top: 0, left: 0, width: '100vw', height: '100dvh',
+        background: 'rgba(0, 0, 0, 0.75)',
+        backdropFilter: 'blur(10px)',
+        display: 'flex', justifyContent: 'center', alignItems: 'center',
+        zIndex: 'var(--z-modal, 2000)',
+        padding: '12px',
+        boxSizing: 'border-box'
+      }}
+    >
+      <div
+        className="badge-modal-card"
+        onClick={e => e.stopPropagation()}
+        style={{
+          background: '#1e293b',
+          color: '#f8fafc',
+          width: '100%',
+          maxWidth: 'min(680px, calc(100vw - 16px))',
+          maxHeight: '90dvh',
+          borderRadius: '24px',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          border: '1px solid rgba(245, 158, 11, 0.3)'
+        }}
+      >
         {/* Header */}
         <div style={{
-          padding: '20px 24px',
+          padding: '16px 20px',
           background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(234, 88, 12, 0.1))',
           borderBottom: '1px solid rgba(245, 158, 11, 0.2)',
           display: 'flex',
           justifyContent: 'space-between',
-          alignItems: 'center'
+          alignItems: 'center',
+          gap: '10px',
+          flexShrink: 0
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span style={{ fontSize: '2rem' }}>👑</span>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, color: '#fbbf24' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <span style={{ fontSize: '1.8rem', flexShrink: 0 }}>👑</span>
+            <div style={{ minWidth: 0 }}>
+              <h3 style={{ margin: 0, fontSize: 'clamp(0.98rem, 4vw, 1.15rem)', fontWeight: 800, color: '#fbbf24', lineHeight: 1.3 }}>
                 学霸心智段位与成长荣耀
               </h3>
-              <p style={{ margin: '3px 0 0 0', fontSize: '0.85rem', color: '#94a3b8' }}>
-                激发内在自驱力 · 拒绝死记硬背 · 越学越上瘾
+              <p style={{ margin: '3px 0 0 0', fontSize: '0.8rem', color: '#94a3b8' }}>
+                激发内在自驱力 · 拒绝死记硬背 · 养成每日专注好习惯
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="关闭学霸段位"
             style={{
-              background: 'transparent',
-              border: 'none',
+              background: 'rgba(148, 163, 184, 0.16)',
+              border: '1px solid rgba(148, 163, 184, 0.28)',
               color: '#94a3b8',
-              fontSize: '1.5rem',
-              cursor: 'pointer'
+              fontSize: '1.2rem',
+              cursor: 'pointer',
+              width: '40px',
+              height: '40px',
+              borderRadius: '10px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0
             }}
           >
             ✕
@@ -104,12 +144,26 @@ export default function GamificationBadgeModal({
         </div>
 
         {/* Content */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>
+        <div style={{ flex: 1, overflowY: 'auto', padding: '20px' }}>
           {loading ? (
             <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
               ⏳ 正在加载学霸段位数据...
             </div>
-          ) : data ? (
+          ) : loadError || !data ? (
+            <div style={{ textAlign: 'center', padding: '32px 16px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.35)', borderRadius: '14px' }}>
+              <div style={{ fontSize: '2rem', marginBottom: '8px' }}>⚠️</div>
+              <div style={{ color: '#f87171', fontSize: '0.92rem', marginBottom: '12px' }}>
+                {loadError || '暂未获取到段位成就数据，请重试。'}
+              </div>
+              <button
+                type="button"
+                onClick={() => setRetrySeq(s => s + 1)}
+                style={{ padding: '8px 18px', borderRadius: '10px', border: 'none', background: '#2563eb', color: '#ffffff', fontWeight: 700, cursor: 'pointer' }}
+              >
+                🔄 重新加载
+              </button>
+            </div>
+          ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
               {/* Rank Hero Banner */}
               <div style={{
@@ -141,10 +195,11 @@ export default function GamificationBadgeModal({
                   <div>
                     <div style={{ fontSize: '0.85rem', color: '#94a3b8' }}>当前学霸头衔</div>
                     <div style={{ fontSize: '1.4rem', fontWeight: 800, color: data.rankTier?.color || '#fbbf24' }}>
-                      {data.rankTier?.name || '青铜·求知学童'}
+                      {adaptRankTierName(data.rankTier?.name || '青铜·求知学童', currentGrade)}
                     </div>
-                    <div style={{ fontSize: '0.85rem', color: '#38bdf8', marginTop: '2px' }}>
-                      🔥 连续自律学习：<strong>{data.streakDays ?? 0}</strong> 天
+                    <div style={{ fontSize: '0.82rem', color: '#38bdf8', marginTop: '4px', display: 'flex', flexWrap: 'wrap', gap: '4px 8px' }}>
+                      <span style={{ whiteSpace: 'nowrap' }}>🎯 已复盘 <strong>{data.reviewedMistakesCount ?? 0}</strong> 题</span>
+                      <span style={{ whiteSpace: 'nowrap' }}>· 已消灭 <strong>{data.masteredMistakesCount ?? 0}</strong> 题</span>
                     </div>
                   </div>
                 </div>
@@ -224,7 +279,7 @@ export default function GamificationBadgeModal({
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <span style={{ fontSize: '1.4rem' }}>🧑‍🤝‍🧑</span>
                       <span style={{ fontSize: '0.95rem', fontWeight: 700, color: '#f1f5f9' }}>
-                        学伴小明羁绊：{data.streak.peerIntimacy.title}
+                        {getPeerBondSectionTitle(currentGrade)}：{adaptPeerTitle(data.streak.peerIntimacy.title, currentGrade)}
                       </span>
                     </div>
                     <span style={{
@@ -254,12 +309,12 @@ export default function GamificationBadgeModal({
 
               {/* Badges Matrix */}
               <div>
-                <h4 style={{ margin: '0 0 12px 0', fontSize: '1rem', color: '#cbd5e1' }}>
-                  🏅 已解锁成就勋章（真人名师教学法则）：
+                <h4 style={{ margin: '0 0 12px 0', fontSize: '0.96rem', color: '#cbd5e1' }}>
+                  🏅 已解锁成就勋章（名师法则）：
                 </h4>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
                   {allBadgesCatalog.map((b, idx) => {
-                    const isUnlocked = Array.isArray(data.badges) && data.badges.includes(b.name);
+                    const isUnlocked = isBadgeUnlocked(data.badges, b.key);
                     return (
                       <div
                         key={idx}
@@ -302,7 +357,7 @@ export default function GamificationBadgeModal({
                 🌟 <strong>名师心法提醒</strong>：真正的学霸不是做对了多少题，而是敢不敢在草稿纸上试错，能不能用自己的话把难题讲给别人听（费曼逆向挑战）！每一次动手推导都在为你积累段位能量！
               </div>
             </div>
-          ) : null}
+          )}
         </div>
       </div>
     </div>

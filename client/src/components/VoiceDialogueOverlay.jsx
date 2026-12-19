@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 /**
  * VoiceDialogueOverlay
@@ -17,7 +18,7 @@ export default function VoiceDialogueOverlay({
   studentName = '同学',
   currentQuestionText = '',
   liveSpokenText = '',
-  countdownSeconds = 8,
+  countdownSeconds = 15,
   onInterrupt,
   onCancel,
   onSubmitSpokenText
@@ -26,6 +27,7 @@ export default function VoiceDialogueOverlay({
   const [bargeInEnabled, setBargeInEnabled] = useState(true);
   const [liveMicLevel, setLiveMicLevel] = useState(0); // 0-100 mic energy
   const [autoInterrupted, setAutoInterrupted] = useState(false);
+  const [micUnavailable, setMicUnavailable] = useState(false);
 
   const audioCtxRef = useRef(null);
   const micStreamRef = useRef(null);
@@ -37,6 +39,7 @@ export default function VoiceDialogueOverlay({
   onSubmitSpokenRef.current = onSubmitSpokenText;
   const liveSpokenRef = useRef(liveSpokenText);
   liveSpokenRef.current = liveSpokenText;
+  useModalBehavior(isOpen, onCancel, { label: '面对面实时语音伴学' });
 
   // 1. 倒计时逻辑（归零自动提交已识别口述或触发递麦完成，不再卡死在 0s）
   useEffect(() => {
@@ -49,6 +52,9 @@ export default function VoiceDialogueOverlay({
             const spoken = String(liveSpokenRef.current || '').trim();
             if (spoken && onSubmitSpokenRef.current) {
               setTimeout(() => onSubmitSpokenRef.current(spoken), 0);
+            } else if (onInterruptRef.current) {
+              // 交由父组件判定是活跃录音自动截断提交（max_duration）还是空录温和收起
+              setTimeout(() => onInterruptRef.current('max_duration'), 0);
             }
             return 0;
           }
@@ -148,7 +154,11 @@ export default function VoiceDialogueOverlay({
 
         vadRafRef.current = requestAnimationFrame(checkVolume);
       } catch (err) {
-        // 静默降级为手动点击打断
+        // 明确降级为无麦克风/手动打断态，绝不伪装“随时张口可打断”
+        if (isSubscribed) {
+          setMicUnavailable(true);
+          setBargeInEnabled(false);
+        }
         console.warn('[VAD] Mic capture not permitted or supported:', err.message);
       }
     }
@@ -172,7 +182,7 @@ export default function VoiceDialogueOverlay({
   if (!isOpen) return null;
 
   return (
-    <div style={{
+    <div className="voice-dialogue-overlay" role="dialog" aria-modal="false" aria-label="名师面对面实时语音伴学" style={{
       position: 'fixed',
       bottom: '90px',
       left: '50%',
@@ -206,24 +216,29 @@ export default function VoiceDialogueOverlay({
             boxShadow: `0 0 10px ${mode === 'listening' ? '#38bdf8' : '#10b981'}`
           }} />
           <span style={{ fontWeight: '600', fontSize: '0.92rem', letterSpacing: '0.5px' }}>
-            {mode === 'speaking' && '🎙️ 名师正在语音讲解 (随时张口可打断)...'}
+            {mode === 'speaking' && (micUnavailable ? '🎙️ 名师正在语音讲解（未授权麦克风，可点下方打字提问）' : '🎙️ 名师正在语音讲解 (随时张口可打断)...')}
             {mode === 'listening' && `🎧 名师主动递麦，正在听【${studentName}】作答...`}
             {mode === 'processing' && '⚡ 名师正在思考与分析你的作答...'}
+            {mode === 'mic_error' && '🔇 未能启动麦克风，请在浏览器允许权限或直接打字提问'}
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
           {mode === 'speaking' && (
             <button
+              type="button"
+              className={`voice-overlay-barge-btn${bargeInEnabled ? ' active' : ''}`}
               onClick={() => setBargeInEnabled(b => !b)}
               style={{
                 background: bargeInEnabled ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.1)',
                 border: `1px solid ${bargeInEnabled ? '#10b981' : 'rgba(255, 255, 255, 0.2)'}`,
                 color: bargeInEnabled ? '#34d399' : '#94a3b8',
                 borderRadius: '12px',
-                padding: '2px 8px',
-                fontSize: '0.72rem',
-                cursor: 'pointer'
+                padding: '3px 9px',
+                fontSize: '0.74rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap'
               }}
               title="开启后张嘴说话自动打断名师播音"
             >
@@ -231,14 +246,22 @@ export default function VoiceDialogueOverlay({
             </button>
           )}
           <button
+            type="button"
+            className="voice-overlay-close-btn"
             onClick={onCancel}
+            aria-label="退出面对面语音流"
             style={{
-              background: 'transparent',
-              border: 'none',
+              background: 'rgba(148, 163, 184, 0.14)',
+              border: '1px solid rgba(148, 163, 184, 0.26)',
+              borderRadius: '10px',
               color: '#94a3b8',
-              fontSize: '1.2rem',
+              fontSize: '1.05rem',
               cursor: 'pointer',
-              padding: '2px 6px'
+              width: '32px',
+              height: '32px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
             }}
             title="退出面对面语音流"
           >
@@ -249,13 +272,13 @@ export default function VoiceDialogueOverlay({
 
       {/* Spoken Focus Sentence */}
       {currentQuestionText && (
-        <div style={{
+        <div className="voice-dialogue-focus-box" style={{
           background: 'rgba(255, 255, 255, 0.08)',
           borderRadius: '12px',
           padding: '10px 14px',
           fontSize: '0.9rem',
           lineHeight: '1.5',
-          color: '#e2e8f0',
+          color: 'var(--text-primary, #e2e8f0)',
           borderLeft: '4px solid #38bdf8'
         }}>
           <strong>名师焦点设问：</strong>
@@ -265,13 +288,13 @@ export default function VoiceDialogueOverlay({
 
       {/* Real-time Streaming Speech Input Box (边说边出字) */}
       {mode === 'listening' && (
-        <div style={{
+        <div className="voice-dialogue-listen-box" style={{
           background: 'rgba(56, 189, 248, 0.12)',
           border: '1px solid rgba(56, 189, 248, 0.35)',
           borderRadius: '12px',
           padding: '10px 14px',
           fontSize: '0.92rem',
-          color: '#7dd3fc',
+          color: 'var(--accent-color, #7dd3fc)',
           lineHeight: 1.5,
           display: 'flex',
           alignItems: 'center',
@@ -288,22 +311,24 @@ export default function VoiceDialogueOverlay({
       )}
 
       {/* Interactive Sound Wave / Status Bar */}
-      <div style={{
+      <div className="voice-overlay-footer" style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '8px',
         padding: '8px 12px',
         background: 'rgba(0, 0, 0, 0.25)',
         borderRadius: '14px'
       }}>
         {mode === 'speaking' && (
           <>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 180px', minWidth: 0 }}>
               <span className="voice-wave-bar"></span>
               <span className="voice-wave-bar wave-delay-1"></span>
               <span className="voice-wave-bar wave-delay-2"></span>
               <span className="voice-wave-bar wave-delay-3"></span>
-              <span style={{ fontSize: '0.8rem', color: '#94a3b8', marginLeft: '6px' }}>
+              <span className="voice-overlay-status-text" style={{ fontSize: '0.8rem', color: '#94a3b8', marginLeft: '6px' }}>
                 {bargeInEnabled && liveMicLevel > 15
                   ? `🎤 检测到声音 (${liveMicLevel}%)`
                   : '随时张口说话，老师自动停下听你说'}
@@ -311,16 +336,19 @@ export default function VoiceDialogueOverlay({
             </div>
             <button
               type="button"
+              className="voice-overlay-primary-action"
               onClick={onInterrupt}
               style={{
-                background: 'rgba(239, 68, 68, 0.85)',
-                color: '#fff',
+                background: 'rgba(239, 68, 68, 0.9)',
+                color: '#ffffff',
                 border: 'none',
                 borderRadius: '20px',
-                padding: '4px 12px',
+                padding: '6px 12px',
                 fontSize: '0.8rem',
                 cursor: 'pointer',
-                fontWeight: '600'
+                fontWeight: '600',
+                whiteSpace: 'nowrap',
+                flexShrink: 0
               }}
             >
               🛑 老师稍等，我来回答
@@ -330,28 +358,30 @@ export default function VoiceDialogueOverlay({
 
         {mode === 'listening' && (
           <>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 1 180px', minWidth: 0 }}>
               <span style={{
                 fontSize: '1.1rem',
                 animation: 'pulse 1s infinite'
               }}>🎙️</span>
-              <span style={{ fontSize: '0.86rem', color: '#38bdf8', fontWeight: '500' }}>
+              <span className="voice-overlay-listen-hint" style={{ fontSize: '0.86rem', color: '#38bdf8', fontWeight: '600' }}>
                 请直接大声说出你的思路（剩余 {timeLeft} 秒）
               </span>
             </div>
-            <div style={{ display: 'flex', gap: '6px' }}>
+            <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
               <button
                 type="button"
+                className="voice-overlay-primary-action"
                 onClick={onInterrupt}
                 style={{
                   background: '#2563eb',
-                  color: '#fff',
+                  color: '#ffffff',
                   border: 'none',
                   borderRadius: '16px',
-                  padding: '4px 12px',
+                  padding: '6px 12px',
                   fontSize: '0.8rem',
                   fontWeight: '600',
-                  cursor: 'pointer'
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap'
                 }}
               >
                 说完了，立即发送 ✔
@@ -361,7 +391,7 @@ export default function VoiceDialogueOverlay({
         )}
 
         {mode === 'processing' && (
-          <div style={{ fontSize: '0.84rem', color: '#cbd5e1', padding: '4px' }}>
+          <div className="voice-dialogue-processing-text" style={{ fontSize: '0.84rem', color: 'var(--text-primary, #cbd5e1)', padding: '4px' }}>
             🔄 语音已接收，名师正在根据你的回答生成专属点拨...
           </div>
         )}

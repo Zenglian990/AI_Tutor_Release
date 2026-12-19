@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 export const TEXTBOOK_EDITIONS = [
   { value: '人教版', label: '人教版 (PEP / 全国通用)' },
@@ -14,7 +15,7 @@ export const TEXTBOOK_EDITIONS = [
   { value: '鲁教版', label: '鲁教版 (山东)' },
   { value: '粤教版', label: '粤教版 (广东)' },
   { value: '教科版', label: '教科版 (JK)' },
-  { value: '华师大版', label: '华师大版 (HSD)' },
+  { value: '华东师大版', label: '华东师大版 (ECNU)' },
   { value: '西南大学版', label: '西南大学版 (西教版 2024新版)' },
   { value: '西师大版', label: '西师大版 (西师版 / 川渝旧版)' },
   { value: '仁爱版', label: '仁爱版 (英语)' },
@@ -26,15 +27,27 @@ export default function AddProfileModal({ isOpen, onClose, onConfirm }) {
   const [grade, setGrade] = useState('');
   const [edition, setEdition] = useState('人教版');
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  useModalBehavior(isOpen, onClose, { label: '新建学生档案' });
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!name.trim() || submitting) return;
+    if (submitting) return;
+    if (!name.trim()) {
+      setFormError('请填写孩子姓名或昵称');
+      return;
+    }
+    if (!grade) {
+      setFormError('请先选择孩子所在年级与册别（用于精准匹配人教版课标难度）');
+      return;
+    }
+    setFormError('');
     setSubmitting(true);
     try {
-      await Promise.resolve(onConfirm(name.trim(), grade || '7_up', edition));
+      await Promise.resolve(onConfirm(name.trim(), grade, edition));
       setName('');
       setGrade('');
       setEdition('人教版');
@@ -61,14 +74,21 @@ export default function AddProfileModal({ isOpen, onClose, onConfirm }) {
   ];
 
   return (
-    <div className="modal-overlay no-print" style={{
-      position: 'fixed', inset: 0,
-      background: 'rgba(15, 23, 42, 0.78)', backdropFilter: 'blur(8px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '12px', boxSizing: 'border-box'
-    }}>
-      <div className="glass-panel" style={{
-        width: '100%', maxWidth: 'min(420px, calc(100vw - 24px))', padding: '22px', borderRadius: '16px',
+    <div
+      className="modal-overlay no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label="创建新学生档案"
+        style={{
+          position: 'fixed', inset: 0,
+          background: 'rgba(15, 23, 42, 0.78)', backdropFilter: 'blur(8px)',
+          display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 'var(--z-modal, 2000)',
+          padding: '12px', boxSizing: 'border-box'
+        }}
+    >
+      <div className="glass-panel add-profile-modal-card" style={{
+        width: '100%', maxWidth: 'min(420px, calc(100vw - 24px))', maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto',
+        padding: '22px', borderRadius: '16px',
         border: '1px solid rgba(148, 163, 184, 0.25)', background: '#0f172a', color: '#f8fafc',
         boxShadow: '0 20px 25px -5px rgba(0,0,0,0.5)', display: 'flex', flexDirection: 'column', gap: '16px',
         boxSizing: 'border-box'
@@ -92,17 +112,23 @@ export default function AddProfileModal({ isOpen, onClose, onConfirm }) {
             />
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <label style={{ color: '#cbd5e1', fontSize: '0.875rem', fontWeight: 600 }}>选择年级 (1-12年级)</label>
+            <label style={{ color: '#cbd5e1', fontSize: '0.875rem', fontWeight: 600 }}>选择年级 (1-12年级) <span style={{ color: '#f87171' }}>*</span></label>
             <select
               aria-label="选择年级"
               value={grade}
-              onChange={e => setGrade(e.target.value)}
-              style={{ padding: '10px 14px', borderRadius: '8px', border: '1px solid #334155', background: '#1e293b', color: '#f8fafc', outline: 'none', fontSize: '0.95rem' }}
+              required
+              onChange={e => { setGrade(e.target.value); if (formError) setFormError(''); }}
+              style={{ padding: '10px 14px', borderRadius: '8px', border: `1px solid ${formError && !grade ? '#ef4444' : '#334155'}`, background: '#1e293b', color: '#f8fafc', outline: 'none', fontSize: '0.95rem' }}
             >
               {gradeOptions.map(o => (
                 <option key={o.value} value={o.value} style={{ background: '#1e293b', color: '#f8fafc' }}>{o.label}</option>
               ))}
             </select>
+            {formError && (
+              <div className="add-profile-error-alert" role="alert" style={{ color: '#fca5a5', fontSize: '0.82rem', fontWeight: 600 }}>
+                ⚠️ {formError}
+              </div>
+            )}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <label style={{ color: '#cbd5e1', fontSize: '0.875rem', fontWeight: 600 }}>选择教材版本</label>

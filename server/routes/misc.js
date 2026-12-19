@@ -18,12 +18,13 @@ const { getChapters } = require('../utils/dataLoader');
 const dbQueue = require('../services/dbQueue');
 const { extractClientAiHeaders, mapAiErrorToHttp } = require('../utils/aiHeaders');
 const { clampInt } = require('../utils/paramValidator');
-const { isVerifiedAdminRequest, isValidMasterApiToken, isWeakPinHash, isSetupSecretValid, generateParentSessionToken, ADMIN_SESSION_COOKIE } = require('../utils/adminAuth');
+const { isVerifiedAdminRequest, isValidMasterApiToken, isWeakPinHash, isSetupSecretValid, generateParentSessionToken, generateFamilySessionToken, ADMIN_SESSION_COOKIE } = require('../utils/adminAuth');
 const { resolveAuthorizedProfileId, buildCookieHeaderValue, appendSetCookie } = require('../middleware/auth');
-const { requireQuotaOrVip, hasByokKey, FREE_DAILY_AI_QUOTA } = require('../middleware/quota');
+const { requireQuotaOrVip, hasByokKey, resolveEffectiveVipStatus, countTodayFreeUsage, FREE_DAILY_AI_QUOTA } = require('../middleware/quota');
 const { extractLlmText } = require('../utils/jsonParser');
 const { getTodayString } = require('../services/streakService');
 const { pickSemesterVariantFallback } = require('../services/semesterFallbackBank');
+const { withUploadGuard } = require('../utils/uploadMiddleware');
 const dataUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 
 // Allowed audio MIME types
@@ -122,12 +123,12 @@ router.get('/system/network-info', async (req, res) => {
 // GET /api/system/version — Version and update info for client apps
 router.get('/system/version', (req, res) => {
   const pkg = require('../../package.json');
-  const currentVersion = pkg.version || '1.8.8';
+  const currentVersion = pkg.version || '1.9.5';
   const apkFileName = `AI_Tutor_v${currentVersion}.apk`;
   const githubRepo = 'Zenglian990/AI_Tutor_Release';
   res.json({
     version: currentVersion,
-    buildDate: '2026-12-08',
+    buildDate: '2026-12-17',
     appName: '曾练私教 (1-12年级)',
     minAppVersion: '1.0.0',
     hasUpdate: false,
@@ -135,7 +136,7 @@ router.get('/system/version', (req, res) => {
     apkFileName,
     apkDownloadUrl: `https://github.com/${githubRepo}/releases/download/v${currentVersion}/${apkFileName}`,
     releasePageUrl: `https://github.com/${githubRepo}/releases/tag/v${currentVersion}`,
-    releaseNotes: '2026.12 v1.8.8 真人全链路深度体验与数据安全根治版：修复流式切科历史覆写、Cloud Run 密钥挂载卷持久化与 VIP 恢复、免费额度公平计费、AI 出卷先解析后答案自洽校准、全学段全学科零错配与 8_up 枚举净化、360px 全弹窗零溢出与深浅墨水屏三态高对比度统一、Android APK 打印/存图/软键盘/双语语音真机闭环'
+    releaseNotes: '2026.12 v1.9.5 真人全链路零死角打磨版：彻底根治微信/WebView 面对面实时语音云端转写识别成功后自锁吞消息、取消或切档仍幽灵上传半截录音及8秒硬倒计时误杀连续口述3连环故障；打通7大核心互动工坊（算理教具/几何沙盘/代数演算/物理实验/化学实验/作文升格/英语口语）点击「带入课堂向名师请教」自动切入课堂开讲真闭环；清零浅色护眼与墨水屏残余死角（天天口算卡结算页高对比自适应、学情分享图预览自适应与安全导出、语音浮层浅色按钮高对比、跨年级考点星图360px窄屏防挤）；初高中段位勋章墙与连胜榜去低幼化自适应，并完善二胎删活跃档案后的学科越界清洗与前缀缓存彻底回收'
   });
 });
 
@@ -266,7 +267,7 @@ router.get('/chat-history/search', async (req, res) => {
       sql += ' AND ch.subject = ?';
       params.push(subject);
     }
-    sql += ' ORDER BY ch.timestamp DESC LIMIT 1000';
+    sql += ' ORDER BY ch.timestamp DESC LIMIT 120';
 
     const rows = await sqliteDb.all(sql, params);
 
@@ -393,31 +394,11 @@ router.get('/quota/status', async (req, res) => {
 
     if (sqliteDb) {
       try {
-        const familyIsolatedPids = Array.isArray(req.auth?.allowedProfileIds)
-          ? req.auth.allowedProfileIds.filter(p => p && p !== 'default')
-          : [];
-        const vipQueryPids = Array.from(new Set(
-          [quotaPid, ...familyIsolatedPids].filter(p => p && (p !== 'default' || quotaPid === 'default'))
-        ));
-        const placeholders = vipQueryPids.map(() => '?').join(', ');
-        const member = vipQueryPids.length > 0
-          ? await sqliteDb.get(
-              `SELECT tier, expire_at FROM memberships WHERE profile_id IN (${placeholders}) ORDER BY expire_at DESC LIMIT 1`,
-              vipQueryPids
-            )
-          : null;
-        if (member && member.tier && member.tier !== 'free' && member.expire_at) {
-          const expireMs = new Date(member.expire_at).getTime();
-          if (!Number.isNaN(expireMs) && expireMs > Date.now()) {
-            isVip = true;
-            vipDaysRemaining = Math.max(1, Math.ceil((expireMs - Date.now()) / (1000 * 60 * 60 * 24)));
-          }
-        }
-        const usageRow = await sqliteDb.get(
-          `SELECT COUNT(*) as cnt FROM api_usage WHERE profile_id = ? AND (status IS NULL OR status = 'success') AND date(timestamp, '+8 hours') = date('now', '+8 hours')`,
-          [quotaPid]
-        );
-        todayUsed = usageRow?.cnt || 0;
+        const vipStatus = await resolveEffectiveVipStatus(sqliteDb, req, quotaPid);
+        isVip = vipStatus.isVip;
+        vipDaysRemaining = vipStatus.days_remaining;
+        const usageInfo = await countTodayFreeUsage(sqliteDb, req, quotaPid);
+        todayUsed = usageInfo.todayUsed;
       } catch (qErr) {
         logger.warn('[QuotaStatus] Query warning:', qErr.message);
       }
@@ -506,51 +487,68 @@ router.post('/import/data', dataUpload.single('file'), async (req, res) => {
     const sqliteDb = getSqliteDb();
     if (!sqliteDb) return res.status(503).json({ error: "Database not ready" });
 
-    const importData = JSON.parse(req.file.buffer.toString('utf8'));
-    const { profile_id = 'default', mistakes = [], chat_history = [] } = importData;
-
-    // Process and insert mistakes (encrypt tags and avoid cross-profile ID hijacking)
-    for (const m of mistakes.slice(0, 1000)) {
-      await dbQueue.enqueue(async () => {
-        const encryptedQuery = encryptField(m.query || '');
-        const encryptedAnswer = encryptField(m.answer || '');
-        const encryptedReason = encryptField(m.reason || '');
-        const encryptedTags = encryptField(m.tags || '');
-
-        await sqliteDb.run(
-          `INSERT INTO mistakes 
-          (profile_id, timestamp, subject, grade, query, answer, reason, review_count, easiness_factor, next_review_date, last_interval, tags, source_info)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            profile_id, m.timestamp || new Date().toISOString(), m.subject || null, m.grade || null,
-            encryptedQuery, encryptedAnswer, encryptedReason,
-            m.review_count || 0, m.easiness_factor || 2.5, m.next_review_date || null, m.last_interval || 0, encryptedTags, m.source_info || null
-          ]
-        );
-      });
+    let importData;
+    try {
+      importData = JSON.parse(req.file.buffer.toString('utf8'));
+    } catch (parseErr) {
+      return res.status(400).json({ error: '导入文件不是合法的 JSON 格式', code: 'ERR_VALIDATION' });
     }
+    if (!importData || typeof importData !== 'object' || Array.isArray(importData)) {
+      return res.status(400).json({ error: '导入数据结构必须是 JSON 对象', code: 'ERR_VALIDATION' });
+    }
+    const { profile_id = 'default', mistakes = [], chat_history = [] } = importData;
+    if (!Array.isArray(mistakes) || !Array.isArray(chat_history)) {
+      return res.status(400).json({ error: 'mistakes 与 chat_history 字段必须为数组', code: 'ERR_VALIDATION' });
+    }
+    const safePid = typeof profile_id === 'string' && profile_id.trim() ? profile_id.trim().slice(0, 64) : 'default';
+    const safeMistakes = mistakes.slice(0, 1000).filter(m => m && typeof m === 'object');
+    const safeChats = chat_history.slice(0, 1000).filter(c => c && typeof c === 'object');
 
-    // Process and insert chat history (with FTS synchronization)
-    for (const c of chat_history.slice(0, 1000)) {
-      await dbQueue.enqueue(async () => {
-        const cleanText = String(c.text || '');
-        const encryptedText = encryptField(cleanText);
-        const grade = c.grade || 'unknown';
-        const subject = c.subject || 'unknown';
-        const resInsert = await sqliteDb.run(
-          `INSERT INTO chat_history (profile_id, grade, subject, role, text, timestamp) VALUES (?, ?, ?, ?, ?, ?)`,
-          [profile_id, grade, subject, c.role || 'user', encryptedText, c.timestamp || new Date().toISOString()]
-        );
-        if (resInsert?.lastID) {
+    await dbQueue.enqueue(async () => {
+      await sqliteDb.run('BEGIN IMMEDIATE TRANSACTION');
+      try {
+        for (const m of safeMistakes) {
+          const encryptedQuery = encryptField(String(m.query || ''));
+          const encryptedAnswer = encryptField(String(m.answer || ''));
+          const encryptedReason = encryptField(String(m.reason || ''));
+          const encryptedTags = encryptField(String(m.tags || ''));
+
           await sqliteDb.run(
-            'INSERT INTO chat_history_fts (chat_id, text) VALUES (?, ?)',
-            [resInsert.lastID, generateFtsIndexText(cleanText)]
+            `INSERT INTO mistakes 
+            (profile_id, timestamp, subject, grade, query, answer, reason, review_count, easiness_factor, next_review_date, last_interval, tags, source_info)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              safePid, m.timestamp || new Date().toISOString(), m.subject || null, m.grade || null,
+              encryptedQuery, encryptedAnswer, encryptedReason,
+              m.review_count || 0, m.easiness_factor || 2.5, m.next_review_date || null, m.last_interval || 0, encryptedTags, m.source_info || null
+            ]
           );
         }
-      });
-    }
 
-    res.json({ success: true, imported: { mistakes: mistakes.length, chat_history: chat_history.length } });
+        for (const c of safeChats) {
+          const cleanText = String(c.text || '');
+          const encryptedText = encryptField(cleanText);
+          const grade = c.grade || 'unknown';
+          const subject = c.subject || 'unknown';
+          const resInsert = await sqliteDb.run(
+            `INSERT INTO chat_history (profile_id, grade, subject, role, text, timestamp) VALUES (?, ?, ?, ?, ?, ?)`,
+            [safePid, grade, subject, c.role || 'user', encryptedText, c.timestamp || new Date().toISOString()]
+          );
+          if (resInsert?.lastID) {
+            await sqliteDb.run(
+              'INSERT INTO chat_history_fts (chat_id, text) VALUES (?, ?)',
+              [resInsert.lastID, generateFtsIndexText(cleanText)]
+            );
+          }
+        }
+        await sqliteDb.run('COMMIT');
+      } catch (txErr) {
+        try { await sqliteDb.run('ROLLBACK'); } catch (_) {}
+        throw txErr;
+      }
+    });
+
+    res.json({ success: true, imported: { mistakes: safeMistakes.length, chat_history: safeChats.length } });
   } catch (e) {
     logger.error("Data import error:", e);
     res.status(500).json({ error: "Failed to import data" });
@@ -567,26 +565,26 @@ router.post('/report/weekly', requireQuotaOrVip('weekly_report'), async (req, re
     if (!authCheck.ok) return res.status(authCheck.status || 403).json({ error: authCheck.error });
     const targetPid = authCheck.profileId;
     const parent_name = sanitizeName(req.body.parent_name, '家长');
-    const student_name = sanitizeName(req.body.student_name, '学生');
+    const student_name = sanitizeName(req.body.student_name, '同学');
     const safeGrade = formatGradeName(grade);
-    const gradeFilter = (grade && grade !== 'unknown') ? ` AND grade = ?` : '';
-    const gradeParams = (grade && grade !== 'unknown') ? [grade] : [];
+    const parentSalutation = parent_name === '家长' ? '各位家长' : `${parent_name}`;
+    const studentSalutation = student_name.endsWith('同学') ? student_name : `${student_name}同学`;
 
-    // 统一与家长远程视图口径：仅统计 role = 'user' 的真实互动轮次，并使用北京时间（UTC+8）
+    // 统一与 StatsDashboard / ParentRemoteDashboard 口径：统计该档案近 7 天全年级全科真实学习数据，避免切年级后周报错题归零打架
     const chatCount = await sqliteDb.get(
       `SELECT COUNT(*) as c FROM chat_history WHERE profile_id = ? AND role = 'user' AND datetime(timestamp, '+8 hours') >= datetime('now', '+8 hours', '-7 days')`,
       [targetPid]
     );
     const mistakeCount = await sqliteDb.get(
-      `SELECT COUNT(*) as c FROM mistakes WHERE profile_id = ? AND datetime(timestamp, '+8 hours') >= datetime('now', '+8 hours', '-7 days')` + gradeFilter,
-      [targetPid, ...gradeParams]
+      `SELECT COUNT(*) as c FROM mistakes WHERE profile_id = ? AND datetime(timestamp, '+8 hours') >= datetime('now', '+8 hours', '-7 days')`,
+      [targetPid]
     );
     const reviewedCountRow = await sqliteDb.get(
       `SELECT
          SUM(CASE WHEN COALESCE(review_count, 0) >= 1 THEN 1 ELSE 0 END) as reviewed,
          SUM(CASE WHEN COALESCE(review_count, 0) >= 3 THEN 1 ELSE 0 END) as mastered
-       FROM mistakes WHERE profile_id = ?` + gradeFilter,
-      [targetPid, ...gradeParams]
+       FROM mistakes WHERE profile_id = ?`,
+      [targetPid]
     );
     const reviewedNum = reviewedCountRow?.reviewed || 0;
     const masteredNum = reviewedCountRow?.mastered || 0;
@@ -596,7 +594,7 @@ router.post('/report/weekly', requireQuotaOrVip('weekly_report'), async (req, re
     const [bjY, bjM, bjD] = bjNowStr.split('-');
     const realDateCn = `${bjY}年${parseInt(bjM, 10)}月${parseInt(bjD, 10)}日`;
 
-    const prompt = `你是一位认真负责的"教导主任"，现在要给家长【${parent_name}】发一份关于他的孩子【${student_name}】（${safeGrade}）的【本周曾练私教学习周报】。
+    const prompt = `你是一位认真负责的"教导主任"，现在要给${parentSalutation}发一份关于孩子 ${studentSalutation}（当前学段：${safeGrade}）的【本周曾练私教学习周报】。
 
 本周客观数据如下（统计截止日期：${realDateCn}）：
 - 师生真实互动探讨轮次：${chatCount.c} 轮
@@ -607,11 +605,12 @@ router.post('/report/weekly', requireQuotaOrVip('weekly_report'), async (req, re
 包括：
 1. 本周学习数据总结
 2. 数据背后的学习状态分析（如互动轮次少或为 0 请如实说明并温和鼓励，绝不夸大虚构）
-3. 给家长（${parent_name}）的跟进建议
+3. 给${parentSalutation}的跟进建议
 
 要求：
 - 无需过于冗长，字数控制在300字左右即可，排版要精美（可以使用Emoji）。
-- 若文末有落款日期，必须严格写为【${realDateCn}】，严禁出现 "202X年X月X日" 或任何占位符！`;
+- 禁止出现“【同学】同学”或“家长【家长】”等生硬模板括号。
+- 若文末有落款日期，必须严格写为 ${realDateCn}，严禁出现 "202X年X月X日" 或任何占位符！`;
 
     let text;
     try {
@@ -642,12 +641,14 @@ router.post('/report/weekly', requireQuotaOrVip('weekly_report'), async (req, re
 - 累计复盘巩固错题：**${reviewedNum}** 题（已彻底消灭 **${masteredNum}** 题）
 
 ### 📝 学习状态分析
-本周【${student_name}】同学在【${safeGrade}】保持了清晰的学习记录。${chatCount.c > 0 ? '在对话中积极追问思考，敢于暴露知识薄弱点。' : '本周互动刚刚起步，建议每天安排 10–15 分钟启发式问答建立节奏。'}
+本周 ${studentSalutation} 在 ${safeGrade} 保持了清晰的学习记录。${chatCount.c > 0 ? '在对话中积极追问思考，敢于暴露知识薄弱点。' : '本周互动刚刚起步，建议每天安排 10–15 分钟启发式问答建立节奏。'}
 
 ### 💡 家长跟进建议
-建议家长【${parent_name}】周末陪伴孩子打印「周末错题清零 A4 卷」，对本周 **${mistakeCount.c}** 道错题做一次纸笔复盘，形成学—练—测闭环。
+${mistakeCount.c > 0
+  ? `建议${parentSalutation}周末陪伴孩子打印「周末错题清零 A4 卷」，对本周 **${mistakeCount.c}** 道错题做一次纸笔复盘，形成学—练—测闭环。`
+  : `本周暂未新增错题，整体保持着良好的学习准确率！建议${parentSalutation}继续鼓励孩子在日常练习后做一次「每日巩固自测」或温习历史错题本，保持稳定节奏。`}
 
-—— 教导主任 · ${realDateCn}`;
+—— 曾练私教教导主任 · ${realDateCn}`;
     }
 
     res.json({
@@ -723,8 +724,10 @@ ${chaptersStr}
 // Generate variation
 router.post('/generate-variation', requireQuotaOrVip('variation'), async (req, res) => {
   try {
-    const { query, answer, grade, subject } = req.body;
-    const targetPid = req.auth?.activeProfileId || 'default';
+    const { query, answer, grade, subject, profile_id } = req.body;
+    const authCheck = resolveAuthorizedProfileId(req, profile_id || req.query?.profile_id);
+    if (!authCheck.ok) return res.status(authCheck.status || 403).json({ error: authCheck.error });
+    const targetPid = authCheck.profileId;
     if (!query) return res.status(400).json({ error: "Query is required" });
     // Truncate inputs to prevent prompt injection via oversized content
     const safeQuery = String(query).slice(0, 500);
@@ -815,8 +818,10 @@ ${boundaryRule}
 // Grade variation
 router.post('/grade-variation', requireQuotaOrVip('grade_variation'), async (req, res) => {
   try {
-    const { question, solution, student_answer, grade } = req.body;
-    const targetPid = req.auth?.activeProfileId || 'default';
+    const { question, solution, student_answer, grade, profile_id } = req.body;
+    const authCheck = resolveAuthorizedProfileId(req, profile_id || req.query?.profile_id);
+    if (!authCheck.ok) return res.status(authCheck.status || 403).json({ error: authCheck.error });
+    const targetPid = authCheck.profileId;
     if (!question || !student_answer) return res.status(400).json({ error: "Missing fields" });
     // Truncate inputs to prevent prompt injection
     const safeQuestion = String(question).slice(0, 500);
@@ -907,21 +912,29 @@ function detectAudioMimeType(buffer, fallbackMime = 'audio/webm') {
   return fallbackMime;
 }
 
-// Transcribe audio
-router.post('/transcribe', requireQuotaOrVip('transcribe'), upload.single('audio'), verifyMultipartIntegrity, async (req, res) => {
+// Transcribe audio（withUploadGuard 前置，确保超限文件/非法 MIME 返规范 413/400 且支持 lang=en-* 英文精确转写）
+router.post('/transcribe', withUploadGuard(upload.single('audio')), requireQuotaOrVip('transcribe'), verifyMultipartIntegrity, async (req, res) => {
   try {
     const audioBuffer = req.file?.buffer;
     if (!audioBuffer) return res.status(400).json({ error: '没有提供音频文件' });
 
     // Validate audio file size
     if (audioBuffer.length > 10 * 1024 * 1024) {
-      return res.status(400).json({ error: '音频文件不能超过 10MB' });
+      return res.status(413).json({ error: '音频文件不能超过 10MB' });
     }
 
     const mimeType = detectAudioMimeType(audioBuffer, req.file?.mimetype || 'audio/webm');
     const base64Audio = audioBuffer.toString('base64');
+    const reqLang = String(req.body?.lang || 'zh-CN').trim().toLowerCase();
+    const isEnglish = reqLang.startsWith('en');
 
-    const prompt = `请精确将音频中的语音转录为中文文本。要求：
+    const prompt = isEnglish
+      ? `Please transcribe the spoken English in this audio accurately into English text.
+Rules:
+1. Output ONLY the exact transcribed English sentence(s) with proper English punctuation and capitalization.
+2. NEVER transliterate English into Chinese characters.
+3. If the audio is silent or unintelligible, return an empty string.`
+      : `请精确将音频中的语音转录为中文文本。要求：
 1. 仅输出识别得到的纯文本内容，严禁任何前导或后导的说明、标点符号。
 2. 若无声音或听不清，仅返回空字符串。
 3. 自动纠正普通话常见同音错字，保持语句通顺完整。`;
@@ -971,18 +984,34 @@ setInterval(() => {
   }
 }, 10 * 60 * 1000).unref();
 
-function getFamilyLockKey(req) {
+function resolveFamilyLockProfile(req, res) {
   const requestedPid = req.body?.profile_id || req.query?.profile_id;
-  const authCheck = req.auth ? resolveAuthorizedProfileId(req, requestedPid) : null;
-  const pid = (authCheck?.ok && authCheck.profileId)
-    ? authCheck.profileId
-    : (req.auth?.activeProfileId || String(requestedPid || 'default').trim() || 'default');
-  return String(pid).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+  if (req.auth && !req.auth.isAdmin) {
+    const authCheck = resolveAuthorizedProfileId(req, requestedPid);
+    if (!authCheck.ok) {
+      if (res) {
+        res.status(authCheck.status || 403).json({
+          error: authCheck.error || '无权操作他人学习档案的家庭家长锁',
+          code: 'ERR_FORBIDDEN'
+        });
+      }
+      return null;
+    }
+    return String(authCheck.profileId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+  }
+  const fallback = req.auth?.activeProfileId || String(requestedPid || 'default').trim() || 'default';
+  return String(requestedPid || fallback).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+}
+
+function getFamilyLockKey(req) {
+  const resolved = resolveFamilyLockProfile(req, null);
+  return resolved || String(req.auth?.activeProfileId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
 }
 
 function checkFamilyPinRateLimit(req, res, next) {
+  const pid = resolveFamilyLockProfile(req, res);
+  if (!pid) return;
   const ip = req.ip || req.connection?.remoteAddress || 'unknown';
-  const pid = getFamilyLockKey(req);
   const bucketKey = `${ip}:${pid}`;
   const now = Date.now();
   if (familyPinAttempts.size > 10000) familyPinAttempts.clear();
@@ -1004,15 +1033,17 @@ function checkFamilyPinRateLimit(req, res, next) {
   familyPinAttempts.set(bucketKey, entry);
   req._familyPinAttemptEntry = entry;
   req._familyPinBucketKey = bucketKey;
+  req._familyLockPid = pid;
   next();
 }
 
-// GET /api/family/pin-status — 查询当前家庭档案的家长锁状态（绝不要求站长初始化密钥）
+// GET /api/family/pin-status — 查询当前家庭档案的家长锁状态（绝不要求站长初始化密钥，严格归属隔离）
 router.get('/family/pin-status', async (req, res) => {
   try {
     const sqliteDb = getSqliteDb();
     if (!sqliteDb) return res.status(503).json({ error: 'Database not ready' });
-    const pid = getFamilyLockKey(req);
+    const pid = resolveFamilyLockProfile(req, res);
+    if (!pid) return;
     const pinRow = await sqliteDb.get('SELECT value FROM system_settings WHERE key = ?', [`family_pin:${pid}`]);
     const secRow = await sqliteDb.get('SELECT value FROM system_settings WHERE key = ?', [`family_sec:${pid}`]);
     const hasValidPin = Boolean(pinRow && pinRow.value && !isWeakPinHash(pinRow.value));
@@ -1045,12 +1076,13 @@ router.get('/family/pin-status', async (req, res) => {
   }
 });
 
-// POST /api/family/pin — 设置或修改家庭家长 6 位 PIN 与密保（首次无需站长密钥，修改需验证原 PIN）
-router.post('/family/pin', async (req, res) => {
+// POST /api/family/pin — 设置或修改家庭家长 6 位 PIN 与密保（首次无需站长密钥，修改需验证原 PIN 且受频控防爆破保护）
+router.post('/family/pin', checkFamilyPinRateLimit, async (req, res) => {
   try {
     const sqliteDb = getSqliteDb();
     if (!sqliteDb) return res.status(503).json({ error: 'Database not ready' });
-    const pid = getFamilyLockKey(req);
+    const pid = req._familyLockPid || resolveFamilyLockProfile(req, res);
+    if (!pid) return;
     const { pin_hash, security_answer_hash, current_pin_hash } = req.body || {};
     if (!pin_hash || typeof pin_hash !== 'string') {
       return res.status(400).json({ error: '请提供 6 位安全密码哈希' });
@@ -1069,7 +1101,19 @@ router.post('/family/pin', async (req, res) => {
       const inputBuf = Buffer.from(String(current_pin_hash));
       const matched = savedBuf.length === inputBuf.length && crypto.timingSafeEqual(savedBuf, inputBuf);
       if (!matched) {
-        return res.status(401).json({ error: '原家庭家长密码不正确，无法修改。' });
+        if (req._familyPinAttemptEntry) req._familyPinAttemptEntry.count += 1;
+        const count = req._familyPinAttemptEntry?.count || 1;
+        const remaining = Math.max(0, 5 - count);
+        if (count >= 5) {
+          const retryAfter = Math.max(1, Math.ceil(((req._familyPinAttemptEntry?.resetTime || Date.now()) - Date.now()) / 1000));
+          return res.status(429).json({
+            locked: true,
+            retry_after_seconds: retryAfter,
+            remaining_attempts: 0,
+            error: `原家庭家长密码尝试次数过多，请在 ${retryAfter} 秒后重试`
+          });
+        }
+        return res.status(401).json({ error: `原家庭家长密码不正确，无法修改（还可尝试 ${remaining} 次）。`, remaining_attempts: remaining });
       }
     } else if (!security_answer_hash || !String(security_answer_hash).includes(':')) {
       return res.status(400).json({ error: '首次设置家庭家长密码必须同时设置密保问题与答案，便于后续找回。' });
@@ -1088,19 +1132,22 @@ router.post('/family/pin', async (req, res) => {
       }
     });
 
-    return res.json({ success: true, scope: 'family', profile_id: pid });
+    if (req._familyPinAttemptEntry) req._familyPinAttemptEntry.count = 0;
+    const session_token = generateFamilySessionToken(pid, 1800);
+    return res.json({ success: true, scope: 'family', profile_id: pid, session_token, expires_in_seconds: 1800 });
   } catch (e) {
     logger.error('Failed to save family PIN:', e);
     return res.status(500).json({ error: '保存家庭家长密码失败' });
   }
 });
 
-// POST /api/family/verify-pin — 验证家庭家长 6 位 PIN
+// POST /api/family/verify-pin — 验证家庭家长 6 位 PIN 并签发 30 分钟 HMAC 家庭会话令牌
 router.post('/family/verify-pin', checkFamilyPinRateLimit, async (req, res) => {
   try {
     const sqliteDb = getSqliteDb();
     if (!sqliteDb) return res.status(503).json({ error: 'Database not ready' });
-    const pid = getFamilyLockKey(req);
+    const pid = req._familyLockPid || resolveFamilyLockProfile(req, res);
+    if (!pid) return;
     const { pin_hash } = req.body || {};
     if (!pin_hash || typeof pin_hash !== 'string') {
       return res.status(400).json({ valid: false, error: '请输入 6 位家长密码' });
@@ -1119,7 +1166,8 @@ router.post('/family/verify-pin', checkFamilyPinRateLimit, async (req, res) => {
     const isValid = savedBuf.length === inputBuf.length && crypto.timingSafeEqual(savedBuf, inputBuf);
     if (isValid) {
       if (req._familyPinAttemptEntry) req._familyPinAttemptEntry.count = 0;
-      return res.json({ valid: true, scope: 'family', profile_id: pid });
+      const session_token = generateFamilySessionToken(pid, 1800);
+      return res.json({ valid: true, scope: 'family', profile_id: pid, session_token, expires_in_seconds: 1800 });
     }
     if (req._familyPinAttemptEntry) req._familyPinAttemptEntry.count += 1;
     const count = req._familyPinAttemptEntry?.count || 1;
@@ -1150,7 +1198,8 @@ router.post('/family/reset-pin', checkFamilyPinRateLimit, async (req, res) => {
   try {
     const sqliteDb = getSqliteDb();
     if (!sqliteDb) return res.status(503).json({ error: 'Database not ready' });
-    const pid = getFamilyLockKey(req);
+    const pid = req._familyLockPid || resolveFamilyLockProfile(req, res);
+    if (!pid) return;
     const { question_id, answer_hash, new_pin_hash } = req.body || {};
     if (!question_id || !answer_hash || !new_pin_hash) {
       return res.status(400).json({ error: '请填写完整的密保答案与新密码' });
@@ -1178,7 +1227,8 @@ router.post('/family/reset-pin', checkFamilyPinRateLimit, async (req, res) => {
       );
     });
     if (req._familyPinAttemptEntry) req._familyPinAttemptEntry.count = 0;
-    return res.json({ success: true, scope: 'family', profile_id: pid });
+    const session_token = generateFamilySessionToken(pid, 1800);
+    return res.json({ success: true, scope: 'family', profile_id: pid, session_token, expires_in_seconds: 1800 });
   } catch (e) {
     logger.error('Failed to reset family PIN:', e);
     return res.status(500).json({ error: '重置家庭家长密码失败' });
@@ -1495,9 +1545,11 @@ router.post('/admin/anti-cheat', async (req, res) => {
     const { locked } = req.body;
     const sqliteDb = getSqliteDb();
     if (!sqliteDb) return res.status(503).json({ error: "Database not ready" });
-    await sqliteDb.run(
-      "INSERT INTO system_settings (key, value) VALUES ('parent_anti_cheat_locked', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-      [locked ? 'true' : 'false']
+    await dbQueue.enqueue(() =>
+      sqliteDb.run(
+        "INSERT INTO system_settings (key, value) VALUES ('parent_anti_cheat_locked', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [locked ? 'true' : 'false']
+      )
     );
     res.json({ success: true, locked: !!locked });
   } catch (e) {

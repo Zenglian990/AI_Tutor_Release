@@ -5,10 +5,13 @@ import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
 import html2canvas from 'html2canvas';
 import { saveOrShareImage } from '../utils/nativeShare';
+import { computeSafeHtml2CanvasScale } from '../utils/image';
 import { preprocessLatex } from '../utils/math';
 import { formatGrade, getApiUrl, authFetch } from '../store/useStore';
 import { eraseHandwritingAndRestorePaper } from '../utils/documentEnhancer';
 import ParentalGate from './ParentalGate';
+import useModalBehavior from '../hooks/useModalBehavior';
+import { safeLocalStorageSet } from '../utils/safeStorage';
 
 /**
  * Component-level error boundary for mathematical expression rendering.
@@ -170,6 +173,8 @@ function QuestionImageWithEraser({ imageUrl, eraseHandwriting }) {
  * 3. 【错题靶向筛选】：支持全卷打印与仅打印失分错题（薄弱点集中重练）
  * 4. 【标准考卷排版】：密封线、考生信息栏、赋分明细、公式级 LaTeX 排版、防反光纯白打印优化
  */
+const EMPTY_QUESTIONS = [];
+
 function A4PrintModalInner({
   isOpen,
   onClose,
@@ -177,11 +182,12 @@ function A4PrintModalInner({
   studentName = '同学',
   grade = '7_up',
   subject = '数学',
-  questions = [],
+  questions = EMPTY_QUESTIONS,
   initialMode = 'blank_student',
   initialFilter = 'all'
 }) {
   const [autoLoadedMistakes, setAutoLoadedMistakes] = useState([]);
+  useModalBehavior(isOpen, onClose, { label: 'A4 纸质周清试卷打印预览' });
   const [loadingAutoMistakes, setLoadingAutoMistakes] = useState(false);
   const [variantProgressText, setVariantProgressText] = useState('');
   const [printMode, setPrintMode] = useState(initialMode); // 'blank_student' | 'with_answers'
@@ -191,11 +197,15 @@ function A4PrintModalInner({
   const [exportingImage, setExportingImage] = useState(false);
   const [exportSuccessMsg, setExportSuccessMsg] = useState('');
   const [copySuccessMsg, setCopySuccessMsg] = useState('');
+  const [actionErrorMsg, setActionErrorMsg] = useState('');
   const [previewModalImg, setPreviewModalImg] = useState(null);
   const [showGate, setShowGate] = useState(false);
   const [orgName, setOrgName] = useState('曾练私教中心');
   const [showOrgInput, setShowOrgInput] = useState(false);
+  const [mobileToolsExpanded, setMobileToolsExpanded] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth > 640));
   const [showNetworkPrinterModal, setShowNetworkPrinterModal] = useState(false);
+  useModalBehavior(showNetworkPrinterModal, () => setShowNetworkPrinterModal(false), { label: '局域网网络打印机配置' });
+  useModalBehavior(Boolean(previewModalImg), () => setPreviewModalImg(null), { label: '高清试卷长图预览' });
   const [printerIp, setPrinterIp] = useState(() => {
     try {
       return localStorage.getItem('printer_lan_ip') || '192.168.1.200';
@@ -258,18 +268,26 @@ function A4PrintModalInner({
     }
   ];
 
-  // 当从首页入口直接打开（未显式传入 questions）时，自动拉取当前孩子的真实错题本，彻底消除“有错题却空卷”
+  // 当从首页入口直接打开（未显式传入 questions）时，自动拉取当前孩子的真实错题本，彻底消除“有错题却空卷”与默认空数组无限 429 风暴
+  const hasExplicitQuestions = Array.isArray(questions) && questions.length > 0;
   useEffect(() => {
-    if (!isOpen) return;
-    if (Array.isArray(questions) && questions.length > 0) return;
+    if (!isOpen || hasExplicitQuestions) return;
     let active = true;
+    const controller = new AbortController();
     setLoadingAutoMistakes(true);
-    authFetch(`/api/mistakes?profile_id=${encodeURIComponent(profileId || 'default')}`)
+    authFetch(`/api/mistakes?profile_id=${encodeURIComponent(profileId || 'default')}`, { signal: controller.signal })
       .then(r => (r.ok ? r.json() : { mistakes: [] }))
       .then(data => {
         if (!active) return;
         const list = Array.isArray(data?.mistakes) ? data.mistakes : (Array.isArray(data) ? data : []);
-        const sameSubj = subject ? list.filter(m => !m.subject || m.subject === subject) : list;
+        const getSubjFamily = (s) => {
+          const t = String(s || '').trim();
+          if (t === '生物' || t === '生物学') return 'bio';
+          if (t === '道德与法治' || t === '道法' || t === '思想政治' || t === '政治') return 'politics';
+          return t;
+        };
+        const targetSubjFamily = getSubjFamily(subject);
+        const sameSubj = targetSubjFamily ? list.filter(m => !m.subject || getSubjFamily(m.subject) === targetSubjFamily) : list;
         const chosen = (sameSubj.length > 0 ? sameSubj : list).slice(0, 12);
         const mapped = chosen.map((m, idx) => ({
           id: m.id || idx + 1,
@@ -291,8 +309,11 @@ function A4PrintModalInner({
       .finally(() => {
         if (active) setLoadingAutoMistakes(false);
       });
-    return () => { active = false; };
-  }, [isOpen, questions, profileId, subject]);
+    return () => {
+      active = false;
+      try { controller.abort(); } catch {}
+    };
+  }, [isOpen, hasExplicitQuestions, profileId, subject]);
 
   const hasExternalQuestions = Array.isArray(questions) && questions.length > 0;
   const rawList = useMemo(
@@ -431,10 +452,11 @@ function A4PrintModalInner({
         document.execCommand('copy');
         document.body.removeChild(ta);
       }
+      setActionErrorMsg('');
       setCopySuccessMsg('📋 全卷题目已成功复制到剪贴板！可直接粘贴至微信、QQ或备忘录打印。');
       setTimeout(() => setCopySuccessMsg(''), 5000);
     } catch (e) {
-      alert('复制失败，请在下方预览区手动复制题目');
+      setActionErrorMsg('剪贴板受限，复制失败，请在下方预览区手动选中题目文本复制。');
     }
   };
 
@@ -442,9 +464,11 @@ function A4PrintModalInner({
     if (!sheetRef.current || exportingImage) return;
     setExportingImage(true);
     setExportSuccessMsg('');
+    setActionErrorMsg('');
     try {
+      const safeScale = computeSafeHtml2CanvasScale(sheetRef.current, 2);
       const canvas = await html2canvas(sheetRef.current, {
-        scale: 2, // 2x resolution for crisp 300dpi printing
+        scale: safeScale, // 动态限制最大画布总像素，杜绝超长多题 A4 卷在 iOS/Android 上爆上限导白图
         useCORS: true,
         backgroundColor: '#ffffff',
         logging: false
@@ -465,7 +489,7 @@ function A4PrintModalInner({
       setTimeout(() => setExportSuccessMsg(''), 7000);
     } catch (err) {
       console.error('Export image failed:', err);
-      alert('导出长图失败，建议直接使用“复制全卷纯文本”或系统打印');
+      setActionErrorMsg('导出高清长图失败，建议使用“复制纯文本”或桌面端系统打印功能。');
     } finally {
       setExportingImage(false);
     }
@@ -473,14 +497,14 @@ function A4PrintModalInner({
 
   const handleNetworkDirectPrint = async () => {
     if (!printerIp || !printerIp.trim()) {
-      alert('请输入打印机局域网 IP 地址');
+      setPrinterMsg('❌ 请输入打印机局域网 IP 地址（例如 192.168.1.200）');
       return;
     }
     setPrinterSending(true);
     setPrinterMsg('');
     try {
-      localStorage.setItem('printer_lan_ip', printerIp.trim());
-      localStorage.setItem('printer_lan_port', printerPort.trim());
+      safeLocalStorageSet('printer_lan_ip', printerIp.trim());
+      safeLocalStorageSet('printer_lan_port', printerPort.trim());
       const res = await authFetch(`${getApiUrl()}/api/printer/print-ipp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -527,11 +551,17 @@ function A4PrintModalInner({
       display: 'flex',
       justifyContent: 'center',
       alignItems: 'center',
-      zIndex: 1000
+      zIndex: 'var(--z-modal, 2000)'
     }}>
       {/* Dynamic Print Stylesheet for true A4 physical output */}
       <style>{`
-        @media (max-width: 640px) {
+        .a4-mobile-singlecol-tip {
+          display: none;
+        }
+        .a4-mobile-tools-toggle {
+          display: none;
+        }
+        @media screen and (max-width: 640px) {
           .a4-print-toolbar {
             padding: 8px 10px !important;
             max-height: none !important;
@@ -540,6 +570,45 @@ function A4PrintModalInner({
           }
           .a4-print-toolbar p {
             display: none !important;
+          }
+          .a4-mobile-tools-toggle {
+            display: inline-flex !important;
+          }
+          .a4-secondary-tools-drawer.a4-collapsed-mobile {
+            display: none !important;
+          }
+          .a4-preview-scroll-area {
+            padding: 10px 8px !important;
+            overflow-x: hidden !important;
+          }
+          .printable-a4-sheet {
+            padding: 16px 14px 28px 14px !important;
+            min-height: auto !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+          }
+          .a4-sealing-line {
+            display: none !important;
+          }
+          .a4-two-column-grid,
+          .a4-hengshui-dual-grid {
+            display: flex !important;
+            flex-direction: column !important;
+            grid-template-columns: 1fr !important;
+            column-count: 1 !important;
+            gap: 14px !important;
+          }
+          .a4-hengshui-left-col {
+            border-right: none !important;
+            padding-right: 0 !important;
+            border-bottom: 1.5px dashed #94a3b8 !important;
+            padding-bottom: 14px !important;
+          }
+          .a4-hengshui-right-col {
+            padding-left: 0 !important;
+          }
+          .a4-mobile-singlecol-tip {
+            display: flex !important;
           }
         }
         @media print {
@@ -598,7 +667,7 @@ function A4PrintModalInner({
         }
       `}</style>
 
-      <div className="a4-print-dialog" style={{
+      <div className="a4-print-dialog" role="dialog" aria-modal="true" aria-label="A4 纸质试卷打印" style={{
         background: '#fff',
         width: '95%',
         maxWidth: '960px',
@@ -626,7 +695,7 @@ function A4PrintModalInner({
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span style={{ fontSize: '1.25rem', flexShrink: 0 }}>📑</span>
                 <h3 style={{ margin: 0, color: '#0f172a', fontSize: 'clamp(0.95rem, 3.6vw, 1.12rem)', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  纸屏融合：A4 靶向周清试卷排版（周末错题清零卷）
+                  A4 靶向周清试卷排版
                 </h3>
               </div>
               <p className="a4-toolbar-subtitle" style={{ margin: '3px 0 0 0', fontSize: '0.82rem', color: '#64748b' }}>
@@ -656,7 +725,7 @@ function A4PrintModalInner({
 
           {/* Mode & Filter Toggles */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', width: '100%' }}>
-            {/* Mode Selector（移动端紧凑横向滑动不挤压按钮） */}
+            {/* Mode Selector（移动端紧凑横向胶囊） */}
             <div style={{ display: 'flex', flexWrap: 'wrap', background: '#e2e8f0', padding: '4px', borderRadius: '8px', gap: '4px', width: '100%', boxSizing: 'border-box' }}>
               <button
                 onClick={() => setPrintMode('blank_student')}
@@ -664,7 +733,7 @@ function A4PrintModalInner({
                   background: printMode === 'blank_student' ? '#2563eb' : 'transparent',
                   color: printMode === 'blank_student' ? '#fff' : '#475569',
                   border: 'none',
-                  padding: '6px 9px',
+                  padding: '5px 8px',
                   borderRadius: '6px',
                   fontSize: '0.78rem',
                   fontWeight: 600,
@@ -682,7 +751,7 @@ function A4PrintModalInner({
                   background: printMode === 'hengshui_dual_column' ? '#7c3aed' : 'transparent',
                   color: printMode === 'hengshui_dual_column' ? '#fff' : '#475569',
                   border: 'none',
-                  padding: '6px 9px',
+                  padding: '5px 8px',
                   borderRadius: '6px',
                   fontSize: '0.78rem',
                   fontWeight: 600,
@@ -700,7 +769,7 @@ function A4PrintModalInner({
                   background: printMode === 'with_answers' ? '#059669' : 'transparent',
                   color: printMode === 'with_answers' ? '#fff' : '#475569',
                   border: 'none',
-                  padding: '6px 9px',
+                  padding: '5px 8px',
                   borderRadius: '6px',
                   fontSize: '0.78rem',
                   fontWeight: 600,
@@ -713,6 +782,9 @@ function A4PrintModalInner({
                 📖 答案详析卷
               </button>
             </div>
+
+            {/* 移动端默认收起的次要排版开关区，确保 360px 首屏直接露出试卷题目 */}
+            <div className={`a4-secondary-tools-drawer${mobileToolsExpanded ? '' : ' a4-collapsed-mobile'}`} style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', width: '100%' }}>
 
             {printMode === 'hengshui_dual_column' && missingDualVariantQuestions.length > 0 && (
               <button
@@ -872,8 +944,33 @@ function A4PrintModalInner({
               )}
             </div>
 
-            {/* Primary Export & Print Action Row（移动端 2×2 网格 100% 在视口内零飞出） */}
-            <div className="a4-action-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', width: '100%' }}>
+            </div>
+
+            {/* Primary Export & Print Action Row（移动端单行紧凑核心按钮 + 展开排版设置） */}
+            <div className="a4-action-row" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', width: '100%' }}>
+              {/* Mobile Secondary Tools Drawer Toggle */}
+              <button
+                type="button"
+                className="a4-mobile-tools-toggle"
+                onClick={() => setMobileToolsExpanded(v => !v)}
+                aria-expanded={mobileToolsExpanded}
+                style={{
+                  background: mobileToolsExpanded ? '#e2e8f0' : '#ffffff',
+                  color: '#334155',
+                  border: '1px solid #cbd5e1',
+                  padding: '6px 10px',
+                  borderRadius: '8px',
+                  fontWeight: '700',
+                  cursor: 'pointer',
+                  alignItems: 'center',
+                  gap: '4px',
+                  fontSize: '0.78rem',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                {mobileToolsExpanded ? '▲ 收起设置' : '⚙️ 排版设置'}
+              </button>
+
               {/* Print Trigger */}
               <button
                 onClick={handlePrint}
@@ -881,14 +978,15 @@ function A4PrintModalInner({
                   background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
                   color: '#fff',
                   border: 'none',
-                  padding: '7px 14px',
+                  padding: '6px 12px',
                   borderRadius: '8px',
                   fontWeight: '700',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '5px',
-                  fontSize: '0.84rem',
+                  gap: '4px',
+                  fontSize: '0.8rem',
+                  whiteSpace: 'nowrap',
                   boxShadow: '0 4px 12px rgba(37, 99, 235, 0.35)'
                 }}
               >
@@ -904,14 +1002,15 @@ function A4PrintModalInner({
                   background: exportingImage ? '#059669' : 'linear-gradient(135deg, #059669, #10b981)',
                   color: '#fff',
                   border: 'none',
-                  padding: '7px 14px',
+                  padding: '6px 12px',
                   borderRadius: '8px',
                   fontWeight: '700',
                   cursor: exportingImage ? 'wait' : 'pointer',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '5px',
-                  fontSize: '0.84rem',
+                  gap: '4px',
+                  fontSize: '0.8rem',
+                  whiteSpace: 'nowrap',
                   boxShadow: '0 4px 12px rgba(16, 185, 129, 0.35)'
                 }}
               >
@@ -930,20 +1029,22 @@ function A4PrintModalInner({
 
               {/* Copy All Text for WeChat / Memo */}
               <button
+                className={mobileToolsExpanded ? '' : 'a4-secondary-tools-drawer a4-collapsed-mobile'}
                 onClick={handleCopyAllText}
                 title="复制全卷题目为纯文本，可直接粘贴到微信或备忘录"
                 style={{
                   background: '#fff',
                   color: '#0284c7',
                   border: '1px solid #7dd3fc',
-                  padding: '7px 12px',
+                  padding: '6px 10px',
                   borderRadius: '8px',
                   fontWeight: '700',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '5px',
-                  fontSize: '0.84rem'
+                  gap: '4px',
+                  fontSize: '0.8rem',
+                  whiteSpace: 'nowrap'
                 }}
               >
                 <span>📋</span>
@@ -952,20 +1053,22 @@ function A4PrintModalInner({
 
               {/* Direct LAN Network Printer (IPP/RAW 9100) */}
               <button
+                className={mobileToolsExpanded ? '' : 'a4-secondary-tools-drawer a4-collapsed-mobile'}
                 onClick={() => setShowNetworkPrinterModal(true)}
                 title="通过局域网直接向爱普生、惠普、得力等网络打印机发送试卷任务"
                 style={{
                   background: 'linear-gradient(135deg, #4f46e5, #4338ca)',
                   color: '#fff',
                   border: 'none',
-                  padding: '7px 14px',
+                  padding: '6px 12px',
                   borderRadius: '8px',
                   fontWeight: '700',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '5px',
-                  fontSize: '0.84rem',
+                  gap: '4px',
+                  fontSize: '0.8rem',
+                  whiteSpace: 'nowrap',
                   boxShadow: '0 4px 12px rgba(79, 70, 229, 0.35)'
                 }}
               >
@@ -975,6 +1078,34 @@ function A4PrintModalInner({
             </div>
           </div>
         </div>
+
+        {/* Error Alert Banner for Image Export / Text Copy */}
+        {actionErrorMsg && (
+          <div role="alert" className="a4-no-print" style={{
+            background: '#fef2f2',
+            borderBottom: '1px solid #fecaca',
+            color: '#991b1b',
+            padding: '10px 24px',
+            fontSize: '0.88rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontWeight: 600
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span>⚠️</span>
+              <span>{actionErrorMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActionErrorMsg('')}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#b91c1c', fontWeight: 'bold' }}
+              aria-label="关闭错误提示"
+            >
+              ✕
+            </button>
+          </div>
+        )}
 
         {/* Success Alert Banner for Image Export / Text Copy */}
         {(exportSuccessMsg || copySuccessMsg) && (
@@ -1009,21 +1140,25 @@ function A4PrintModalInner({
           padding: '30px 20px',
           background: '#64748b',
           display: 'flex',
-          justifyContent: 'center'
+          justifyContent: 'center',
+          alignItems: 'flex-start'
         }}>
           <div className="printable-a4-sheet" ref={sheetRef} style={{
             background: '#fff',
             width: '100%',
             maxWidth: '820px',
             minHeight: '1120px',
-            padding: '45px 50px 60px 60px',
+            padding: '45px 50px 36px 60px',
+            boxSizing: 'border-box',
             boxShadow: '0 8px 30px rgba(0, 0, 0, 0.25)',
             color: '#000',
             fontFamily: '"Songti SC", "SimSun", "STSong", "FangSong", serif',
-            position: 'relative'
+            position: 'relative',
+            display: 'flex',
+            flexDirection: 'column'
           }}>
             {/* Standard Exam Sealing Line on Left Margin */}
-            <div style={{
+            <div className="a4-sealing-line" style={{
               position: 'absolute',
               left: '16px',
               top: '50px',
@@ -1048,10 +1183,10 @@ function A4PrintModalInner({
               <div style={{ fontSize: '0.88rem', color: '#4b5563', letterSpacing: '2px', marginBottom: '4px' }}>
                 {orgName || '全国中小学名师诊断 · 纸屏融合实战微测系统'}
               </div>
-              <h2 style={{ fontSize: '1.55rem', fontWeight: 800, margin: '0 0 6px 0', letterSpacing: '1.5px', color: '#000' }}>
+              <h2 style={{ fontSize: 'clamp(1.06rem, 4.2vw, 1.55rem)', fontWeight: 800, margin: '0 0 6px 0', letterSpacing: '1px', lineHeight: 1.35, textWrap: 'balance', color: '#000' }}>
                 【{studentName || '学员'}专属私教】{subject}靶向突破周清微测试卷
               </h2>
-              <div style={{ fontSize: '0.92rem', color: '#374151', fontWeight: 600, marginBottom: '10px' }}>
+              <div style={{ fontSize: 'clamp(0.78rem, 3.1vw, 0.92rem)', color: '#374151', fontWeight: 600, marginBottom: '10px', lineHeight: 1.45, textWrap: 'balance' }}>
                 （{printMode === 'blank_student' 
                     ? '📝 学生独立闭卷实操版 · 答题留白' 
                     : printMode === 'hengshui_dual_column'
@@ -1079,29 +1214,33 @@ function A4PrintModalInner({
               </div>
             </div>
 
-            {/* Scoreboard Block (Traditional Chinese Exam Format) */}
+            {/* Scoreboard Block (Traditional Chinese Exam Format, 360px 横向安全适配防裁剪) */}
             {displayQuestions.length > 0 && (
-              <div style={{
-                display: 'flex',
-                border: '1px solid #374151',
-                marginBottom: '20px',
-                fontSize: '0.85rem'
-              }}>
-                <div style={{ width: '80px', borderRight: '1px solid #374151', textAlign: 'center' }}>
-                  <div style={{ borderBottom: '1px solid #374151', padding: '4px', background: '#f3f4f6', fontWeight: 600 }}>题号</div>
-                  <div style={{ padding: '6px', fontWeight: 600 }}>得分</div>
-                </div>
-                <div style={{ flex: 1, display: 'flex' }}>
-                  {displayQuestions.map((_, i) => (
-                    <div key={`score-cell-${i}`} style={{ flex: 1, borderRight: i < displayQuestions.length - 1 ? '1px solid #374151' : 'none', textAlign: 'center' }}>
-                      <div style={{ borderBottom: '1px solid #374151', padding: '4px', background: '#f9fafb' }}>{i + 1}</div>
-                      <div style={{ padding: '6px', color: '#9ca3af' }}>&nbsp;</div>
-                    </div>
-                  ))}
-                </div>
-                <div style={{ width: '90px', borderLeft: '1px solid #374151', textAlign: 'center' }}>
-                  <div style={{ borderBottom: '1px solid #374151', padding: '4px', background: '#f3f4f6', fontWeight: 600 }}>总评 / 评卷人</div>
-                  <div style={{ padding: '6px', color: '#9ca3af' }}>&nbsp;</div>
+              <div style={{ width: '100%', maxWidth: '100%', overflowX: 'auto', marginBottom: '20px', boxSizing: 'border-box' }}>
+                <div style={{
+                  display: 'flex',
+                  border: '1px solid #374151',
+                  fontSize: '0.78rem',
+                  minWidth: 0,
+                  width: '100%',
+                  boxSizing: 'border-box'
+                }}>
+                  <div style={{ width: '48px', flexShrink: 0, borderRight: '1px solid #374151', textAlign: 'center' }}>
+                    <div style={{ borderBottom: '1px solid #374151', padding: '4px 2px', background: '#f3f4f6', fontWeight: 600, whiteSpace: 'nowrap' }}>题号</div>
+                    <div style={{ padding: '6px 2px', fontWeight: 600, whiteSpace: 'nowrap' }}>得分</div>
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0, display: 'flex' }}>
+                    {displayQuestions.map((_, i) => (
+                      <div key={`score-cell-${i}`} style={{ flex: 1, minWidth: '22px', borderRight: i < displayQuestions.length - 1 ? '1px solid #374151' : 'none', textAlign: 'center' }}>
+                        <div style={{ borderBottom: '1px solid #374151', padding: '4px 2px', background: '#f9fafb' }}>{i + 1}</div>
+                        <div style={{ padding: '6px 2px', color: '#9ca3af' }}>&nbsp;</div>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ width: '64px', flexShrink: 0, borderLeft: '1px solid #374151', textAlign: 'center' }}>
+                    <div style={{ borderBottom: '1px solid #374151', padding: '4px 2px', background: '#f3f4f6', fontWeight: 600, whiteSpace: 'nowrap' }}>总评</div>
+                    <div style={{ padding: '6px 2px', color: '#9ca3af' }}>&nbsp;</div>
+                  </div>
                 </div>
               </div>
             )}
@@ -1109,13 +1248,15 @@ function A4PrintModalInner({
             {/* Empty State when current profile has no mistakes */}
             {displayQuestions.length === 0 && (
               <div style={{
-                margin: '48px auto',
-                padding: '36px 28px',
+                margin: '20px auto 24px',
+                padding: '24px 18px',
                 border: '2px dashed #cbd5e1',
                 borderRadius: '14px',
                 background: '#f8fafc',
                 textAlign: 'center',
-                color: '#334155'
+                color: '#334155',
+                width: '100%',
+                boxSizing: 'border-box'
               }}>
                 <div style={{ fontSize: '2.4rem', marginBottom: '10px' }}>📭</div>
                 <h3 style={{ margin: '0 0 8px 0', fontSize: '1.15rem', color: '#0f172a', fontWeight: 700 }}>
@@ -1144,8 +1285,26 @@ function A4PrintModalInner({
               3. 本试卷为真实考试排版，作答完毕后使用本系统【📸 拍照批改】对准纸面，AI 私教将进行智能秒级判卷与错因分析。
             </div>
 
+            {/* 手机端双栏降级单列友好提示（仅 <=640px 屏幕预览展示，打印与桌面端自动隐藏） */}
+            {(printMode === 'hengshui_dual_column' || twoColumn) && (
+              <div className="a4-no-print a4-mobile-singlecol-tip" style={{
+                alignItems: 'center',
+                gap: '6px',
+                background: '#eff6ff',
+                border: '1px solid #bfdbfe',
+                borderRadius: '8px',
+                padding: '8px 10px',
+                marginBottom: '14px',
+                fontSize: '0.78rem',
+                color: '#1e40af',
+                lineHeight: 1.45
+              }}>
+                <span>📱 手机端已优化为单列易读视图，打印 / 导出 PDF 时自动恢复标准 A4 左右双栏</span>
+              </div>
+            )}
+
             {/* Questions Body */}
-            <div style={{
+            <div className={twoColumn ? 'a4-questions-body a4-two-column-grid' : 'a4-questions-body'} style={{
               display: twoColumn ? 'grid' : 'flex',
               gridTemplateColumns: twoColumn ? '1fr 1fr' : 'none',
               flexDirection: twoColumn ? 'row' : 'column',
@@ -1157,7 +1316,7 @@ function A4PrintModalInner({
                   borderBottom: idx < displayQuestions.length - 1 ? '1.5px dashed #d1d5db' : 'none'
                 }}>
                   {printMode === 'hengshui_dual_column' ? (
-                    <div style={{
+                    <div className="a4-hengshui-dual-grid" style={{
                       display: 'grid',
                       gridTemplateColumns: '1fr 1fr',
                       gap: '24px',
@@ -1168,7 +1327,7 @@ function A4PrintModalInner({
                       position: 'relative'
                     }}>
                       {/* Left Column: Original Mistake with Trap Warning */}
-                      <div style={{
+                      <div className="a4-hengshui-left-col" style={{
                         borderRight: '1.5px dashed #94a3b8',
                         paddingRight: '18px',
                         display: 'flex',
@@ -1229,7 +1388,7 @@ function A4PrintModalInner({
                       </div>
 
                       {/* Right Column: Matched Variant Question with Blank Scratchpad / Grid */}
-                      <div style={{
+                      <div className="a4-hengshui-right-col" style={{
                         paddingLeft: '4px',
                         display: 'flex',
                         flexDirection: 'column',
@@ -1397,16 +1556,16 @@ function A4PrintModalInner({
               ))}
             </div>
 
-            {/* Sheet Footer */}
-            <div style={{
-              position: 'absolute',
-              bottom: '22px',
-              left: '60px',
-              right: '50px',
+            {/* Sheet Footer（使用正常文档流 + marginTop: auto 彻底杜绝 360px 移动端与空状态/试题重叠） */}
+            <div className="a4-sheet-footer" style={{
+              marginTop: 'auto',
+              paddingTop: '14px',
+              marginBottom: '4px',
               borderTop: '1px solid #e5e7eb',
-              paddingTop: '8px',
               display: 'flex',
               justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '6px 12px',
               fontSize: '0.78rem',
               color: '#6b7280'
             }}>
@@ -1431,8 +1590,8 @@ function A4PrintModalInner({
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          zIndex: 1100
-        }}>
+          zIndex: 'var(--z-submodal, 3000)'
+        }} role="dialog" aria-modal="true" aria-label="局域网网络打印机配置">
           <div style={{
             background: '#fff',
             borderRadius: '16px',
@@ -1575,7 +1734,7 @@ function A4PrintModalInner({
           height: '100vh',
           background: 'rgba(0, 0, 0, 0.88)',
           backdropFilter: 'blur(8px)',
-          zIndex: 2000,
+          zIndex: 'var(--z-submodal, 3000)',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -1685,7 +1844,7 @@ class A4ModalErrorBoundary extends React.Component {
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          zIndex: 1000
+          zIndex: 'var(--z-submodal, 3000)'
         }}>
           <div style={{
             background: '#fff',

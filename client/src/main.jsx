@@ -10,6 +10,7 @@ const updateSW = registerSW({
   onNeedRefresh() {
     console.log('[PWA] New version ready; deferring activation until user confirms or next reload.');
     if (typeof window !== 'undefined') {
+      window.__AI_TUTOR_SW_NEED_REFRESH__ = true;
       window.__AI_TUTOR_UPDATE_SW__ = () => updateSW(true);
       window.dispatchEvent(new CustomEvent('ai-tutor-sw-update-available'));
     }

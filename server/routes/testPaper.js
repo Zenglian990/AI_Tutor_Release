@@ -156,7 +156,8 @@ ${targetSyllabus}
   }
 
   let examStructure = '';
-  const isFullGaokaoScope = rawGrade === '12' || type === 'gaokao_hit';
+  // 严格遵守学段分册边界：仅高三（12年级）开放跨全册高考押题，高一/高二严禁解除已学章节边界！
+  const isFullGaokaoScope = rawGrade === '12';
   if (isHighSchool) {
     if (subject === '数学') {
       examStructure = isFullGaokaoScope
@@ -209,7 +210,7 @@ ${targetSyllabus}
 二、深度阅读理解（共 6 题，第 7-12 题，提供 2 篇不同体裁的高考地道英文语篇，每篇配 3 题，每题 10 分，共 60 分。在第7题和第10题题干中给出对应语篇）
 三、语篇语法填空（共 2 题，第 13-14 题，每题 10 分，共 20 分）
 四、应用文写作与读后续写（共 2 题，第 15 题应用文 15 分，第 16 题读后续写 25 分，共 40 分）。`;
-    } else if (['历史', '思想政治', '政治', '地理'].includes(subject)) {
+    } else if (['历史', '思想政治', '政治', '道德与法治', '道法', '地理'].includes(subject)) {
       examStructure = `【极其重要】整套试卷满分 100 分，时间 75 分钟。必须包含 15 道精品题，严格按照新高考结构出题：
 一、单项选择题（共 12 小题，第 1-12 题，每小题 4 分，共 48 分）
 二、非选择综合材料大题（共 3 道综合大题，第 13-15 题：第13题 16 分、第14题 18 分、第15题 18 分，共 52 分。紧扣学术背景与核心素养情境展开设问）。`;
@@ -301,7 +302,7 @@ ${targetSyllabus}
       examStructure = `【极其重要】整套试卷满分 50 分。必须严格包含 13 道精品题：
 一、单项选择题（共 10 小题，第 1-10 题，每小题 2 分，共 20 分）
 二、材料解析非选择题（共 3 大题，第 11-13 题，每题 10 分，共 30 分，给出详实史料分问作答）。`;
-    } else if (subject === '道德与法治' || subject === '政治') {
+    } else if (subject === '道德与法治' || subject === '道法' || subject === '政治') {
       examStructure = `【极其重要】整套试卷满分 50 分。必须严格包含 13 道精品题：
 一、选择题（本大题共 10 小题，第 1-10 题，每小题 2 分，共 20 分）
 二、非选择题（本大题共 3 小题，第 11 题 6 分，第 12 题 10 分，第 13 题 14 分，共 30 分。必须包含情境分析或图表材料，结合材料回答。）`;
@@ -411,7 +412,7 @@ function reconcileChoiceAnswerWithExplanation(q) {
 /**
  * 拼装 AI 单题批改 Prompt
  */
-function getGradePrompt(question, studentAnswer, standardAnswer, score, explanation, grade) {
+function getGradePrompt(question, studentAnswer, standardAnswer, score, explanation, grade, subject = '') {
   const rawGrade = grade ? String(grade).split('_')[0] : '';
   const gradeNames = {
     '1_up': '一年级上册', '1_down': '一年级下册',
@@ -428,44 +429,69 @@ function getGradePrompt(question, studentAnswer, standardAnswer, score, explanat
     '12_up': '高三上册', '12_down': '高三下册',
   };
   const friendlyGrade = gradeNames[grade] || (rawGrade ? `${rawGrade}年级` : '中小学');
-  const isLowerGrade = ['1', '2', '3'].includes(rawGrade); // 1-3年级为低年级
-  const isHighSchool = ['10', '11', '12'].includes(rawGrade); // 10-12年级为高中阶段
-  
+  const isLowerGrade = ['1', '2', '3'].includes(rawGrade);
+  const isPrimarySchool = ['1', '2', '3', '4', '5', '6'].includes(rawGrade);
+  const isHighSchool = ['10', '11', '12'].includes(rawGrade);
+  const subj = String(subject || '').trim();
+  const isHumanities = ['语文', '英语', '历史', '地理', '政治', '道德与法治', '道法', '思想政治'].includes(subj);
+
   let gradingPhilosophy = '';
-  if (isLowerGrade) {
+  if (isHumanities) {
+    gradingPhilosophy = isLowerGrade ? `
+【小学低段（1-3年级）人文学科温和鼓励阅卷原则】
+学生处于低年级阶段（当前为：${friendlyGrade}${subj ? ' · ' + subj : ''}）。
+1. 侧重考查句子通顺度、基本语意表达与核心识记，严禁套用中学议论文或理科公式规范苛扣分数。
+2. 允许合理近义表达或少量拼音代替生字，评语温柔鼓励、通俗亲切。
+` : isHighSchool ? `
+【高中阶段（10-12年级）新高考人文学科采分点阅卷原则】
+学生处于高中阶段（当前为：${friendlyGrade}${subj ? ' · ' + subj : ''}）。
+1. 严格按“审题立意/设问对应 + 材料/文本依据 + 学科规范术语 + 逻辑层次”分点赋分，绝不套用物理量纲或化学配平等无关要求。
+2. 鼓励言之成理、论据充分的辩证表达；指出漏答的踩分关键词与逻辑缺口。
+` : `
+【中高年级/初中人文学科规范阅卷原则】
+学生处于${friendlyGrade}${subj ? ' · ' + subj : ''}阶段。
+1. 按“要点完整度、文本/语境紧扣度、语言规范与错别字/语法准确性”客观赋分，绝不使用几何辅助线/物理公式等理科评语。
+2. 评语亲切清晰，明确点出得分亮点与可补充的踩分角度。
+`;
+  } else if (isLowerGrade) {
     gradingPhilosophy = `
 【低年级（1-3年级）温和鼓励阅卷原则】
 学生处于低年级阶段（当前为：${friendlyGrade}）。
-1. 侧重考查学生的数学逻辑和解题思路，而不是死板的书写格式或写法。
-2. 若学生最终计算出的结果数值是完全正确的，且解题大体思路清晰，即使在算式书写中出现了个别书写笔误（例如把除号“/”或“÷”误写为乘号“*”、或者中间步骤有不影响最终结果的冗余描述），**严禁扣除大量分数**。最多扣除 1-2 分作为规范性提醒。
-3. 阅卷评语必须语气温和、充满鼓励，像大姐姐或大哥哥一样亲切，多使用积极词汇，避免冷冰冰的教训语气。
+1. 侧重考查学生的算理理解与基础逻辑，不以死板书写格式苛扣分数。
+2. 若最终结果正确且思路清晰，仅出现轻微符号书写不规范，最多提醒 1 分规范性建议。
+3. 阅卷评语必须温柔活泼、多鼓励孩子。
 `;
   } else if (isHighSchool) {
     gradingPhilosophy = `
-【高中阶段（10-12年级）高考阅卷标准与步骤采分原则】
-学生处于高中/高考阶段（当前为：${friendlyGrade}）。
-1. 【严格按高考步骤采分点赋分（按步给分，分步得分）】：
-   - 必须细分“核心定理/原始物理公式/反应方程式（不写或写错则后续连带不得分）”、“关键推导过程与代入”、“最终数值与量纲单位”。
-   - 若学生过程严密但最终答案算错，必须保留过程的绝大部分采分点分数，只扣最终答案分（通常扣1-2分）。
-   - 若学生最终答案正确但跳步严重、缺乏关键物理规律或数学定理原始表达式，严禁给满分，必须扣除未写出的关键步骤分。
-2. 【一题多解等价认可】：
-   - 充分认可解析几何的“设线法”与“设点法”、立体几何的“传统几何法”与“空间向量法”、导数大题的“直接求导”与“同构法/参数分离法”。只要逻辑严谨且推导正确，一律同等给满分。
-3. 【失分陷阱深度剖析】：
-   - 重点指出高中生常见失分陷阱：如定义域遗漏、分类讨论不全（如考虑公比 q=1 或斜率不存在）、量纲单位缺失、有效数字位数错误、化学方程式未配平或漏写气体符号/沉淀符号等。
-4. 【阅卷评语专业度】：
-   - 评语需具备高三重点名校教研组风格，指出“题眼所在”、“逻辑卡点”以及“高考规范书写建议”。
+【高中阶段（10-12年级）理科·高考阅卷标准与步骤采分原则】
+学生处于高中/高考阶段（当前为：${friendlyGrade}${subj ? ' · ' + subj : ''}）。
+1. 按高考步骤采分点赋分：细分“核心定理/原始公式依据”、“关键推导与代入”、“最终数值与单位/定义域检验”。
+2. 充分认可等价多解（如解析几何设线/设点、立体几何几何法/向量法等），逻辑严谨即给满分。
+3. 指出常见失分陷阱（定义域、分类讨论不全、有效数字或方程式配平等）。
 `;
   } else {
     gradingPhilosophy = `
-【中高年级（4-9年级）严谨规范阅卷原则】
-学生处于中高年级阶段（当前为：${friendlyGrade}）。
-1. 阅卷要标准、规范、客观。
-2. 除了考查结果正确性，还需严格对照解题步骤。对于推导逻辑有偏差或有明显算式错误的步骤，应酌情扣除对应步骤分。
-3. 阅卷评语要客观、清晰地指出扣分点 and 改进建议，语气要求亲切但专业。
+【${isPrimarySchool ? '小学高段（4-6年级）' : '初中阶段（7-9年级）'}严谨规范阅卷原则】
+学生处于${friendlyGrade}${subj ? ' · ' + subj : ''}阶段。
+1. 兼顾结果准确与推导步骤规范，逻辑偏差或明显算错应酌情扣除对应步骤分。
+2. 评语客观清晰，明确指出失分步骤与改进建议。
 `;
   }
 
-  return `你是一位专业的 ${friendlyGrade} 阅卷老师。你需要批改一道满分为 ${score} 分的测试题。
+  const stageRubricName = isPrimarySchool ? '小学分步采分点' : (isHighSchool ? '高考步骤采分点' : '中考步骤采分点');
+  const breakdownGuide = isHumanities
+    ? `  "step_breakdown": {
+    "concept": "审题立意与要点抓取说明 (如: 紧扣题干设问与核心主旨 3/3分)",
+    "deduction": "材料依据与展开分析说明 (如: 结合语境/史实阐述有条理 4/4分)",
+    "conclusion": "语言规范与结论表达说明 (如: 术语规范、语句流畅无明显语病 3/3分)"
+  }`
+    : `  "step_breakdown": {
+    "concept": "审题与概念列式得分说明 (如: 审题准确、已知未知分析到位 3/3分)",
+    "deduction": "过程推导与计算/公式代入得分说明 (如: 推导逻辑严密、计算无误 4/4分)",
+    "conclusion": "最终结果与规范书写说明 (如: 结论与单位正确 3/3分)"
+  }`;
+
+  return `你是一位专业的 ${friendlyGrade}${subj ? ` ${subj}` : ''} 阅卷老师。你需要批改一道满分为 ${score} 分的测试题。
 
 【本题信息】
 题目：${question}
@@ -477,16 +503,12 @@ function getGradePrompt(question, studentAnswer, standardAnswer, score, explanat
 
 ${gradingPhilosophy}
 
-请根据上述阅卷原则，给出该题的最终得分、中考步骤采分点拆解和精炼评语。
+请根据上述阅卷原则，给出该题的最终得分、${stageRubricName}拆解和精炼评语。
 请严格以下列 JSON 格式返回，不要包含任何其他文字：
 {
   "score": 给出得分（必须是 0 到 ${score} 之间的整数）,
   "comment": "阅卷评语",
-  "step_breakdown": {
-    "concept": "审题与概念列式得分说明 (如: 审题准确、已知未知分析到位 3/3分)",
-    "deduction": "过程推导与公式代入得分说明 (如: 推导逻辑严密、计算无误 4/4分)",
-    "conclusion": "结果与量纲单位说明 (如: 结论正确 3/3分)"
-  }
+${breakdownGuide}
 }
 `;
 }
@@ -583,7 +605,7 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
   const isPrimaryLower = ['1', '2', '3'].includes(rawGrade);
   const isPrimarySchool = ['1', '2', '3', '4', '5', '6'].includes(rawGrade);
   const isGrade7Or8Up = rawGrade === '7' || grade === '8_up';
-  const targetMaxScore = isPrimarySchool ? 100 : (['历史', '道德与法治', '政治'].includes(subject) && !isHighSchool ? 50 : (['语文', '数学', '英语'].includes(subject) ? 150 : 100));
+  const targetMaxScore = isPrimarySchool ? 100 : (['历史', '道德与法治', '道法', '政治'].includes(subject) && !isHighSchool ? 50 : (['语文', '数学', '英语'].includes(subject) ? 150 : 100));
   const totalScoreDesc = `${targetMaxScore}分`;
   const paperTitle = type === 'gaokao_hit'
     ? `${region || '新高考全国卷'}·${friendlyGrade}${subject}高考高频母题与押题密卷 (满分${totalScoreDesc})`
@@ -613,9 +635,45 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
     return true;
   };
 
-  // 非数学学科的真实学科兜底题库（按 24 分册精准分流，绝不跨册超纲或串入数学题）
+  // Fisher-Yates 洗牌与单选题 ABCD 安全重排（确保同年级多次组卷鲜活且正确选项字母均匀分布，严禁打乱位置依赖项）
+  const shuffleArray = (arr) => {
+    const copy = Array.isArray(arr) ? arr.slice() : [];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+  const LETTERS = ['A', 'B', 'C', 'D'];
+  const shuffleSingleChoiceOptions = (q) => {
+    if (!q || q.type !== 'choice' || !Array.isArray(q.options) || q.options.length !== 4) return q;
+    const rawAns = String(q.answer || '').trim().toUpperCase();
+    const ansIdx = LETTERS.indexOf(rawAns);
+    if (ansIdx < 0) return q;
+    const bodies = q.options.map(o => String(o || '').replace(/^\s*[A-Da-d]\s*[.、．:：)）]\s*/, '').trim());
+    // 若选项或解析存在对原始选项字母的显式位置依赖（如“以上都对”“A和B”“选A/C错误”），保持原序绝不产生逻辑矛盾
+    const hasPositionalRef = bodies.some(b => /以上(?:都|均|全)|上述(?:都|均|全)|[A-D]\s*(?:和|与|、|或)\s*[A-D]/.test(b)) ||
+      /(?:^|[^\w])[A-D](?:\s*项|\s*选项|\s*正确|\s*错误|\s*错|\s*对|、\s*[A-D])/.test(String(q.explanation || ''));
+    if (hasPositionalRef) return q;
+    const indexed = bodies.map((text, idx) => ({ text, isCorrect: idx === ansIdx }));
+    const shuffled = shuffleArray(indexed);
+    const newCorrectIdx = shuffled.findIndex(item => item.isCorrect);
+    if (newCorrectIdx < 0) return q;
+    return {
+      ...q,
+      options: shuffled.map((item, idx) => `${LETTERS[idx]}. ${item.text}`),
+      answer: LETTERS[newCorrectIdx]
+    };
+  };
+
+  // 非数学学科的真实学科兜底题库（按 24 分册精准分流，绝不跨册超纲或串入数学题，并在同题型内动态洗牌）
   const buildNonMathPaper = () => {
-    const list = getNonMathSemesterBank(grade, subject, friendlyGrade).map((item, i) => ({ ...item, id: i + 1 }));
+    const rawList = getNonMathSemesterBank(grade, subject, friendlyGrade);
+    const choices = shuffleArray(rawList.filter(q => q.type === 'choice')).map(shuffleSingleChoiceOptions);
+    const multiChoices = shuffleArray(rawList.filter(q => q.type === 'multi_choice'));
+    const blanks = shuffleArray(rawList.filter(q => q.type === 'blank'));
+    const essays = shuffleArray(rawList.filter(q => q.type !== 'choice' && q.type !== 'multi_choice' && q.type !== 'blank'));
+    const list = [...choices, ...multiChoices, ...blanks, ...essays].map((item, i) => ({ ...item, id: i + 1 }));
     const actualSum = list.reduce((acc, q) => acc + (q.score || 0), 0);
     return {
       title: paperTitle.replace(/\(满分\d+分\)/, `(满分${actualSum}分)`),
@@ -646,10 +704,27 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
         `SELECT * FROM canonical_questions WHERE subject = ? AND ${gradeSql} AND options IS NOT NULL AND length(trim(options)) > 3 ORDER BY id ASC LIMIT ?`,
         [subject, ...gradeParams, 500]
       );
+      const isForeignOrChoicePollutedStem = (stemText, subj) => {
+        const s = String(stemText || '');
+        // 拦截英文长题干（如英文斐波那契混入中文数学卷）
+        if (subj !== '英语') {
+          const asciiWords = s.replace(/\\[a-zA-Z]+/g, '').match(/[A-Za-z]{4,}/g) || [];
+          const cnChars = s.match(/[\u4e00-\u9fa5]/g) || [];
+          if (asciiWords.length >= 4 && cnChars.length < 4) return true;
+        }
+        return false;
+      };
+      const hasEmbeddedChoiceOptions = (stemText) => {
+        const s = String(stemText || '');
+        return /(?:^|[\s\n])A\s*[.、．][\s\S]{1,80}[\s\n]B\s*[.、．][\s\S]{1,80}[\s\n]C\s*[.、．]/.test(s) ||
+          /(?:下列|以下)[^。？\n]{0,20}(?:正确|错误|不正确|说法)的是\s*[（(]\s*[）)]/.test(s);
+      };
+
       const choiceChapterCounts = new Map();
-      for (const r of choiceRows) {
+      for (const r of shuffleArray(choiceRows)) {
         if (questions.filter(q => q.type === 'choice').length >= targetChoices) break;
         if (!isCleanInScopeCanonicalQuestion(r, grade, subject)) continue;
+        if (isForeignOrChoicePollutedStem(r.question, subject)) continue;
         let opts = [];
         try {
           if (r.options.startsWith('[')) {
@@ -685,9 +760,11 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
         [subject, ...gradeParams, 500]
       );
       const blankChapterCounts = new Map();
-      for (const r of blankRows) {
+      for (const r of shuffleArray(blankRows)) {
         if (questions.filter(q => q.type === 'blank').length >= targetBlanks) break;
         if (!isCleanInScopeCanonicalQuestion(r, grade, subject)) continue;
+        // 彻底拦截英文脏题与题干中夹带 A/B/C/D 选项的假填空题
+        if (isForeignOrChoicePollutedStem(r.question, subject) || hasEmbeddedChoiceOptions(r.question)) continue;
         const chapKey = String(r.chapter || 'general').split('(')[0].trim() || 'general';
         const usedInChap = blankChapterCounts.get(chapKey) || 0;
         if (usedInChap >= 1) continue;
@@ -706,27 +783,34 @@ async function assembleReliableExamPaper(grade, subject = '数学', type = 'real
     logger.warn('[TestPaperFallback] Canonical query error:', err.message);
   }
 
-  // 1-3. 基于 24 个学期分册严格零超纲母题库补齐单选、多选、填空与解答大题
+  // 1-3. 基于 24 个学期分册严格零超纲母题库补齐单选、多选、填空与解答大题（同题型内洗牌 + 单选 ABCD 重排）
   const semPools = getMathSemesterPools(grade);
 
-  for (const tpl of (semPools.choices || [])) {
+  for (const tpl of shuffleArray(semPools.choices || [])) {
     if (questions.filter(q => q.type === 'choice').length >= targetChoices) break;
-    pushUnique({ type: 'choice', score: choiceScore, ...tpl });
+    pushUnique(shuffleSingleChoiceOptions({ type: 'choice', score: choiceScore, ...tpl }));
   }
 
   if (isHighSchool && Array.isArray(semPools.multiChoices)) {
-    for (const mq of semPools.multiChoices) {
+    for (const mq of shuffleArray(semPools.multiChoices)) {
       pushUnique(mq);
     }
   }
 
-  for (const tpl of (semPools.blanks || [])) {
+  for (const tpl of shuffleArray(semPools.blanks || [])) {
     if (questions.filter(q => q.type === 'blank').length >= targetBlanks) break;
     pushUnique({ type: 'blank', score: blankScore, ...tpl });
   }
 
-  for (const eq of (semPools.essays || [])) {
+  for (const eq of shuffleArray(semPools.essays || [])) {
     pushUnique(eq);
+  }
+
+  // 对本卷所有题库抽出的单选题再执行一次安全选项洗牌（确保 canonical_questions 的选项也均衡分布）
+  for (let i = 0; i < questions.length; i++) {
+    if (questions[i].type === 'choice') {
+      questions[i] = shuffleSingleChoiceOptions(questions[i]);
+    }
   }
 
   // 严格算术校准：确保最后一道题分值微调使总分与 targetMaxScore 100% 一致
@@ -779,7 +863,8 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
       const key = edition ? `${grade}_${edition}` : grade;
       const chaptersData = await getChapters();
       const gradeChapters = chaptersData[key] || chaptersData[grade] || {};
-      const list = gradeChapters[subject] || [];
+      const subjectAliasMap = { '思想政治': '道德与法治', '政治': '道德与法治', '道法': '道德与法治', '生物学': '生物' };
+      const list = gradeChapters[subject] || gradeChapters[subjectAliasMap[subject]] || [];
       
       if (list.length > 0) {
         syllabusStr = list.map((c, i) => `${i + 1}. ${c.name} (${c.description})`).join('\n');
@@ -847,7 +932,7 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
       const isHighGrade = rawGradeNum >= 10 && rawGradeNum <= 12;
       const expectedTotalScore = isPrimaryGrade
         ? 100
-        : (['历史', '道德与法治', '政治'].includes(subject) && !isHighGrade
+        : (['历史', '道德与法治', '道法', '政治'].includes(subject) && !isHighGrade
             ? 50
             : (['语文', '数学', '英语'].includes(subject) ? 150 : 100));
 
@@ -903,9 +988,11 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
       if (paperObj.title && /\(满分\d+分\)/.test(paperObj.title)) {
         paperObj.title = paperObj.title.replace(/\(满分\d+分\)/, `(满分${sumScore}分)`);
       }
-      // 仅当云端模型真实成功产出非离线降级卷（且非 BYOK 自带密钥）时计费 1 次
+      // 仅当云端模型真实成功产出非离线降级卷（且非 BYOK 自带密钥）时计费 1 次（严格归属已校验档案 ID）
       if (!hasClientCustomAiKey(req)) {
-        logApiUsage(process.env.CHAT_LITE_MODEL || 'gemini-3.5-flash-lite', 'chat', `test_paper_generate:${grade}:${subject}`, 0, 'success', req.auth?.activeProfileId || 'default');
+        const pidCheck = resolveAuthorizedProfileId(req, req.body?.profile_id || req.query?.profile_id);
+        const usagePid = pidCheck?.ok ? pidCheck.profileId : (req.auth?.activeProfileId || 'default');
+        logApiUsage(process.env.CHAT_LITE_MODEL || 'gemini-3.5-flash-lite', 'chat', `test_paper_generate:${grade}:${subject}`, 0, 'success', usagePid);
       }
     }
 
@@ -930,8 +1017,31 @@ router.post('/test-paper/generate', requireQuotaOrVip('test_paper_generate'), as
 router.post('/test-paper/grade', requireQuotaOrVip('test_paper_grade'), async (req, res) => {
   try {
     const { student_name, answers, questions, grade, subject = '' } = req.body;
-    if (!answers || !questions || !Array.isArray(questions)) {
+    if (!answers || typeof answers !== 'object' || !questions || !Array.isArray(questions) || questions.length === 0) {
       return res.status(400).json({ error: '缺少提交的答案或题目数据' });
+    }
+    if (questions.length > 50) {
+      return res.status(400).json({ error: '单次批改试卷最多支持 50 道题，请拆分后提交。' });
+    }
+    let estimatedAiGradedCount = 0;
+    for (const q of questions) {
+      if (!q || typeof q !== 'object') {
+        return res.status(400).json({ error: '试卷题目数据格式无效' });
+      }
+      const rawAns = answers[q.id];
+      if (rawAns !== undefined && rawAns !== null && String(rawAns).length > 4000) {
+        return res.status(400).json({ error: `第 ${q.id || ''} 题作答内容超过 4000 字符上限，请精简后再提交。` });
+      }
+      const trimmedAns = String(rawAns || '').trim();
+      if (trimmedAns && !['choice', 'multi_choice', 'judgment'].includes(q.type)) {
+        const isExactBlank = q.type === 'blank' &&
+          String(q.answer || '').trim() !== '' &&
+          trimmedAns.replace(/\s+/g, '').toLowerCase() === String(q.answer || '').replace(/\s+/g, '').toLowerCase();
+        if (!isExactBlank) estimatedAiGradedCount++;
+      }
+    }
+    if (estimatedAiGradedCount > 15) {
+      return res.status(400).json({ error: '单次试卷最多支持 AI 智能批改 15 道主观/非精确填空题，请精简后提交。' });
     }
 
     const profileId = req.auth?.activeProfileId || 'default';
@@ -1069,7 +1179,7 @@ router.post('/test-paper/grade', requireQuotaOrVip('test_paper_grade'), async (r
 
       if (gradedByAI) {
         try {
-          const prompt = getGradePrompt(q.question, studentAns, standardAns, maxQScore, q.explanation, grade);
+          const prompt = getGradePrompt(q.question, studentAns, standardAns, maxQScore, q.explanation, grade, subject);
           const response = await fetchWithKeyRotation(buildChatURL, {
             method: 'POST',
             profileId,
@@ -1171,8 +1281,8 @@ router.post('/test-paper/grade', requireQuotaOrVip('test_paper_grade'), async (r
       logger.warn('Failed to generate overall report with AI:', err.message);
     }
 
-    // 整套试卷批改统一最多计费 1 次（杜绝逐题调 LLM 暴扣 6~10 次额度）
-    const anyAiQuestionGraded = results.some(r => r.type !== 'choice' && r.type !== 'multi_choice' && r.type !== 'judge' && !r.needsManualReview);
+    // 整套试卷批改统一最多计费 1 次（杜绝逐题调 LLM 暴扣 6~10 次额度；同时兼容 judge 与 judgment 判断题客观免扣）
+    const anyAiQuestionGraded = results.some(r => r.type !== 'choice' && r.type !== 'multi_choice' && r.type !== 'judge' && r.type !== 'judgment' && !r.needsManualReview);
     if ((anyAiQuestionGraded || aiReportSucceeded) && !hasClientCustomAiKey(req)) {
       logApiUsage(process.env.CHAT_LITE_MODEL || 'gemini-3.5-flash-lite', 'chat', `test_paper_grade:${grade || 'unknown'}`, 0, 'success', profileId);
     }
@@ -1219,10 +1329,17 @@ router.post('/test-paper/generate-from-mistakes', requireQuotaOrVip('test_paper_
 
     let mistakes = [];
     if (Array.isArray(mistake_ids) && mistake_ids.length > 0) {
-      const placeholders = mistake_ids.map(() => '?').join(',');
+      if (mistake_ids.length > 200) {
+        return res.status(400).json({ error: '单次最多支持选择 200 道错题生成变式卷' });
+      }
+      const uniqueIds = Array.from(new Set(mistake_ids.map(id => Number(id)).filter(n => Number.isInteger(n) && n > 0))).slice(0, 200);
+      if (uniqueIds.length === 0) {
+        return res.status(400).json({ error: '提供的 mistake_ids 格式无效' });
+      }
+      const placeholders = uniqueIds.map(() => '?').join(',');
       mistakes = await sqliteDb.all(
         `SELECT * FROM mistakes WHERE profile_id = ? AND id IN (${placeholders})`,
-        [targetPid, ...mistake_ids]
+        [targetPid, ...uniqueIds]
       );
     } else {
       mistakes = await sqliteDb.all(

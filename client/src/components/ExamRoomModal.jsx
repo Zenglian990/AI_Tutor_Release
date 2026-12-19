@@ -4,51 +4,22 @@ import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
 import { preprocessLatex } from '../utils/math';
-import { loadMermaid, sanitizeMermaid } from '../utils/mermaid_helper';
-
-function ExamMermaidBlock({ chart }) {
-  const [svg, setSvg] = useState('');
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const m = await loadMermaid();
-        const id = `exam-mmd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-        const res = await m.render(id, sanitizeMermaid(chart));
-        if (active && res?.svg) {
-          setSvg(res.svg);
-          setFailed(false);
-        }
-      } catch {
-        if (active) setFailed(true);
-      }
-    })();
-    return () => { active = false; };
-  }, [chart]);
-
-  if (failed) {
-    return (
-      <div style={{ padding: '10px 12px', borderRadius: '8px', background: 'rgba(148,163,184,0.12)', fontSize: '0.84rem', color: '#cbd5e1', margin: '8px 0' }}>
-        📐 几何示意图（请结合题干文字条件作图分析）
-      </div>
-    );
-  }
-  if (!svg) return <div style={{ fontSize: '0.82rem', color: '#94a3b8', padding: '6px 0' }}>🎨 正在渲染考题示意图...</div>;
-  return (
-    <div
-      style={{ overflowX: 'auto', padding: '12px', borderRadius: '10px', background: '#ffffff', margin: '10px 0', border: '1px solid #475569' }}
-      dangerouslySetInnerHTML={{ __html: svg }}
-    />
-  );
-}
+import SafeMermaidChart from './SafeMermaidChart';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 const EXAM_MD_COMPONENTS = {
   code({ inline, className, children, ...props }) {
-    const match = /language-(\w+)/.exec(className || '');
+    const match = /language-([\w-]+)/.exec(className || '');
     if (!inline && match && match[1].toLowerCase() === 'mermaid') {
-      return <ExamMermaidBlock chart={String(children || '').replace(/\n$/, '')} />;
+      return (
+        <SafeMermaidChart
+          chart={String(children || '').replace(/\n$/, '')}
+          prefix="exam-mmd"
+          loadingText="🎨 正在渲染考题示意图..."
+          fallbackText="📐 几何示意图（请结合题干文字条件作图分析）"
+          containerStyle={{ margin: '10px 0', border: '1px solid #475569' }}
+        />
+      );
     }
     return <code className={className} {...props}>{children}</code>;
   }
@@ -63,18 +34,37 @@ export default function ExamRoomModal({
   onSubmitExam,
   onSubmit,
   onOpenScratchpad,
-  durationMinutes: propDurationMinutes
+  durationMinutes: propDurationMinutes,
+  initialEndAt = 0,
+  onEndAtChange = null
 }) {
+  const normalizeJudgmentAnswer = (val) => {
+    const s = String(val || '').trim();
+    if (s === '√' || s === '✓' || s === '对' || s === '正确') return '正确';
+    if (s === '×' || s === '✗' || s === '错' || s === '错误') return '错误';
+    return s;
+  };
   const [answers, setAnswers] = useState(initialAnswersProp || {});
   const [markedQuestions, setMarkedQuestions] = useState({}); // { [qId]: true }
   const [currentIdx, setCurrentIdx] = useState(0);
   const [timeLeft, setTimeLeft] = useState(() => (Number(paper?.duration || propDurationMinutes) || 90) * 60);
   const [isTimeWarning, setIsTimeWarning] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const timerRef = useRef(null);
+  const endAtRef = useRef(0);
   const hasTimerStartedRef = useRef(false);
   const answersRef = useRef(answers);
   answersRef.current = answers;
+
+  useModalBehavior(isOpen, onClose, {
+    label: '全真模拟考场',
+    beforeClose: () => {
+      if (typeof window === 'undefined' || typeof window.confirm !== 'function') return true;
+      return window.confirm('正在全真考场作答中，确定要退出考场返回吗？已作答内容仍保留在当前试卷中。');
+    }
+  });
+  useModalBehavior(showSubmitConfirm, () => setShowSubmitConfirm(false), { label: '确认交卷' });
 
   const questions = paper?.questions || [];
 
@@ -114,32 +104,53 @@ export default function ExamRoomModal({
     ? Number(paper.duration)
     : (Number(propDurationMinutes) > 0 ? Number(propDurationMinutes) : getGradeDefaultDuration(paper?.grade));
 
-  // Initialize timer and answers ONLY when opening a paper (绝不依赖 initialAnswersProp 导致每答题就重置第1题和倒计时)
+  // 基于绝对时间戳 endAt + visibilitychange 精准校时，彻底消灭切后台节流导致的倒计时漂移
   useEffect(() => {
+    let onVisChange = null;
     if (isOpen && paper) {
       const initialSeconds = Math.max(60, durationMinutes * 60);
+      const validSavedEndAt = Number(initialEndAt) > (Date.now() + 15000) ? Number(initialEndAt) : 0;
+      const targetEndAt = validSavedEndAt || (Date.now() + initialSeconds * 1000);
+      endAtRef.current = targetEndAt;
+      if (!validSavedEndAt && typeof onEndAtChange === 'function') {
+        onEndAtChange(targetEndAt);
+      }
+      const startRemainSecs = Math.max(1, Math.ceil((targetEndAt - Date.now()) / 1000));
       hasTimerStartedRef.current = false;
-      setTimeLeft(initialSeconds);
-      setAnswers(initialAnswersProp && Object.keys(initialAnswersProp).length > 0 ? { ...initialAnswersProp } : {});
+      setTimeLeft(startRemainSecs);
+      const normalizedInit = {};
+      if (initialAnswersProp && typeof initialAnswersProp === 'object') {
+        for (const [k, v] of Object.entries(initialAnswersProp)) {
+          const qObj = (paper?.questions || []).find(item => String(item.id) === String(k));
+          normalizedInit[k] = qObj?.type === 'judgment' ? normalizeJudgmentAnswer(v) : v;
+        }
+      }
+      setAnswers(normalizedInit);
       setMarkedQuestions({});
       setCurrentIdx(0);
       setIsTimeWarning(false);
       setShowSubmitConfirm(false);
+      setMobileSheetOpen(false);
+
+      const syncClock = () => {
+        const rem = Math.max(0, Math.ceil((endAtRef.current - Date.now()) / 1000));
+        setTimeLeft(rem);
+        if (rem <= 15 * 60 && rem > 0) setIsTimeWarning(true);
+        if (rem <= 0 && timerRef.current) {
+          clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
+      };
 
       if (timerRef.current) clearInterval(timerRef.current);
       hasTimerStartedRef.current = true;
-      timerRef.current = setInterval(() => {
-        setTimeLeft(prev => {
-          if (prev <= 1) {
-            clearInterval(timerRef.current);
-            return 0;
-          }
-          if (prev <= 15 * 60) {
-            setIsTimeWarning(true);
-          }
-          return prev - 1;
-        });
-      }, 1000);
+      timerRef.current = setInterval(syncClock, 1000);
+      onVisChange = () => {
+        if (document.visibilityState === 'visible' && hasTimerStartedRef.current) {
+          syncClock();
+        }
+      };
+      document.addEventListener('visibilitychange', onVisChange);
     } else {
       hasTimerStartedRef.current = false;
       if (timerRef.current) clearInterval(timerRef.current);
@@ -147,6 +158,7 @@ export default function ExamRoomModal({
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
+      if (onVisChange) document.removeEventListener('visibilitychange', onVisChange);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, paper, durationMinutes]);
@@ -207,37 +219,58 @@ export default function ExamRoomModal({
   return (
     <div className="exam-room-overlay" style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-      background: '#0f172a', zIndex: 1300, display: 'flex', flexDirection: 'column',
+      background: '#0f172a', zIndex: 'var(--z-modal, 2000)', display: 'flex', flexDirection: 'column',
       color: '#f8fafc', overflow: 'hidden', maxWidth: '100vw', boxSizing: 'border-box'
     }}>
       <style>{`
+        .exam-mobile-sheet-toggle { display: none; }
+        .exam-question-body .katex { white-space: nowrap; }
+        .exam-question-body p { margin: 0 0 10px 0; line-break: strict; }
         @media (max-width: 768px) {
-          .exam-room-topbar { padding: 10px 12px !important; gap: 8px !important; }
+          .exam-desktop-close-btn { display: none !important; }
+          .exam-room-topbar { padding: 8px 10px !important; gap: 6px !important; }
+          .exam-topbar-brand-row { width: 100% !important; justify-content: space-between !important; gap: 6px !important; }
+          .exam-topbar-badge { display: none !important; }
+          .exam-topbar-title { font-size: 0.9rem !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+          .exam-topbar-meta { display: none !important; }
+          .exam-topbar-actions { width: 100% !important; justify-content: space-between !important; gap: 6px !important; }
+          .exam-topbar-actions button { white-space: nowrap !important; padding: 6px 10px !important; font-size: 0.8rem !important; }
+          .exam-question-header { gap: 6px !important; flex-wrap: wrap !important; margin-bottom: 14px !important; }
+          .exam-question-header-meta { gap: 6px !important; flex-wrap: nowrap !important; min-width: 0 !important; }
+          .exam-question-num-badge { padding: 2px 8px !important; font-size: 0.78rem !important; white-space: nowrap !important; flex-shrink: 0 !important; }
+          .exam-question-type-label { font-size: 0.76rem !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+          .exam-mark-btn { padding: 3px 8px !important; font-size: 0.74rem !important; white-space: nowrap !important; flex-shrink: 0 !important; }
           .exam-room-body { flex-direction: column !important; }
-          .exam-room-question-pane { padding: 14px 12px !important; }
-          .exam-room-question-card { padding: 16px 14px !important; }
+          .exam-room-question-pane { padding: 12px 10px !important; }
+          .exam-room-question-card { padding: 14px 12px !important; }
+          .exam-mobile-sheet-toggle { display: flex !important; }
           .exam-room-sheet {
             width: 100% !important;
-            max-height: 185px !important;
             border-left: none !important;
             border-top: 1px solid #334155 !important;
-            padding: 10px 12px !important;
+            padding: 8px 10px !important;
+          }
+          .exam-room-sheet.mobile-collapsed .exam-sheet-collapsible {
+            display: none !important;
+          }
+          .exam-room-sheet.mobile-expanded {
+            max-height: 46dvh !important;
           }
           .exam-room-sheet-grid {
             grid-template-columns: repeat(6, 1fr) !important;
           }
         }
       `}</style>
-      {/* Top Exam Navigation Bar */}
+      {/* Top Exam Navigation Bar（360px 紧凑双行 <= 100px，按钮全部单行绝不竖排） */}
       <div className="exam-room-topbar" style={{
         background: '#1e293b', borderBottom: '1px solid #334155',
-        padding: '12px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        flexWrap: 'wrap', gap: '12px', boxSizing: 'border-box'
+        padding: '10px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        flexWrap: 'wrap', gap: '10px', boxSizing: 'border-box', flexShrink: 0
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <span style={{
+        <div className="exam-topbar-brand-row" style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 260px' }}>
+          <span className="exam-topbar-badge" style={{
             background: 'linear-gradient(135deg, #ef4444, #dc2626)', color: '#fff',
-            padding: '4px 10px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 'bold'
+            padding: '4px 10px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 'bold', whiteSpace: 'nowrap', flexShrink: 0
           }}>
             {(() => {
               const raw = parseGradeNumber(paper?.grade);
@@ -246,66 +279,81 @@ export default function ExamRoomModal({
               return '🏛️ 中考全真模考封闭考场';
             })()}
           </span>
-          <div>
-            <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 600, color: '#f8fafc' }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <h2 className="exam-topbar-title" style={{ margin: 0, fontSize: '1.05rem', fontWeight: 600, color: '#f8fafc', lineHeight: 1.3 }}>
               {paper.title || `${paper.region || '全国名校'} 全真模拟试卷`}
             </h2>
-            <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '2px' }}>
+            <div className="exam-topbar-meta" style={{ fontSize: '0.76rem', color: '#94a3b8', marginTop: '2px' }}>
               满分: {paper.totalScore || 150}分 · 考试时长: {durationMinutes}分钟 · 题量: {questions.length}道
             </div>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="退出考场"
+            className="exam-mobile-sheet-toggle"
+            style={{
+              background: 'rgba(148, 163, 184, 0.14)', color: '#cbd5e1', border: '1px solid #475569',
+              fontSize: '1rem', cursor: 'pointer', width: '32px', height: '32px', borderRadius: '8px',
+              alignItems: 'center', justifyContent: 'center', flexShrink: 0
+            }}
+            title="退出考场"
+          >
+            ✕
+          </button>
         </div>
 
-        {/* Countdown Timer */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        {/* Countdown Timer & Actions */}
+        <div className="exam-topbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
           <div style={{
-            display: 'flex', alignItems: 'center', gap: '8px',
+            display: 'flex', alignItems: 'center', gap: '6px',
             background: isTimeWarning ? 'rgba(239, 68, 68, 0.2)' : 'rgba(59, 130, 246, 0.15)',
             border: isTimeWarning ? '1px solid #ef4444' : '1px solid #3b82f6',
-            padding: '6px 14px', borderRadius: '30px'
+            padding: '5px 10px', borderRadius: '20px', whiteSpace: 'nowrap', flexShrink: 0
           }}>
-            <span style={{ fontSize: '1.1rem' }}>⏱️</span>
+            <span style={{ fontSize: '0.95rem' }}>⏱️</span>
             <span style={{
-              fontSize: '1.15rem', fontWeight: 'bold', fontFamily: 'monospace',
+              fontSize: '1rem', fontWeight: 'bold', fontFamily: 'monospace',
               color: isTimeWarning ? '#ef4444' : '#60a5fa'
             }}>
               {formatTime(timeLeft)}
             </span>
-            {isTimeWarning && (
-              <span style={{ fontSize: '0.75rem', color: '#f87171', fontWeight: 'bold' }}>
-                (考试即将结束)
-              </span>
-            )}
           </div>
 
           <button
+            type="button"
             onClick={() => onOpenScratchpad && onOpenScratchpad()}
             style={{
               background: '#334155', color: '#f8fafc', border: '1px solid #475569',
-              padding: '8px 14px', borderRadius: '8px', fontSize: '0.85rem', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: '6px'
+              padding: '7px 12px', borderRadius: '8px', fontSize: '0.84rem', cursor: 'pointer',
+              display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap', flexShrink: 0
             }}
             title="打开草稿纸进行几何画图或竖式演算"
           >
-            <span>📝 电子草稿纸</span>
+            <span>📝 草稿纸</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setShowSubmitConfirm(true)}
             style={{
               background: 'linear-gradient(135deg, #10b981, #059669)',
-              color: '#ffffff', border: 'none', padding: '8px 20px', borderRadius: '8px',
-              fontSize: '0.9rem', fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)'
+              color: '#ffffff', border: 'none', padding: '7px 14px', borderRadius: '8px',
+              fontSize: '0.86rem', fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
+              whiteSpace: 'nowrap', flexShrink: 0
             }}
           >
-            🏁 确认交卷 ({answeredCount}/{questions.length})
+            🏁 交卷 ({answeredCount}/{questions.length})
           </button>
 
           <button
+            type="button"
             onClick={onClose}
+            aria-label="关闭全真考场"
+            className="exam-desktop-close-btn"
             style={{
               background: 'transparent', color: '#94a3b8', border: 'none',
-              fontSize: '1.3rem', cursor: 'pointer', padding: '0 6px'
+              fontSize: '1.3rem', cursor: 'pointer', padding: '0 6px', flexShrink: 0
             }}
             title="退出考场"
           >
@@ -325,19 +373,19 @@ export default function ExamRoomModal({
               boxSizing: 'border-box'
             }}>
               {/* Question Header */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span style={{
+              <div className="exam-question-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '8px' }}>
+                <div className="exam-question-header-meta" style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                  <span className="exam-question-num-badge" style={{
                     background: '#3b82f6', color: '#ffffff', padding: '3px 10px',
-                    borderRadius: '6px', fontSize: '0.85rem', fontWeight: 'bold'
+                    borderRadius: '6px', fontSize: '0.85rem', fontWeight: 'bold', whiteSpace: 'nowrap', flexShrink: 0
                   }}>
                     第 {currentIdx + 1} 题
                   </span>
-                  <span style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
+                  <span className="exam-question-type-label" style={{ fontSize: '0.85rem', color: '#94a3b8', whiteSpace: 'nowrap' }}>
                     {(() => {
                       const isMultiLabel = currentQ.type === 'multi_choice' ||
                         (currentQ.type === 'choice' && (
-                          (currentQ.answer && /^[A-D]{2,}$/i.test(String(currentQ.answer).trim())) ||
+                          (currentQ.answer && /^[A-F]{2,}$/i.test(String(currentQ.answer).trim())) ||
                           /[（(]\s*多选\s*[）)]|多选[：:]|多项选择|多选题|有多项符合/.test(String(currentQ.question || ''))
                         ));
                       const typeLabel = isMultiLabel
@@ -355,26 +403,28 @@ export default function ExamRoomModal({
                   </span>
                 </div>
                 <button
+                  type="button"
+                  className="exam-mark-btn"
                   onClick={() => toggleMarkQuestion(currentQ.id)}
                   style={{
                     background: markedQuestions[currentQ.id] ? '#f59e0b' : 'transparent',
                     color: markedQuestions[currentQ.id] ? '#000' : '#f59e0b',
                     border: '1px solid #f59e0b', padding: '4px 12px', borderRadius: '6px',
-                    fontSize: '0.8rem', cursor: 'pointer', fontWeight: 500
+                    fontSize: '0.8rem', cursor: 'pointer', fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0
                   }}
                 >
-                  {markedQuestions[currentQ.id] ? '★ 已标记待复查' : '☆ 标记待复查'}
+                  {markedQuestions[currentQ.id] ? '★ 已标记' : '☆ 标记复查'}
                 </button>
               </div>
 
               {/* Question Body (支持 LaTeX 数学公式、表格与 Mermaid 几何图渲染) */}
-              <div style={{ fontSize: '1.05rem', lineHeight: '1.8', color: '#f1f5f9', marginBottom: '24px', overflowX: 'auto' }}>
+              <div className="exam-question-body" style={{ fontSize: '1.05rem', lineHeight: '1.8', color: '#f1f5f9', marginBottom: '24px', overflowX: 'auto' }}>
                 <ReactMarkdown
                   remarkPlugins={[remarkMath, remarkGfm]}
                   rehypePlugins={[[rehypeKatex, { strict: false, throwOnError: false }]]}
                   components={EXAM_MD_COMPONENTS}
                 >
-                  {preprocessLatex(sanitizeBrokenLatex(currentQ.question))}
+                  {preprocessLatex(sanitizeBrokenLatex(currentQ.question)).replace(/(\$)\s*([，。！？；：、])/g, '$1\u2060$2')}
                 </ReactMarkdown>
               </div>
 
@@ -385,7 +435,7 @@ export default function ExamRoomModal({
                     const optLetter = opt.trim().charAt(0).toUpperCase();
                     const isMulti = currentQ.type === 'multi_choice' ||
                       (currentQ.type === 'choice' && (
-                        (currentQ.answer && /^[A-D]{2,}$/i.test(String(currentQ.answer).trim())) ||
+                        (currentQ.answer && /^[A-F]{2,}$/i.test(String(currentQ.answer).trim())) ||
                         /[（(]\s*多选\s*[）)]|多选[：:]|多项选择|多选题|有多项符合/.test(String(currentQ.question || ''))
                       ));
                     const curStr = String(answers[currentQ.id] || '').toUpperCase();
@@ -394,17 +444,20 @@ export default function ExamRoomModal({
                       if (!isMulti) {
                         handleAnswerChange(currentQ.id, optLetter);
                       } else {
-                        const set = new Set(curStr.match(/[A-D]/g) || []);
+                        const set = new Set(curStr.match(/[A-F]/g) || []);
                         if (set.has(optLetter)) set.delete(optLetter);
                         else set.add(optLetter);
                         handleAnswerChange(currentQ.id, Array.from(set).sort().join(''));
                       }
                     };
                     return (
-                      <div
+                      <button
+                        type="button"
                         key={oIdx}
+                        aria-pressed={isSelected}
                         onClick={pickOption}
                         style={{
+                          width: '100%', textAlign: 'left',
                           padding: '12px 18px', borderRadius: '10px',
                           border: isSelected ? '2px solid #3b82f6' : '1px solid #475569',
                           background: isSelected ? 'rgba(59, 130, 246, 0.15)' : '#0f172a',
@@ -430,7 +483,7 @@ export default function ExamRoomModal({
                             {preprocessLatex(sanitizeBrokenLatex(String(opt || '').replace(/^\s*[A-Da-d]\s*[.、．:：)\）]\s*/, '')))}
                           </ReactMarkdown>
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -461,11 +514,12 @@ export default function ExamRoomModal({
                     { value: '正确', label: '✓ 正确（对）', activeColor: '#10b981' },
                     { value: '错误', label: '✕ 错误（错）', activeColor: '#ef4444' }
                   ].map((opt) => {
-                    const isSelected = answers[currentQ.id] === opt.value;
+                    const isSelected = normalizeJudgmentAnswer(answers[currentQ.id]) === opt.value;
                     return (
                       <button
                         key={opt.value}
                         type="button"
+                        aria-pressed={isSelected}
                         onClick={() => handleAnswerChange(currentQ.id, opt.value)}
                         style={{
                           flex: 1,
@@ -550,16 +604,32 @@ export default function ExamRoomModal({
           ) : null}
         </div>
 
-        {/* Right Floating Answer Sheet Navigation (答题卡) */}
-        <div className="exam-room-sheet" style={{
+        {/* Right Floating Answer Sheet Navigation (答题卡：360px 移动端默认折叠为 40px 底部条释放 500px+ 答题视野) */}
+        <div className={`exam-room-sheet ${mobileSheetOpen ? 'mobile-expanded' : 'mobile-collapsed'}`} style={{
           width: '260px', background: '#1e293b', borderLeft: '1px solid #334155',
           display: 'flex', flexDirection: 'column', padding: '16px', flexShrink: 0, boxSizing: 'border-box'
         }}>
-          <div style={{ fontWeight: 'bold', fontSize: '0.9rem', marginBottom: '12px', color: '#f8fafc' }}>
+          <button
+            type="button"
+            className="exam-mobile-sheet-toggle"
+            onClick={() => setMobileSheetOpen(v => !v)}
+            aria-expanded={mobileSheetOpen}
+            style={{
+              width: '100%', background: 'transparent', border: 'none', color: '#f8fafc',
+              justifyContent: 'space-between', alignItems: 'center', padding: '4px 2px',
+              fontSize: '0.86rem', fontWeight: 700, cursor: 'pointer'
+            }}
+          >
+            <span>📋 答题卡（第 {currentIdx + 1}/{questions.length} 题 · 已答 {answeredCount}）</span>
+            <span style={{ color: '#60a5fa' }}>{mobileSheetOpen ? '收起 ▼' : '展开选题 ▲'}</span>
+          </button>
+
+          <div className="exam-sheet-collapsible" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+          <div style={{ fontWeight: 'bold', fontSize: '0.9rem', marginBottom: '10px', marginTop: '4px', color: '#f8fafc' }}>
             📋 模考全真答题卡
           </div>
 
-          <div style={{ display: 'flex', gap: '8px', fontSize: '0.75rem', color: '#94a3b8', marginBottom: '14px' }}>
+          <div style={{ display: 'flex', gap: '8px', fontSize: '0.75rem', color: '#94a3b8', marginBottom: '12px' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
               <span style={{ width: '10px', height: '10px', borderRadius: '2px', background: '#10b981' }} /> 已做
             </span>
@@ -595,10 +665,18 @@ export default function ExamRoomModal({
 
               return (
                 <button
+                  type="button"
                   key={q.id}
-                  onClick={() => setCurrentIdx(idx)}
+                  aria-pressed={isCurrent || isAnswered}
+                  data-answered={isAnswered ? 'true' : 'false'}
+                  data-marked={isMarked ? 'true' : 'false'}
+                  className={isCurrent ? 'eink-active' : (isAnswered ? 'exam-q-answered' : '')}
+                  onClick={() => {
+                    setCurrentIdx(idx);
+                    setMobileSheetOpen(false);
+                  }}
                   style={{
-                    height: '42px', borderRadius: '8px', border: isCurrent ? '2px solid #38bdf8' : 'none',
+                    height: '38px', borderRadius: '8px', border: isCurrent ? '2px solid #38bdf8' : 'none',
                     background: bgColor, color: textColor, fontWeight: 'bold',
                     fontSize: '0.85rem', cursor: 'pointer', transition: 'all 0.1s ease',
                     boxShadow: isCurrent ? '0 0 10px rgba(56, 189, 248, 0.4)' : 'none'
@@ -611,57 +689,70 @@ export default function ExamRoomModal({
           </div>
 
           {/* Bottom stats & Submit */}
-          <div style={{ borderTop: '1px solid #334155', paddingTop: '12px', marginTop: '12px' }}>
-            <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginBottom: '10px' }}>
+          <div style={{ borderTop: '1px solid #334155', paddingTop: '10px', marginTop: '10px' }}>
+            <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginBottom: '8px' }}>
               已作答: <span style={{ color: '#10b981', fontWeight: 'bold' }}>{answeredCount}</span> / {questions.length} 题
             </div>
             <button
+              type="button"
               onClick={() => setShowSubmitConfirm(true)}
               style={{
                 width: '100%', background: '#10b981', color: '#ffffff',
-                border: 'none', padding: '10px 0', borderRadius: '8px', fontWeight: 'bold',
+                border: 'none', padding: '9px 0', borderRadius: '8px', fontWeight: 'bold',
                 fontSize: '0.88rem', cursor: 'pointer'
               }}
             >
               提前交卷
             </button>
           </div>
+          </div>
         </div>
       </div>
 
       {/* Submit Confirmation Modal */}
       {showSubmitConfirm && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          background: 'rgba(0, 0, 0, 0.7)', zIndex: 1400, display: 'flex',
-          justifyContent: 'center', alignItems: 'center'
-        }}>
-          <div style={{
-            background: '#1e293b', border: '1px solid #475569', borderRadius: '16px',
+        <div
+          className="exam-submit-confirm-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="确定交卷并结束模考"
+          style={{
+            position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+            background: 'rgba(0, 0, 0, 0.7)', zIndex: 'var(--z-submodal, 3000)', display: 'flex',
+            justifyContent: 'center', alignItems: 'center', padding: '16px', boxSizing: 'border-box'
+          }}
+        >
+          <div className="exam-submit-confirm-card" style={{
+            background: 'var(--card-bg, #1e293b)', border: '1px solid var(--border-color, #475569)', borderRadius: '16px',
             padding: '24px 28px', maxWidth: '420px', width: '90%', textAlign: 'center',
+            color: 'var(--text-primary, #f8fafc)',
             boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)'
           }}>
             <div style={{ fontSize: '2rem', marginBottom: '10px' }}>🏁</div>
-            <h3 style={{ margin: '0 0 8px 0', fontSize: '1.2rem', color: '#f8fafc' }}>
+            <h3 style={{ margin: '0 0 8px 0', fontSize: '1.2rem', color: 'var(--text-primary, #f8fafc)' }}>
               确定交卷并结束模考？
             </h3>
-            <p style={{ margin: '0 0 20px 0', fontSize: '0.9rem', color: '#94a3b8', lineHeight: '1.5' }}>
-              当前考试剩余时间：<b style={{ color: '#60a5fa' }}>{formatTime(timeLeft)}</b><br />
-              共 {questions.length} 道题，已完成 <b style={{ color: '#10b981' }}>{answeredCount}</b> 道，
-              还有 <b style={{ color: unansweredCount > 0 ? '#f87171' : '#10b981' }}>{unansweredCount}</b> 道未完成。
+            <p style={{ margin: '0 0 20px 0', fontSize: '0.9rem', color: 'var(--text-secondary, #94a3b8)', lineHeight: '1.5' }}>
+              当前考试剩余时间：<b style={{ color: '#2563eb' }}>{formatTime(timeLeft)}</b><br />
+              共 {questions.length} 道题，已完成 <b style={{ color: '#059669' }}>{answeredCount}</b> 道，
+              还有 <b style={{ color: unansweredCount > 0 ? '#dc2626' : '#059669' }}>{unansweredCount}</b> 道未完成。
             </p>
             <div style={{ display: 'flex', gap: '12px' }}>
               <button
+                type="button"
                 onClick={() => setShowSubmitConfirm(false)}
+                className="exam-submit-cancel-btn"
                 style={{
-                  flex: 1, padding: '10px 0', borderRadius: '8px', border: '1px solid #475569',
-                  background: '#334155', color: '#f8fafc', cursor: 'pointer', fontWeight: 500
+                  flex: 1, padding: '10px 0', borderRadius: '8px', border: '1px solid var(--border-color, #475569)',
+                  background: 'var(--bg-tertiary, #334155)', color: 'var(--text-primary, #f8fafc)', cursor: 'pointer', fontWeight: 500
                 }}
               >
                 继续检查答卷
               </button>
               <button
+                type="button"
                 onClick={handleFinalSubmit}
+                className="exam-submit-confirm-btn"
                 style={{
                   flex: 1, padding: '10px 0', borderRadius: '8px', border: 'none',
                   background: '#10b981', color: '#ffffff', cursor: 'pointer', fontWeight: 'bold'

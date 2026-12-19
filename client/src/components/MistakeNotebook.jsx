@@ -5,68 +5,89 @@ import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
 import { getApiUrl, authFetch, formatGrade, useAppStore } from '../store/useStore';
 import { preprocessLatex } from '../utils/math';
-import { loadMermaid, sanitizeMermaid } from '../utils/mermaid_helper';
+import { safeLocalStorageSet, stripLargeBase64ForCache } from '../utils/safeStorage';
+import SafeMermaidChart from './SafeMermaidChart';
 import A4PrintModal from './A4PrintModal';
 import VariantPracticeModal from './VariantPracticeModal';
 import FSRSFlashcardSprintModal from './FSRSFlashcardSprintModal';
 import PrerequisiteTraceModal from './PrerequisiteTraceModal';
+import useModalBehavior from '../hooks/useModalBehavior';
 
-function MistakeMermaidBlock({ chart }) {
-  const [svg, setSvg] = useState('');
-  const [failed, setFailed] = useState(false);
+/**
+ * 跨学段同义学科族归一化：
+ * 将「生物 / 生物学」与「道德与法治 / 道法 / 思想政治 / 政治」归入统一匹配键，
+ * 避免初一「生物学」或高中「思想政治」错题筛选时因字面差异被误滤为空。
+ */
+export function getSubjectFamilyKey(subject) {
+  const s = String(subject || '').trim();
+  if (!s) return '';
+  if (s === '生物' || s === '生物学') return 'bio';
+  if (s === '道德与法治' || s === '道法' || s === '思想政治' || s === '政治') return 'politics';
+  return s;
+}
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const m = await loadMermaid();
-        const id = `mistake-mmd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-        const safeCode = sanitizeMermaid(chart);
-        const res = await m.render(id, safeCode);
-        if (active && res?.svg) {
-          setSvg(res.svg);
-          setFailed(false);
-        }
-      } catch {
-        if (active) setFailed(true);
-      }
-    })();
-    return () => { active = false; };
-  }, [chart]);
-
-  if (failed) {
-    return (
-      <div style={{ padding: '10px 12px', borderRadius: '8px', background: 'rgba(148,163,184,0.12)', fontSize: '0.82rem', color: 'var(--text-secondary, #64748b)' }}>
-        🧭 思维导图结构示意（已在解题文字中展开步骤）
-      </div>
-    );
-  }
-  if (!svg) {
-    return <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary, #94a3b8)', padding: '6px 0' }}>🎨 正在渲染解题思维导图...</div>;
-  }
-  return (
-    <div
-      className="mermaid-wrapper"
-      style={{ overflowX: 'auto', padding: '10px', borderRadius: '10px', background: '#ffffff', margin: '8px 0', border: '1px solid #e2e8f0' }}
-      dangerouslySetInnerHTML={{ __html: svg }}
-    />
-  );
+function normalizeFilterSubjectOption(subject) {
+  const family = getSubjectFamilyKey(subject);
+  if (family === 'bio') return '生物';
+  if (family === 'politics') return '道德与法治';
+  return family;
 }
 
 const MISTAKE_MD_COMPONENTS = {
   code({ inline, className, children, ...props }) {
-    const match = /language-(\w+)/.exec(className || '');
+    const match = /language-([\w-]+)/.exec(className || '');
     if (!inline && match && match[1].toLowerCase() === 'mermaid') {
-      return <MistakeMermaidBlock chart={String(children || '').replace(/\n$/, '')} />;
+      return (
+        <SafeMermaidChart
+          chart={String(children || '').replace(/\n$/, '')}
+          prefix="mistake-mmd"
+          loadingText="🎨 正在渲染解题思维导图..."
+          fallbackText="🧭 思维导图结构示意（已在解题文字中展开步骤）"
+          containerStyle={{ padding: '10px', border: '1px solid #e2e8f0' }}
+        />
+      );
     }
     return <code className={className} {...props}>{children}</code>;
   }
 };
 
-export default function MistakeNotebook({ onClose, currentProfileId, onGuardAction, defaultGrade, defaultSubject, onOpenPrerequisiteTrace, onAskTutor }) {
+export default function MistakeNotebook({ onClose, currentProfileId, onGuardAction, defaultGrade, defaultSubject, onOpenPrerequisiteTrace, onAskTutor, onOpenSettings }) {
+  useModalBehavior(true, onClose, { label: '我的智能错题本' });
   const { currentProfile } = useAppStore();
   const studentName = currentProfile?.name || '同学';
   const [previewImageUrl, setPreviewImageUrl] = useState(null);
+  const [actionNotice, setActionNotice] = useState(null);
+  useModalBehavior(Boolean(previewImageUrl), () => setPreviewImageUrl(null), { label: '错题原图放大预览' });
+  const notifyAction = (text, status) => {
+    const msg = String(text || '操作失败，请稍后重试');
+    const needsKey = status === 401 || status === 403 || status === 429 || /API Key|密钥|额度|401|403|429/i.test(msg);
+    setActionNotice({ text: msg, needsKey });
+  };
+  const parseCleanTags = (raw) => {
+    if (!raw) return [];
+    const list = [];
+    const pushItem = (val) => {
+      if (val === null || val === undefined) return;
+      if (Array.isArray(val)) { val.forEach(pushItem); return; }
+      if (typeof val === 'object') {
+        const s = val.label || val.name || val.tag || val.value || '';
+        if (s) pushItem(s);
+        return;
+      }
+      const str = String(val).trim();
+      if (!str) return;
+      if ((str.startsWith('[') && str.endsWith(']')) || (str.startsWith('{') && str.endsWith('}'))) {
+        try { pushItem(JSON.parse(str)); return; } catch {}
+      }
+      str.split(/[,，]/).forEach(part => {
+        const cleaned = part.trim();
+        if (!cleaned || /^\[object\s+[^\]]+\]$/i.test(cleaned)) return;
+        if (!list.includes(cleaned)) list.push(cleaned);
+      });
+    };
+    pushItem(raw);
+    return list;
+  };
   const isSafeMistakeImage = (url) =>
     typeof url === 'string' &&
     (/^data:image\/(png|jpeg|jpg|webp|gif|bmp);base64,[A-Za-z0-9+/=\s]+$/i.test(url.trim()) ||
@@ -76,7 +97,7 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
   const [error, setError] = useState(null);
   const [deletingIds, setDeletingIds] = useState(new Set());
   const [filterGrade, setFilterGrade] = useState(defaultGrade || '');
-  const [filterSubject, setFilterSubject] = useState(defaultSubject || '');
+  const [filterSubject, setFilterSubject] = useState(() => normalizeFilterSubjectOption(defaultSubject));
   const [searchWord, setSearchWord] = useState('');
   const [testMode, setTestMode] = useState(false);
   const [showReviewOnly, setShowReviewOnly] = useState(false);
@@ -98,9 +119,10 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
 
   const handleGenerateTargetedVariantPaper = async () => {
     if (mistakes.length === 0) {
-      alert('错题本暂无记录，请先在作业批改中拍照批改或日常学习中归档错题！');
+      notifyAction('错题本暂无记录，请先在作业批改中拍照批改或日常学习中归档错题！');
       return;
     }
+    setActionNotice(null);
     setGeneratingTargetedPaper(true);
     try {
       const res = await authFetch('/api/test-paper/generate-from-mistakes', {
@@ -112,15 +134,15 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
           grade: filterGrade || defaultGrade || '7_up'
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.testPaper) {
         setVariantPaperQuestions(data.testPaper.questions || []);
         setShowA4Modal(true);
       } else {
-        alert(data.error || '生成靶向变式卷失败');
+        notifyAction(data.error || '生成靶向变式卷失败', res.status);
       }
     } catch (err) {
-      alert('网络超时，生成靶向变式卷失败');
+      notifyAction('网络超时，生成靶向变式卷失败');
     } finally {
       setGeneratingTargetedPaper(false);
     }
@@ -141,20 +163,20 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tags: tagsToSave })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setMistakes(prev => prev.map(m => m.id === mistakeId ? { ...m, tags: data.tags } : m));
         if (customTags === undefined) setEditingTagsId(null);
       } else {
-        alert(data.error || '保存标签失败');
+        notifyAction(data.error || '保存标签失败', res.status);
       }
     } catch (e) {
-      alert('网络错误');
+      notifyAction('网络错误，保存标签失败');
     }
   };
 
   const handleToggleAttributionTag = async (mistake, tagLabel) => {
-    const existingTags = mistake.tags ? mistake.tags.split(',').map(t => t.trim()).filter(Boolean) : [];
+    const existingTags = parseCleanTags(mistake.tags);
     let updatedTags;
     if (existingTags.includes(tagLabel)) {
       updatedTags = existingTags.filter(t => t !== tagLabel);
@@ -179,7 +201,7 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
       .then(data => {
         const list = Array.isArray(data) ? data : [];
         setMistakes(list);
-        try { localStorage.setItem(cacheKey, JSON.stringify(list)); } catch {}
+        safeLocalStorageSet(cacheKey, JSON.stringify(stripLargeBase64ForCache(list)));
         setLoading(false);
       })
       .catch(err => {
@@ -210,22 +232,30 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
         if (mBase !== fBase) return false;
       }
     }
-    if (filterSubject && m.subject !== filterSubject) return false;
+    if (filterSubject && getSubjectFamilyKey(m.subject) !== getSubjectFamilyKey(filterSubject)) return false;
     if (filterTag) {
-      const mTags = m.tags ? m.tags.split(',').map(t => t.trim().toLowerCase()) : [];
+      const mTags = parseCleanTags(m.tags).map(t => t.toLowerCase());
       if (!mTags.includes(filterTag.toLowerCase())) return false;
     }
     if (searchWord && (!m.query || !m.query.includes(searchWord)) && (!m.answer || !m.answer.includes(searchWord))) return false;
     if (showReviewOnly) {
-      if (!m.next_review_date) return false;
-      if (new Date(m.next_review_date) > new Date()) return false;
+      // 与后端 FSRS SQL (COALESCE(next_review_date, '1970-01-01') <= datetime('now')) 完全对齐：
+      // 新入库尚未复习过（next_review_date 为空）的错题同样视为今日待复习
+      if (m.next_review_date && new Date(m.next_review_date) > new Date()) return false;
     }
     return true;
   });
 
-  const isInternalRawTag = (t) => /^(?:[1-9]|1[0-2])_(?:up|down)$/i.test(t) || t.toLowerCase() === 'unknown';
+  // 闪卡冲刺队列优先按 FSRS 到期/未复习紧急度升序排列，集中消灭遗忘临界点错题
+  const sprintMistakesQueue = [...filtered].sort((a, b) => {
+    const tA = a.next_review_date ? new Date(a.next_review_date).getTime() : 0;
+    const tB = b.next_review_date ? new Date(b.next_review_date).getTime() : 0;
+    return (Number.isFinite(tA) ? tA : 0) - (Number.isFinite(tB) ? tB : 0);
+  });
+
+  const isInternalRawTag = (t) => /^(?:[1-9]|1[0-2])_(?:up|down)$/i.test(t) || t.toLowerCase() === 'unknown' || /^\[object\s+[^\]]+\]$/i.test(t);
   const allTags = Array.from(new Set(
-    mistakes.flatMap(m => m.tags ? m.tags.split(',').map(t => t.trim()).filter(t => t && !isInternalRawTag(t)) : [])
+    mistakes.flatMap(m => parseCleanTags(m.tags).filter(t => t && !isInternalRawTag(t)))
   ));
 
   const handlePrint = () => {
@@ -250,23 +280,25 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          profile_id: currentProfileId || 'default',
           query: mistake.query,
           answer: mistake.answer,
           grade: mistake.grade,
           subject: effectiveSubject
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        setActionNotice(null);
         setVariations(prev => ({ ...prev, [mistake.id]: data.variation }));
         setVariationSolutions(prev => ({ ...prev, [mistake.id]: data.solution }));
         setStudentAnswers(prev => ({ ...prev, [mistake.id]: '' }));
         setVariationFeedbacks(prev => { const next = { ...prev }; delete next[mistake.id]; return next; });
       } else {
-        alert(data.error || '生成变式题失败');
+        notifyAction(data.error || '生成变式题失败', res.status);
       }
     } catch (e) {
-      alert('网络错误，请稍后再试');
+      notifyAction('网络错误，请稍后再试');
     } finally {
       setGeneratingVarId(null);
     }
@@ -281,6 +313,7 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          profile_id: currentProfileId || 'default',
           question: variations[mistake.id],
           solution: variationSolutions[mistake.id],
           student_answer: answer,
@@ -288,14 +321,15 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
           subject: mistake.subject
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        setActionNotice(null);
         setVariationFeedbacks(prev => ({ ...prev, [mistake.id]: data.feedback }));
       } else {
-        alert(data.error || '批改失败');
+        notifyAction(data.error || '批改失败', res.status);
       }
     } catch (e) {
-      alert('网络错误');
+      notifyAction('网络错误，批改提交失败');
     } finally {
       setGradingVarId(null);
     }
@@ -310,10 +344,10 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
         if (res.ok) {
           setMistakes(prev => prev.filter(m => m.id !== id));
         } else {
-          alert('删除失败');
+          notifyAction('删除错题失败', res.status);
         }
       } catch (e) {
-        alert('网络错误');
+        notifyAction('网络错误，删除失败');
       } finally {
         setDeletingIds(prev => {
           const next = new Set(prev);
@@ -333,8 +367,18 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
             <button onClick={onClose} className="close-btn mistake-close-btn" title="关闭" aria-label="关闭错题本">×</button>
           </div>
           <div className="mistake-header-actions">
-            <button className="mistake-btn" onClick={() => setShowReviewOnly(!showReviewOnly)} style={{ borderColor: showReviewOnly ? '#a78bfa' : 'var(--accent-color)', color: showReviewOnly ? '#a78bfa' : 'var(--accent-color)' }}>
-              {showReviewOnly ? '📅 全部错题' : '⏰ 艾宾浩斯复习'}
+            <button
+              className="mistake-btn"
+              onClick={() => setShowReviewOnly(!showReviewOnly)}
+              style={{
+                background: showReviewOnly ? 'linear-gradient(135deg, #6d28d9, #7c3aed)' : undefined,
+                borderColor: showReviewOnly ? '#a78bfa' : 'var(--accent-color)',
+                color: showReviewOnly ? '#ffffff' : 'var(--accent-color)',
+                fontWeight: showReviewOnly ? 700 : undefined,
+                whiteSpace: 'nowrap'
+              }}
+            >
+              {showReviewOnly ? '📅 全部错题' : '⏰ 到期复习'}
             </button>
             <button
               className="mistake-btn"
@@ -374,7 +418,45 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
           </div>
         </div>
 
-        <div className="mistake-filters no-print" style={{ padding: '15px 20px 0', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        {actionNotice && (
+          <div role="alert" className="no-print" style={{
+            margin: '10px 20px 0',
+            padding: '10px 14px',
+            borderRadius: '10px',
+            background: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            color: 'var(--text-primary, #fecaca)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            flexWrap: 'wrap',
+            fontSize: '0.84rem'
+          }}>
+            <span>⚠️ {actionNotice.text}</span>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginLeft: 'auto' }}>
+              {actionNotice.needsKey && onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={() => { setActionNotice(null); onOpenSettings(); }}
+                  style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid #3b82f6', background: '#2563eb', color: '#ffffff', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                >
+                  ⚙️ 打开设置配置 API Key
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActionNotice(null)}
+                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary, #94a3b8)', cursor: 'pointer', fontSize: '0.9rem' }}
+                aria-label="关闭提示"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="mistake-filters no-print" style={{ padding: '12px 16px 0', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <select className="grade-selector" value={filterGrade} onChange={e => setFilterGrade(e.target.value)} aria-label="筛选年级">
               <option value="">全部年级</option>
@@ -524,7 +606,7 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
                     ) : (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}>
                         {(() => {
-                          const visibleTags = m.tags ? m.tags.split(',').map(t => t.trim()).filter(t => t && !isInternalRawTag(t)) : [];
+                          const visibleTags = parseCleanTags(m.tags).filter(t => t && !isInternalRawTag(t));
                           return visibleTags.length > 0 ? visibleTags.map(tag => (
                             <span key={tag} style={{
                               padding: '2px 6px',
@@ -544,7 +626,7 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
                         <button
                           onClick={() => {
                             setEditingTagsId(m.id);
-                            setTempTags(m.tags || '');
+                            setTempTags(parseCleanTags(m.tags).join(','));
                           }}
                           style={{
                             background: 'none',
@@ -563,9 +645,10 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
                     )}
                   </div>
                   <button 
+                    type="button"
                     onClick={() => handleDeleteMistake(m.id)} 
                     disabled={deletingIds.has(m.id)}
-                    style={{ background: 'none', border: 'none', color: '#ef4444', cursor: deletingIds.has(m.id) ? 'not-allowed' : 'pointer', opacity: deletingIds.has(m.id) ? 0.5 : 1 }} 
+                    style={{ background: 'none', border: 'none', color: '#ef4444', cursor: deletingIds.has(m.id) ? 'not-allowed' : 'pointer', opacity: deletingIds.has(m.id) ? 0.5 : 1, whiteSpace: 'nowrap', flexShrink: 0, padding: '4px 8px' }} 
                     title="删除错题" aria-label="删除此错题">
                     {deletingIds.has(m.id) ? '⏳ 删除中' : '🗑️ 删除'}
                   </button>
@@ -573,9 +656,9 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
 
                 {/* 4大失分归因一键打标 (对标作业帮错因深度自省) */}
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', margin: '6px 0 10px 0' }} className="no-print">
-                  <span style={{ fontSize: '0.74rem', color: '#94a3b8' }}>失分根因标记：</span>
+                  <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary, #64748b)' }}>失分根因标记：</span>
                   {ATTRIBUTION_TAGS.map(at => {
-                    const currentTags = m.tags ? m.tags.split(',').map(t => t.trim()).filter(Boolean) : [];
+                    const currentTags = parseCleanTags(m.tags);
                     const hasTag = currentTags.includes(at.label);
                     return (
                       <button
@@ -583,9 +666,9 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
                         onClick={() => handleToggleAttributionTag(m, at.label)}
                         className={`attribution-chip ${at.key}`}
                         style={{
-                          opacity: hasTag ? 1 : 0.45,
-                          border: hasTag ? '1px solid currentColor' : '1px dashed rgba(255,255,255,0.2)',
-                          fontWeight: hasTag ? '700' : 'normal'
+                          opacity: hasTag ? 1 : 0.72,
+                          border: hasTag ? '1px solid currentColor' : '1px dashed var(--border-color, rgba(148,163,184,0.55))',
+                          fontWeight: hasTag ? '700' : '500'
                         }}
                         title={`点击${hasTag ? '取消' : '添加'}【${at.label}】归因`}
                       >
@@ -597,12 +680,25 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
                   })}
                 </div>
 
-                <div className="mistake-query"><strong>问题：</strong>{m.query}</div>
+                <div className="mistake-query">
+                  <strong>问题：</strong>
+                  <div className="md-content" style={{ display: 'inline-block', maxWidth: '100%' }}>
+                    <ReactMarkdown
+                      remarkPlugins={[remarkMath, remarkGfm]}
+                      rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
+                      components={MISTAKE_MD_COMPONENTS}
+                    >
+                      {preprocessLatex(String(m.query || '').replace(/<br\s*\/?>/gi, '\n'))}
+                    </ReactMarkdown>
+                  </div>
+                </div>
                 {m.image_url && isSafeMistakeImage(m.image_url) && (
                   <div style={{ margin: '8px 0' }} className="mistake-photo-box no-print">
                     <img
                       src={m.image_url}
                       alt="作业原图切片"
+                      loading="lazy"
+                      decoding="async"
                       style={{
                         maxWidth: '100%',
                         maxHeight: '200px',
@@ -624,16 +720,16 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
                     </div>
                   </div>
                 ) : (
-                  <div className="test-blank-space" style={{ height: '150px', border: '1px dashed rgba(255,255,255,0.2)', borderRadius: '8px', marginTop: '15px' }}></div>
+                  <div className="test-blank-space" style={{ height: '150px', border: '1.5px dashed var(--border-color, rgba(148,163,184,0.5))', borderRadius: '8px', marginTop: '15px' }}></div>
                 )}
                 {!testMode && (
-                  <div className="mistake-actions no-print" style={{ marginTop: '10px' }}>
+                  <div className="mistake-actions no-print" style={{ marginTop: '10px', display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                     <button
                       onClick={() => handleGenerateVariation(m)}
                       disabled={generatingVarId === m.id}
-                      style={{ padding: '6px 12px', background: 'rgba(255,255,255,0.1)', border: 'none', borderRadius: '6px', color: 'white', cursor: 'pointer' }}
+                      style={{ padding: '6px 12px', background: 'rgba(59, 130, 246, 0.16)', border: '1px solid rgba(59, 130, 246, 0.45)', borderRadius: '6px', color: 'var(--accent-color, #60a5fa)', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
                     >
-                      {generatingVarId === m.id ? '⏳ 正在生成变式题...' : (variations[m.id] ? '🔄 换一题' : '🔄 举一反三')}
+                      {generatingVarId === m.id ? '⏳ 正在生成变式题...' : (variations[m.id] ? '🎯 换一道变式' : '🎯 举一反三')}
                     </button>
                     <button
                       onClick={() => setSelectedPrereqMistake(m)}
@@ -656,10 +752,21 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
                     </button>
                     <button
                       onClick={() => {
+                        const rawTagList = Array.isArray(m.tags) ? m.tags : (typeof m.tags === 'string' ? m.tags.split(/[,，\s]+/) : []);
+                        const knowledgeTag = rawTagList.find(t => t && !/^(计算粗心|审题不清|公式遗忘|概念盲区)$/.test(String(t).trim()));
+                        const cleanSnippet = String(m.knowledge_point || knowledgeTag || m.query || '')
+                          .replace(/\$\$[\s\S]*?\$\$|\$[^$]*\$/g, ' ')
+                          .replace(/\\[a-zA-Z]+/g, ' ')
+                          .replace(/^(?:第?\s*\d+\s*[题道.]|[\(（]\d+[\)）]|[一二三四五六七八九十]+[、.．])\s*/g, '')
+                          .replace(/[：:，,。！？!?\n\r\t（）()【】\[\]《》"'“”]/g, ' ')
+                          .replace(/\s+/g, ' ')
+                          .trim()
+                          .slice(0, 24);
+                        const enrichedMistake = { ...m, knowledge_point: cleanSnippet || m.knowledge_point || m.subject || '' };
                         if (onOpenPrerequisiteTrace) {
-                          onOpenPrerequisiteTrace(m);
+                          onOpenPrerequisiteTrace(enrichedMistake);
                         } else {
-                          setSelectedTraceMistake(m);
+                          setSelectedTraceMistake(enrichedMistake);
                         }
                       }}
                       style={{
@@ -762,23 +869,38 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
         <VariantPracticeModal
           isOpen={!!selectedPrereqMistake}
           onClose={() => setSelectedPrereqMistake(null)}
+          mistakeId={selectedPrereqMistake.id}
+          currentProfileId={currentProfileId}
           originalQuestion={selectedPrereqMistake.query}
           originalAnswer={selectedPrereqMistake.answer}
           grade={selectedPrereqMistake.grade || filterGrade || '7_up'}
           subject={selectedPrereqMistake.subject || filterSubject || '数学'}
           studentName={studentName}
           initialStep={-1}
+          onMistakeUpdated={(id, data) => {
+            setMistakes(prev => {
+              const next = prev.map(m => m.id === id ? { ...m, ...data } : m);
+              const cacheKey = `ai_tutor_mistakes_cache_${currentProfileId || 'default'}`;
+              safeLocalStorageSet(cacheKey, JSON.stringify(stripLargeBase64ForCache(next)));
+              return next;
+            });
+          }}
         />
       )}
 
       {showFlashcardSprint && (
         <FSRSFlashcardSprintModal
           isOpen={showFlashcardSprint}
-          mistakes={filtered}
+          mistakes={sprintMistakesQueue}
           currentProfileId={currentProfileId}
           onClose={() => setShowFlashcardSprint(false)}
           onMistakeUpdated={(id, data) => {
-            setMistakes(prev => prev.map(m => m.id === id ? { ...m, ...data } : m));
+            setMistakes(prev => {
+              const next = prev.map(m => m.id === id ? { ...m, ...data } : m);
+              const cacheKey = `ai_tutor_mistakes_cache_${currentProfileId || 'default'}`;
+              safeLocalStorageSet(cacheKey, JSON.stringify(stripLargeBase64ForCache(next)));
+              return next;
+            });
           }}
         />
       )}
@@ -806,8 +928,11 @@ export default function MistakeNotebook({ onClose, currentProfileId, onGuardActi
           style={{
             position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)',
             display: 'flex', justifyContent: 'center', alignItems: 'center',
-            zIndex: 2000, padding: '16px'
+            zIndex: 'var(--z-submodal, 3000)', padding: '16px'
           }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="错题原图放大预览"
         >
           <div onClick={e => e.stopPropagation()} style={{ position: 'relative', maxWidth: '94vw', maxHeight: '90vh' }}>
             <button

@@ -1,17 +1,21 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getApiUrl, authFetch } from '../store/useStore';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 const SUBJECT_LIST = ['全部学科', '数学', '物理', '化学', '生物', '英语', '语文', '历史', '地理', '政治', '科学', '道德与法治'];
 
 const QUICK_TOPIC_PRESETS = [
-  { name: '圆锥曲线与方程', grade: '11_up', subject: '数学', label: '🚀 圆锥曲线 (高二 数学)' },
-  { name: '导数的概念与函数单调性、极值', grade: '11_down', subject: '数学', label: '📈 导数极值 (高二 数学)' },
-  { name: '洛伦兹力与带电粒子在匀强磁场中的运动', grade: '11_up', subject: '物理', label: '🧲 洛伦兹力 (高二 物理)' },
-  { name: '二次函数的概念', grade: '9', subject: '数学', label: '🎯 二次函数 (G9 数学)' },
-  { name: '勾股定理及其逆定理', grade: '8', subject: '数学', label: '📐 勾股定理 (G8 数学)' },
-  { name: '浮力与阿基米德原理', grade: '8', subject: '物理', label: '🔬 浮力原理 (G8 物理)' },
-  { name: '欧姆定律与动态电路分析', grade: '9', subject: '物理', label: '⚡ 欧姆定律 (G9 物理)' },
-  { name: '分数的加法和减法', grade: '5', subject: '数学', label: '🧮 分数加减 (G5 数学)' }
+  { name: '圆锥曲线与方程', grade: '11_up', minGrade: 11, subject: '数学', label: '🚀 圆锥曲线 (高二 数学)' },
+  { name: '导数的概念与函数单调性、极值', grade: '11_down', minGrade: 11, subject: '数学', label: '📈 导数极值 (高二 数学)' },
+  { name: '洛伦兹力与带电粒子在匀强磁场中的运动', grade: '11_up', minGrade: 11, subject: '物理', label: '🧲 洛伦兹力 (高二 物理)' },
+  { name: '函数的概念与单调性', grade: '10_up', minGrade: 10, subject: '数学', label: '📊 函数单调性 (高一 数学)' },
+  { name: '二次函数的概念', grade: '9', minGrade: 9, subject: '数学', label: '🎯 二次函数 (G9 数学)' },
+  { name: '欧姆定律与动态电路分析', grade: '9', minGrade: 9, subject: '物理', label: '⚡ 欧姆定律 (G9 物理)' },
+  { name: '勾股定理及其逆定理', grade: '8', minGrade: 8, subject: '数学', label: '📐 勾股定理 (G8 数学)' },
+  { name: '浮力与阿基米德原理', grade: '8', minGrade: 8, subject: '物理', label: '🔬 浮力原理 (G8 物理)' },
+  { name: '一元一次方程', grade: '7', minGrade: 7, subject: '数学', label: '⚖️ 一元一次方程 (G7 数学)' },
+  { name: '分数的加法和减法', grade: '5', minGrade: 5, subject: '数学', label: '🧮 分数加减 (G5 数学)' },
+  { name: '长方形和正方形的面积', grade: '4', minGrade: 3, subject: '数学', label: '📏 面积与周长 (小学 数学)' }
 ];
 
 export default function PrerequisiteTraceModal({
@@ -29,6 +33,7 @@ export default function PrerequisiteTraceModal({
   const [targetTopic, setTargetTopic] = useState(null);
   const [chain, setChain] = useState([]);
   const [revealedAnswers, setRevealedAnswers] = useState({});
+  useModalBehavior(isOpen, onClose, { label: '知识图谱前置断层溯源' });
 
   const fetchTrace = useCallback(async (queryKeyword, queryTopicId, filterSubject, filterGrade) => {
     setLoading(true);
@@ -150,11 +155,12 @@ export default function PrerequisiteTraceModal({
     const rawGradeNum = parseInt(String(initialGrade || '').split('_')[0], 10) || 7;
     const isHigh = rawGradeNum >= 10;
     const subjDefaults = {
-      '数学': isHigh ? '导数的概念与函数单调性、极值' : (rawGradeNum <= 6 ? '分数的加法和减法' : '二次函数的概念'),
-      '物理': isHigh ? '洛伦兹力' : '欧姆定律',
+      '数学': rawGradeNum >= 11 ? '导数的概念与函数单调性、极值' : (rawGradeNum === 10 ? '函数的概念与单调性' : (rawGradeNum === 9 ? '二次函数的概念' : (rawGradeNum === 8 ? '勾股定理及其逆定理' : (rawGradeNum === 7 ? '一元一次方程' : (rawGradeNum >= 5 ? '分数的加法和减法' : '长方形和正方形的面积'))))),
+      '物理': rawGradeNum >= 11 ? '洛伦兹力' : (rawGradeNum >= 9 ? '欧姆定律' : '浮力与阿基米德原理'),
       '化学': isHigh ? '化学平衡' : '化学方程式',
       '语文': isHigh ? '文言文' : '修辞',
       '英语': isHigh ? '定语从句' : (rawGradeNum <= 6 ? '一般现在时' : '时态'),
+      '科学': '光的传播与反射',
       '生物': isHigh ? '光合作用' : '细胞',
       '生物学': isHigh ? '光合作用' : '细胞',
       '历史': isHigh ? '中央集权' : '秦朝',
@@ -163,7 +169,7 @@ export default function PrerequisiteTraceModal({
       '思想政治': isHigh ? '唯物辩证法' : '宪法',
       '道德与法治': '宪法'
     };
-    let initKw = subjDefaults[initialSubject] || (isHigh ? '导数的概念与函数单调性、极值' : '二次函数的概念');
+    let initKw = subjDefaults[initialSubject] || subjDefaults['数学'];
     let initId = null;
 
     if (initialTopic) {
@@ -222,11 +228,12 @@ export default function PrerequisiteTraceModal({
         bottom: 0,
         backgroundColor: 'rgba(10, 15, 29, 0.82)',
         backdropFilter: 'blur(10px)',
-        zIndex: 9999,
+        zIndex: 1300,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '16px'
+        padding: '12px',
+        boxSizing: 'border-box'
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -237,7 +244,7 @@ export default function PrerequisiteTraceModal({
         style={{
           width: '100%',
           maxWidth: '920px',
-          maxHeight: '92vh',
+          maxHeight: '92dvh',
           backgroundColor: '#0f172a',
           borderRadius: '20px',
           border: '1px solid rgba(139, 92, 246, 0.35)',
@@ -252,44 +259,47 @@ export default function PrerequisiteTraceModal({
         <div
           className="trace-modal-header"
           style={{
-            padding: '18px 24px',
+            padding: '14px 16px',
             borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
             background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.18), rgba(59, 130, 246, 0.1))',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '16px'
+            gap: '10px',
+            flexShrink: 0
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span style={{ fontSize: '1.7rem', filter: 'drop-shadow(0 0 10px rgba(167, 139, 250, 0.5))' }}>🌌</span>
-            <div>
-              <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 'bold', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                跨年级考点星图与先修断层溯源
-                <span style={{ fontSize: '0.72rem', background: 'rgba(167, 139, 250, 0.25)', border: '1px solid #8b5cf6', color: '#c084fc', padding: '2px 8px', borderRadius: '12px', fontWeight: 600 }}>
-                  2,800+ K-12 拓扑图谱
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <span style={{ fontSize: '1.55rem', flexShrink: 0, filter: 'drop-shadow(0 0 10px rgba(167, 139, 250, 0.5))' }}>🌌</span>
+            <div style={{ minWidth: 0 }}>
+              <h2 style={{ margin: 0, fontSize: 'clamp(1rem, 3.8vw, 1.22rem)', fontWeight: 'bold', color: '#f8fafc', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', lineHeight: 1.3 }}>
+                <span>跨年级考点星图与先修断层溯源</span>
+                <span style={{ fontSize: '0.7rem', background: 'rgba(167, 139, 250, 0.25)', border: '1px solid #8b5cf6', color: '#c084fc', padding: '2px 8px', borderRadius: '12px', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                  2,800+ K-12 图谱
                 </span>
               </h2>
-              <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#94a3b8' }}>
-                从高年级考点逆向追溯前置知识链，一语道破小学初中底层认知断层
+              <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: '#94a3b8' }}>
+                从高年级考点逆向追溯前置知识链，一语道破底层认知断层
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            aria-label="关闭"
+            aria-label="关闭考点星图"
             style={{
-              background: 'rgba(255, 255, 255, 0.08)',
-              border: 'none',
-              borderRadius: '50%',
-              width: '36px',
-              height: '36px',
+              background: 'rgba(148, 163, 184, 0.16)',
+              border: '1px solid rgba(148, 163, 184, 0.28)',
+              borderRadius: '10px',
+              width: '40px',
+              height: '40px',
               color: '#94a3b8',
-              fontSize: '1.2rem',
+              fontSize: '1.15rem',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
+              flexShrink: 0,
               transition: 'all 0.2s'
             }}
           >
@@ -298,22 +308,22 @@ export default function PrerequisiteTraceModal({
         </div>
 
         {/* Search & Subject Bar */}
-        <div style={{ padding: '14px 24px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', background: 'rgba(15, 23, 42, 0.6)' }}>
-          <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: '10px', marginBottom: '10px' }}>
-            <div style={{ position: 'relative', flex: 1 }}>
+        <div style={{ padding: '12px 16px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', background: 'rgba(15, 23, 42, 0.6)', flexShrink: 0 }}>
+          <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
+            <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
               <input
                 type="text"
-                placeholder="🔍 输入任意考点名称（如：二次函数、勾股定理、浮力、正比例...）"
+                placeholder="🔍 输入考点名称（如：二次函数、勾股定理、浮力...）"
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
                 style={{
                   width: '100%',
-                  padding: '10px 14px',
+                  padding: '9px 12px',
                   borderRadius: '12px',
                   border: '1px solid rgba(139, 92, 246, 0.3)',
                   background: 'rgba(30, 41, 59, 0.8)',
                   color: '#f8fafc',
-                  fontSize: '0.92rem',
+                  fontSize: '0.9rem',
                   outline: 'none',
                   boxSizing: 'border-box'
                 }}
@@ -323,7 +333,7 @@ export default function PrerequisiteTraceModal({
               type="submit"
               disabled={loading}
               style={{
-                padding: '10px 20px',
+                padding: '9px 14px',
                 borderRadius: '12px',
                 background: 'linear-gradient(135deg, #8b5cf6, #6366f1)',
                 color: 'white',
@@ -331,17 +341,18 @@ export default function PrerequisiteTraceModal({
                 fontWeight: 'bold',
                 cursor: loading ? 'not-allowed' : 'pointer',
                 boxShadow: '0 4px 14px rgba(139, 92, 246, 0.4)',
-                fontSize: '0.9rem',
+                fontSize: '0.86rem',
+                whiteSpace: 'nowrap',
                 flexShrink: 0
               }}
             >
-              {loading ? '⏳ 溯源中...' : '🚀 递归溯源'}
+              {loading ? '⏳ 溯源中...' : '🚀 溯源'}
             </button>
           </form>
 
           {/* Subject Filter Selector Pills */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflowX: 'auto', paddingBottom: '8px', marginBottom: '8px' }}>
-            <span style={{ fontSize: '0.74rem', color: '#94a3b8', whiteSpace: 'nowrap' }}>📚 学科筛选：</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
+            <span style={{ fontSize: '0.74rem', color: '#94a3b8', whiteSpace: 'nowrap' }}>📚 学科：</span>
             {SUBJECT_LIST.map(subj => {
               const isSelected = subject === subj;
               return (
@@ -373,10 +384,14 @@ export default function PrerequisiteTraceModal({
             })}
           </div>
 
-          {/* Quick Hot Chips */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
+          {/* Quick Hot Chips（严格按当前学段过滤，绝不向小学/初一学生展示高二圆锥曲线与导数芯片） */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflowX: 'auto', scrollbarWidth: 'none', paddingBottom: '2px' }}>
             <span style={{ fontSize: '0.74rem', color: '#64748b', whiteSpace: 'nowrap' }}>🔥 热门考点：</span>
-            {QUICK_TOPIC_PRESETS.map(preset => (
+            {(() => {
+              const userGradeNum = parseInt(String(initialGrade || '12').split('_')[0], 10) || 12;
+              const filteredPresets = QUICK_TOPIC_PRESETS.filter(p => (p.minGrade || 1) <= userGradeNum);
+              return (filteredPresets.length > 0 ? filteredPresets : QUICK_TOPIC_PRESETS.slice(-2));
+            })().map(preset => (
               <button
                 key={preset.name}
                 type="button"
@@ -403,7 +418,7 @@ export default function PrerequisiteTraceModal({
         </div>
 
         {/* Modal Body: Knowledge Ladder */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>
+        <div style={{ flex: 1, overflowY: 'auto', padding: 'clamp(14px, 3.8vw, 24px)' }}>
           {loading && (
             <div style={{ textAlign: 'center', padding: '48px 0', color: '#a78bfa' }}>
               <div style={{ fontSize: '2.5rem', marginBottom: '12px', animation: 'spin 2s linear infinite' }}>🌌</div>
@@ -528,7 +543,7 @@ export default function PrerequisiteTraceModal({
                             ? '1px solid rgba(139, 92, 246, 0.4)'
                             : (isRoot ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid rgba(255, 255, 255, 0.1)'),
                           borderRadius: '16px',
-                          padding: '20px',
+                          padding: 'clamp(14px, 3.8vw, 20px)',
                           boxShadow: '0 4px 20px rgba(0, 0, 0, 0.2)'
                         }}
                       >
@@ -634,18 +649,19 @@ export default function PrerequisiteTraceModal({
                               <span style={{ fontSize: '0.82rem', fontWeight: 'bold', color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '4px' }}>
                                 ✍️ 【{node.name}】基石自测探针
                               </span>
-                              <div style={{ display: 'flex', gap: '8px' }}>
+                              <div className="trace-diagnostic-actions" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                                 <button
                                   type="button"
                                   onClick={() => toggleAnswer(node.id)}
                                   style={{
-                                    padding: '3px 10px',
+                                    padding: '5px 10px',
                                     borderRadius: '8px',
                                     background: 'rgba(255, 255, 255, 0.08)',
                                     border: '1px solid rgba(255, 255, 255, 0.15)',
                                     color: '#cbd5e1',
                                     fontSize: '0.74rem',
-                                    cursor: 'pointer'
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap'
                                   }}
                                 >
                                   {isAnswerOpen ? '🙈 隐藏标准答案' : '👀 查看标准答案与解析'}
@@ -654,14 +670,16 @@ export default function PrerequisiteTraceModal({
                                   type="button"
                                   onClick={() => handleConsultAI(node)}
                                   style={{
-                                    padding: '3px 10px',
+                                    padding: '5px 10px',
                                     borderRadius: '8px',
                                     background: 'linear-gradient(135deg, #10b981, #059669)',
                                     color: 'white',
                                     border: 'none',
                                     fontSize: '0.74rem',
                                     fontWeight: 'bold',
-                                    cursor: 'pointer'
+                                    cursor: 'pointer',
+                                    lineHeight: 1.35,
+                                    textAlign: 'center'
                                   }}
                                 >
                                   🤖 呼叫曾练私教针对此基石专项启发
@@ -708,30 +726,34 @@ export default function PrerequisiteTraceModal({
         {/* Modal Footer */}
         <div
           style={{
-            padding: '14px 24px',
+            padding: '14px clamp(14px, 3.8vw, 24px)',
             borderTop: '1px solid rgba(255, 255, 255, 0.1)',
             background: 'rgba(15, 23, 42, 0.8)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '12px',
+            flexWrap: 'wrap',
+            gap: '10px',
             fontSize: '0.8rem',
             color: '#94a3b8'
           }}
         >
-          <div>
+          <div style={{ flex: '1 1 200px', minWidth: 0 }}>
             💡 遇到综合压轴难题卡壳时，80%原因并非当前考点本身，而是早期年级的先修基石断层。
           </div>
           <button
+            type="button"
             onClick={onClose}
             style={{
-              padding: '8px 20px',
+              padding: '8px 18px',
               borderRadius: '10px',
-              background: 'rgba(255, 255, 255, 0.1)',
-              border: 'none',
+              background: 'rgba(255, 255, 255, 0.12)',
+              border: '1px solid rgba(255, 255, 255, 0.18)',
               color: '#f8fafc',
               cursor: 'pointer',
-              fontWeight: 600
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              flexShrink: 0
             }}
           >
             完成溯源关闭

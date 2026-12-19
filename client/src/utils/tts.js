@@ -1,4 +1,5 @@
 import { authFetch } from '../store/useStore';
+import { safeLocalStorageSet } from './safeStorage';
 
 const activeControllers = new Set();
 const speakingListeners = new Set();
@@ -57,8 +58,57 @@ export function getTtsEngine() {
 
 export function setTtsEngine(engine) {
   if (typeof window !== 'undefined') {
-    localStorage.setItem('tts_engine', engine);
+    safeLocalStorageSet('tts_engine', engine);
   }
+}
+
+/**
+ * 将常见 LaTeX 数学理化公式转为自然中文口语，防止本地语音引擎把 $\frac{1}{2}$ 念成“反斜杠 frac”
+ */
+export function spokenizeLatexForTTS(text) {
+  if (!text) return '';
+  const convertFormula = (formula) => {
+    let f = String(formula || '');
+    for (let i = 0; i < 3; i++) {
+      f = f.replace(/\\frac\s*\{\s*([^{}]+)\s*\}\s*\{\s*([^{}]+)\s*\}/g, '$2分之$1');
+    }
+    f = f
+      .replace(/\\sqrt\s*\{\s*([^{}]+)\s*\}/g, '根号下$1')
+      .replace(/([a-zA-Z0-9）)])\^\{\s*2\s*\}|([a-zA-Z0-9）)])\^2(?![0-9])/g, (_, a, b) => `${a || b}的平方`)
+      .replace(/([a-zA-Z0-9）)])\^\{\s*3\s*\}|([a-zA-Z0-9）)])\^3(?![0-9])/g, (_, a, b) => `${a || b}的立方`)
+      .replace(/([a-zA-Z0-9）)])\^\{\s*([^{}]+)\s*\}/g, '$1的$2次方')
+      .replace(/([a-zA-Z0-9）)])\^([a-zA-Z0-9]+)/g, '$1的$2次方')
+      .replace(/\\times|\\cdot/g, '乘以')
+      .replace(/\\div/g, '除以')
+      .replace(/\\pm/g, '正负')
+      .replace(/\\geq|\\ge/g, '大于等于')
+      .replace(/\\leq|\\le/g, '小于等于')
+      .replace(/\\neq|\\ne/g, '不等于')
+      .replace(/\\approx/g, '约等于')
+      .replace(/\\Rightarrow|\\implies|\\to|\\rightarrow/g, '推出')
+      .replace(/\\triangle/g, '三角形')
+      .replace(/\\angle/g, '角')
+      .replace(/\\perp/g, '垂直于')
+      .replace(/\\parallel/g, '平行于')
+      .replace(/\\cong/g, '全等于')
+      .replace(/\\sim/g, '相似于')
+      .replace(/\\because/g, '因为')
+      .replace(/\\therefore/g, '所以')
+      .replace(/\\pi\b/g, '派')
+      .replace(/\\infty\b/g, '无穷大')
+      .replace(/\\degree|\^\{\\circ\}|\^\\circ/g, '度')
+      .replace(/\\text\s*\{\s*([^{}]+)\s*\}/g, '$1')
+      .replace(/\\left|\\right/g, '')
+      .replace(/\\[a-zA-Z]+/g, ' ')
+      .replace(/[{}]/g, '');
+    return f.replace(/\s+/g, ' ').trim();
+  };
+
+  return String(text)
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_, f) => ` ${convertFormula(f)} `)
+    .replace(/\\\(([\s\S]*?)\\\)/g, (_, f) => ` ${convertFormula(f)} `)
+    .replace(/\$\$([\s\S]*?)\$\$/g, (_, f) => ` ${convertFormula(f)} `)
+    .replace(/\$([^$\n]+)\$/g, (_, f) => ` ${convertFormula(f)} `);
 }
 
 /**
@@ -168,8 +218,13 @@ function fallbackLocalSpeech(cleanText, grade, onStart, onEnd, ctrl, canFallback
 
   let started = false;
   let didEnd = false;
+  let watchdog = null;
 
   const finish = () => {
+    if (watchdog) {
+      clearTimeout(watchdog);
+      watchdog = null;
+    }
     if (!didEnd) {
       didEnd = true;
       activeControllers.delete(ctrl);
@@ -181,6 +236,10 @@ function fallbackLocalSpeech(cleanText, grade, onStart, onEnd, ctrl, canFallback
   };
 
   ctrl.stop = () => {
+    if (watchdog) {
+      clearTimeout(watchdog);
+      watchdog = null;
+    }
     try { window.speechSynthesis.cancel(); } catch (e) {}
     finish();
   };
@@ -206,6 +265,10 @@ function fallbackLocalSpeech(cleanText, grade, onStart, onEnd, ctrl, canFallback
   if (preferredVoice) utterance.voice = preferredVoice;
 
   utterance.onstart = () => {
+    if (watchdog) {
+      clearTimeout(watchdog);
+      watchdog = null;
+    }
     started = true;
     notifySpeakingState(true);
     if (onStart) onStart();
@@ -215,7 +278,7 @@ function fallbackLocalSpeech(cleanText, grade, onStart, onEnd, ctrl, canFallback
 
   // Watchdog: If local speech engine does not fire onstart within 800ms (common on Samsung/Xiaomi WebView),
   // immediately rescue with server audio!
-  const watchdog = setTimeout(() => {
+  watchdog = setTimeout(() => {
     if (!started && !didEnd) {
       console.warn('[TTS] SpeechSynthesis watchdog fired: engine unresponsive, switching to server audio');
       try { window.speechSynthesis.cancel(); } catch (e) {}
@@ -271,9 +334,10 @@ export function playTTS(text, gradeOrOnStart, onStartOrOnEnd, maybeOnEnd) {
     onEnd = maybeOnEnd;
   }
 
-  // 必须先完整移除 ```mermaid / 代码块，再删单反引号，防止把思维导图源码整段念出声
-  let cleanText = String(text || '')
-    .replace(/```[\s\S]*?```/g, ' ')
+  // 必须先完整移除 ```mermaid / 代码块，再口语化 LaTeX 公式并删残余 Markdown，防止把源码念出声
+  let cleanText = spokenizeLatexForTTS(
+    String(text || '').replace(/```[\s\S]*?```/g, ' ')
+  )
     .replace(/<[^>]+>/g, '')
     .replace(/!\[.*?\]\(.*?\)/g, '')
     .replace(/\[.*?\]\(.*?\)/g, '')

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import katex from 'katex';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 /**
  * FormulaHandbookModal
@@ -108,8 +109,11 @@ const FORMULA_DATABASE = {
     },
     {
       stage: 'middle',
-      category: '🔢 代数与乘法公式',
+      category: '🔢 初一/初二代数基础与乘法公式',
       items: [
+        { name: '绝对值与相反数性质', formula: '|a| = \\begin{cases} a & (a \\ge 0) \\\\ -a & (a < 0) \\end{cases}, \\quad |a| \\ge 0', desc: '非负性：几个非负数之和为 0，则每一项均为 0' },
+        { name: '幂的运算四大法则', formula: 'a^m \\cdot a^n = a^{m+n}, \\; (a^m)^n = a^{mn}, \\; (ab)^n = a^n b^n, \\; a^m \\div a^n = a^{m-n}', desc: '初一初二整式乘除计算最高频易错点' },
+        { name: '平行线判定与性质', formula: '同位角相等 / 内错角相等 / 同旁内角互补 \\iff 两直线平行', desc: '七年级下册几何证明核心依据' },
         { name: '平方差公式', formula: '(a + b)(a - b) = a^2 - b^2', desc: '两数和与差之积等于平方差' },
         { name: '完全平方公式', formula: '(a \\pm b)^2 = a^2 \\pm 2ab + b^2', desc: '首平方尾平方，二倍乘积放中央' },
         { name: '一元二次方程求根公式', formula: 'x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a} \\quad (b^2 - 4ac \\ge 0)', desc: '标准式 ax^2 + bx + c = 0 的通用解' },
@@ -157,6 +161,16 @@ const FORMULA_DATABASE = {
         { name: '30° 特殊角', formula: '\\sin 30^\\circ = \\frac{1}{2}, \\; \\cos 30^\\circ = \\frac{\\sqrt{3}}{2}, \\; \\tan 30^\\circ = \\frac{\\sqrt{3}}{3}', desc: '1:√3:2 直角三角形' },
         { name: '45° 特殊角', formula: '\\sin 45^\\circ = \\frac{\\sqrt{2}}{2}, \\; \\cos 45^\\circ = \\frac{\\sqrt{2}}{2}, \\; \\tan 45^\\circ = 1', desc: '等腰直角三角形 1:1:√2' },
         { name: '60° 特殊角', formula: '\\sin 60^\\circ = \\frac{\\sqrt{3}}{2}, \\; \\cos 60^\\circ = \\frac{1}{2}, \\; \\tan 60^\\circ = \\sqrt{3}', desc: '30°-60°-90° 对偶三角比' }
+      ]
+    },
+    {
+      stage: 'high',
+      category: '🚀 高一必修核心：指对数、三角恒等与平面向量复数',
+      items: [
+        { name: '对数运算法则与换底公式', formula: '\\log_a(MN) = \\log_a M + \\log_a N, \\quad \\log_a b = \\frac{\\log_c b}{\\log_c a}', desc: '高一必修一高频：注意真数大于 0，底数 a > 0 且 a ≠ 1' },
+        { name: '同角三角函数基本关系', formula: '\\sin^2\\alpha + \\cos^2\\alpha = 1, \\quad \\tan\\alpha = \\frac{\\sin\\alpha}{\\cos\\alpha}', desc: '知一求二必备，结合象限符号定正负' },
+        { name: '两角和差与二倍角公式', formula: '\\sin(\\alpha\\pm\\beta)=\\sin\\alpha\\cos\\beta\\pm\\cos\\alpha\\sin\\beta, \\; \\sin 2\\alpha = 2\\sin\\alpha\\cos\\alpha, \\; \\cos 2\\alpha = \\cos^2\\alpha - \\sin^2\\alpha', desc: '辅助角公式 a·sinx + b·cosx = √(a²+b²)sin(x+φ)' },
+        { name: '平面向量数量积与复数模', formula: '\\vec{a}\\cdot\\vec{b} = x_1 x_2 + y_1 y_2 = |\\vec{a}||\\vec{b}|\\cos\\theta, \\quad |a + bi| = \\sqrt{a^2 + b^2}', desc: '垂直充要条件：x1x2 + y1y2 = 0；平行：x1y2 - x2y1 = 0' }
       ]
     },
     {
@@ -247,6 +261,15 @@ const FORMULA_DATABASE = {
     },
     {
       stage: 'high',
+      category: '🚀 高一必修一/二：匀变速运动、牛顿定律与平抛圆周',
+      items: [
+        { name: '匀变速直线运动四大基本公式', formula: 'v = v_0 + at, \\; x = v_0 t + \\frac{1}{2}at^2, \\; v^2 - v_0^2 = 2ax, \\; \\bar{v} = \\frac{v_0 + v}{2}', desc: '逐差法推论：Δx = aT²（纸带测加速度必考）' },
+        { name: '牛顿第二定律与摩擦力', formula: 'F_{\\text{合}} = ma, \\quad f = \\mu F_N', desc: '矢量性、瞬时性与独立性，先画受力图再正交分解' },
+        { name: '平抛运动与匀速圆周运动', formula: 'x = v_0 t, \\; y = \\frac{1}{2}gt^2, \\quad a_n = \\frac{v^2}{r} = \\omega^2 r', desc: '平抛速度偏角正切等于位移偏角正切的 2 倍：tanθ = 2tanα' }
+      ]
+    },
+    {
+      stage: 'high',
       category: '🪐 高中万有引力与天体运动',
       items: [
         { name: '万有引力充当向心力', formula: 'G\\frac{Mm}{r^2} = m\\frac{v^2}{r} = m\\omega^2 r = m\\frac{4\\pi^2}{T^2}r', desc: '核心规律：高轨低速大周期，轨道半径r决定一切参量' },
@@ -304,7 +327,16 @@ const FORMULA_DATABASE = {
     },
     {
       stage: 'high',
-      category: '⚖️ 高中化学计量（物质的量）与平衡常数 Kp',
+      category: '⚗️ 高一必修核心：物质的量、阿伏加德罗定律与氧化还原',
+      items: [
+        { name: '物质的量核心枢纽公式', formula: 'n = \\frac{m}{M} = \\frac{N}{N_A} = \\frac{V}{V_m}\\;(\\text{标况气体}) = c \\cdot V', desc: '标况 Vm ≈ 22.4 L/mol（仅限气体，水/乙醇/SO₃ 非气体不可套用）' },
+        { name: '溶液稀释与阿伏加德罗定律', formula: 'c_1 V_1 = c_2 V_2, \\quad \\frac{p_1 V_1}{T_1 n_1} = \\frac{p_2 V_2}{T_2 n_2}', desc: '同温同压下，气体体积比等于物质的量比，密度比等于摩尔质量比' },
+        { name: '氧化还原配平口诀', formula: '升失氧（还原剂）· 降得还（氧化剂），得失电子总数严格守恒', desc: '离子反应先守恒电子，再守恒电荷，最后守恒原子' }
+      ]
+    },
+    {
+      stage: 'high',
+      category: '⚖️ 高中化学平衡常数 Kp',
       items: [
         { name: '物质的量核心枢纽公式', formula: 'n = \\frac{m}{M} = \\frac{N}{N_A} = \\frac{V}{V_m}\\;(\\text{标况气体}) = c \\cdot V', desc: '标况 Vm ≈ 22.4 L/mol（仅限气体，水/乙醇/SO₃ 非气体不可套用）' },
         { name: '平衡常数 K 与 Kp', formula: 'K = \\frac{c^c(\\text{C}) \\cdot c^d(\\text{D})}{c^a(\\text{A}) \\cdot c^b(\\text{B})}, \\quad K_p = \\frac{p^c(\\text{C}) \\cdot p^d(\\text{D})}{p^a(\\text{A}) \\cdot p^b(\\text{B})}', desc: 'K 只受温度影响；吸热反应升温 K 增大，放热反应升温 K 减小' },
@@ -331,15 +363,18 @@ const FORMULA_DATABASE = {
   ]
 };
 
-export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject = '数学', currentGrade = '7_up', onApplyFormula, onInsertFormula }) {
+export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject = '数学', currentGrade, onApplyFormula, onInsertFormula }) {
   const handleApply = onApplyFormula || onInsertFormula;
-  const gNum = parseInt(String(currentGrade || '7').replace(/\D/g, ''), 10) || 7;
+  const hasExplicitGrade = currentGrade !== undefined && currentGrade !== null && String(currentGrade).trim() !== '';
+  const gNum = hasExplicitGrade ? (parseInt(String(currentGrade).replace(/\D/g, ''), 10) || 9) : 9;
   const isHighSchoolGrade = gNum >= 10;
   const isPrimaryGrade = gNum <= 6;
+  const canShowPhysics = gNum >= 8;
+  const canShowChemistry = gNum >= 9;
   const [stageFilter, setStageFilter] = useState(isHighSchoolGrade ? 'high' : (isPrimaryGrade ? 'primary' : 'middle'));
   const [activeTab, setActiveTab] = useState(() => {
-    if (defaultSubject.includes('物')) return 'physics';
-    if (defaultSubject.includes('化')) return 'chemistry';
+    if (defaultSubject.includes('物') && canShowPhysics) return 'physics';
+    if (defaultSubject.includes('化') && canShowChemistry) return 'chemistry';
     return 'math';
   });
   const [searchTerm, setSearchTerm] = useState('');
@@ -348,21 +383,14 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
   React.useEffect(() => {
     if (isOpen) {
       setStageFilter(isHighSchoolGrade ? 'high' : (isPrimaryGrade ? 'primary' : 'middle'));
-      if (defaultSubject.includes('物')) setActiveTab('physics');
-      else if (defaultSubject.includes('化')) setActiveTab('chemistry');
+      if (defaultSubject.includes('物') && canShowPhysics) setActiveTab('physics');
+      else if (defaultSubject.includes('化') && canShowChemistry) setActiveTab('chemistry');
       else setActiveTab('math');
     }
-  }, [isOpen, isHighSchoolGrade, isPrimaryGrade, defaultSubject]);
+  }, [isOpen, isHighSchoolGrade, isPrimaryGrade, canShowPhysics, canShowChemistry, defaultSubject]);
 
-  // 支持 ESC 快捷关闭（与页脚提示一致）
-  React.useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose && onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  // 统一弹窗基建：引用计数 Body 滚动锁 + 栈顶 ESC + Web 历史返回拦截
+  useModalBehavior(isOpen, onClose, { label: '中高考数理化必备公式与定理速查' });
 
   const currentCategories = useMemo(() => {
     const raw = FORMULA_DATABASE[activeTab] || FORMULA_DATABASE.math;
@@ -398,6 +426,9 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
   return (
     <div
       className="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="中高考数理化必备公式与定理速查"
       style={{
         position: 'fixed',
         top: 0,
@@ -406,7 +437,7 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
         bottom: 0,
         background: 'rgba(10, 15, 29, 0.85)',
         backdropFilter: 'blur(12px)',
-        zIndex: 9999,
+        zIndex: 1300,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -422,7 +453,7 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
         borderRadius: '20px',
         width: '100%',
         maxWidth: 'min(640px, calc(100vw - 24px))',
-        maxHeight: '85vh',
+        maxHeight: '85dvh',
         display: 'flex',
         flexDirection: 'column',
         boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.7)',
@@ -460,8 +491,12 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
               color: 'var(--text-primary, #e2e8f0)',
               fontSize: '1.2rem',
               cursor: 'pointer',
-              padding: '4px 10px',
-              borderRadius: '8px',
+              width: '40px',
+              height: '40px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: '10px',
               flexShrink: 0
             }}
           >
@@ -471,9 +506,10 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
 
         {/* Search Bar, Stage Filter & Subject Tabs */}
         <div style={{ padding: '12px 16px', background: 'var(--bg-tertiary, rgba(0, 0, 0, 0.25))', borderBottom: '1px solid var(--border-color, rgba(255, 255, 255, 0.06))' }}>
-          {/* 学段分流栏 */}
+          {/* 学段分流栏（小学自动显示小学段按钮，避免切小学失焦） */}
           <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
             {[
+              ...(isPrimaryGrade ? [{ id: 'primary', label: '🎈 小学 1-6 年级' }] : []),
               { id: 'middle', label: '🏫 初中 7-9 年级' },
               { id: 'high', label: '🎓 高中 10-12 年级' },
               { id: 'all', label: '📚 全部学段' }
@@ -519,42 +555,46 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
             >
               📐 数学公式
             </button>
-            <button
-              type="button"
-              aria-pressed={activeTab === 'physics'}
-              onClick={() => setActiveTab('physics')}
-              style={{
-                flex: 1,
-                padding: '7px 0',
-                borderRadius: '10px',
-                background: activeTab === 'physics' ? 'linear-gradient(135deg, #0ea5e9, #0284c7)' : 'var(--bg-secondary, rgba(148, 163, 184, 0.14))',
-                color: activeTab === 'physics' ? '#ffffff' : 'var(--text-primary, #cbd5e1)',
-                border: activeTab === 'physics' ? '1px solid #38bdf8' : '1px solid var(--border-color, rgba(148, 163, 184, 0.35))',
-                fontWeight: 600,
-                fontSize: '0.86rem',
-                cursor: 'pointer'
-              }}
-            >
-              ⚡ 物理公式
-            </button>
-            <button
-              type="button"
-              aria-pressed={activeTab === 'chemistry'}
-              onClick={() => setActiveTab('chemistry')}
-              style={{
-                flex: 1,
-                padding: '7px 0',
-                borderRadius: '10px',
-                background: activeTab === 'chemistry' ? 'linear-gradient(135deg, #10b981, #059669)' : 'var(--bg-secondary, rgba(148, 163, 184, 0.14))',
-                color: activeTab === 'chemistry' ? '#ffffff' : 'var(--text-primary, #cbd5e1)',
-                border: activeTab === 'chemistry' ? '1px solid #34d399' : '1px solid var(--border-color, rgba(148, 163, 184, 0.35))',
-                fontWeight: 600,
-                fontSize: '0.86rem',
-                cursor: 'pointer'
-              }}
-            >
-              🧪 化学公式
-            </button>
+            {canShowPhysics && (
+              <button
+                type="button"
+                aria-pressed={activeTab === 'physics'}
+                onClick={() => setActiveTab('physics')}
+                style={{
+                  flex: 1,
+                  padding: '7px 0',
+                  borderRadius: '10px',
+                  background: activeTab === 'physics' ? 'linear-gradient(135deg, #0ea5e9, #0284c7)' : 'var(--bg-secondary, rgba(148, 163, 184, 0.14))',
+                  color: activeTab === 'physics' ? '#ffffff' : 'var(--text-primary, #cbd5e1)',
+                  border: activeTab === 'physics' ? '1px solid #38bdf8' : '1px solid var(--border-color, rgba(148, 163, 184, 0.35))',
+                  fontWeight: 600,
+                  fontSize: '0.86rem',
+                  cursor: 'pointer'
+                }}
+              >
+                ⚡ 物理公式
+              </button>
+            )}
+            {canShowChemistry && (
+              <button
+                type="button"
+                aria-pressed={activeTab === 'chemistry'}
+                onClick={() => setActiveTab('chemistry')}
+                style={{
+                  flex: 1,
+                  padding: '7px 0',
+                  borderRadius: '10px',
+                  background: activeTab === 'chemistry' ? 'linear-gradient(135deg, #10b981, #059669)' : 'var(--bg-secondary, rgba(148, 163, 184, 0.14))',
+                  color: activeTab === 'chemistry' ? '#ffffff' : 'var(--text-primary, #cbd5e1)',
+                  border: activeTab === 'chemistry' ? '1px solid #34d399' : '1px solid var(--border-color, rgba(148, 163, 184, 0.35))',
+                  fontWeight: 600,
+                  fontSize: '0.86rem',
+                  cursor: 'pointer'
+                }}
+              >
+                🧪 化学公式
+              </button>
+            )}
           </div>
 
           <div style={{ position: 'relative' }}>
@@ -633,21 +673,23 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
                         transition: 'all 0.15s ease'
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                        <span className="formula-item-name" style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary, #f8fafc)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                        <span className="formula-item-name" style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary, #f8fafc)', minWidth: 0, flex: '1 1 130px' }}>
                           {item.name}
                         </span>
-                        <div style={{ display: 'flex', gap: '6px' }}>
+                        <div style={{ display: 'flex', gap: '6px', flexShrink: 0, flexWrap: 'nowrap' }}>
                           <button
                             type="button"
                             onClick={() => handleCopy(item.formula)}
                             style={{
-                              padding: '3px 8px',
+                              padding: '4px 9px',
                               borderRadius: '6px',
                               background: copiedFormula === item.formula ? 'rgba(16, 185, 129, 0.25)' : 'rgba(255, 255, 255, 0.08)',
-                              color: copiedFormula === item.formula ? '#34d399' : '#cbd5e1',
-                              border: copiedFormula === item.formula ? '1px solid #10b981' : '1px solid rgba(255, 255, 255, 0.12)',
+                              color: copiedFormula === item.formula ? '#34d399' : '#94a3b8',
+                              border: copiedFormula === item.formula ? '1px solid #10b981' : '1px solid rgba(255, 255, 255, 0.14)',
                               fontSize: '0.74rem',
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0,
                               cursor: 'pointer'
                             }}
                           >
@@ -662,12 +704,14 @@ export default function FormulaHandbookModal({ isOpen, onClose, defaultSubject =
                                 onClose();
                               }}
                               style={{
-                                padding: '3px 8px',
+                                padding: '4px 9px',
                                 borderRadius: '6px',
                                 background: 'rgba(59, 130, 246, 0.15)',
                                 color: '#60a5fa',
                                 border: '1px solid rgba(59, 130, 246, 0.35)',
                                 fontSize: '0.74rem',
+                                whiteSpace: 'nowrap',
+                                flexShrink: 0,
                                 cursor: 'pointer'
                               }}
                             >

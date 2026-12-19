@@ -1,10 +1,15 @@
 const express = require('express');
 const router = express.Router();
+const config = require('../config');
 const logger = require('../services/logger');
-const { fetchWithKeyRotation, buildChatURL } = require('../services/embedding');
+const { fetchWithKeyRotation, buildChatURL, isOpenAiVisionModel } = require('../services/embedding');
 const { extractAndParseJson, extractLlmText } = require('../utils/jsonParser');
 const { parseGradeNumber } = require('../utils/gradeParser');
 const { extractClientAiHeaders } = require('../utils/aiHeaders');
+const { createSafeUpload, withUploadGuard, detectImageFormat } = require('../utils/uploadMiddleware');
+const { requireQuotaOrVip, resolveTieredModel } = require('../middleware/quota');
+
+const essayOcrUpload = createSafeUpload({ kind: 'image', maxSizeBytes: 10 * 1024 * 1024 });
 
 /**
  * Grade-Adaptive Essay Configuration
@@ -146,12 +151,12 @@ function heuristicEssayEvaluation(title, content, grade = '7_up') {
         reason: '以递进复句承接原句主干，将表层陈述推向“现象—本质—价值”的高考议论文高分层次。'
       });
     } else {
-      // Middle school (7-9)
+      // Middle school (7-9) — 离线规则降级时仅提供针对性的修辞与描写修改思路，严禁在原句前后机械硬塞“梧桐树叶”套话
       sentenceUpgrades.push({
         original: raw1,
-        upgraded: `阳光穿过密密的梧桐枝叶洒下斑驳光影，${raw1}，心中那份悄然滋长的力量也随之蔓延开来。`,
-        technique: '情景交融与心理烘托',
-        reason: '用自然景物自然引出原句经历，以景衬情，精准契合中考记叙文评分亮点。'
+        upgraded: `（建议改写方向）将“${raw1.slice(0, 24)}${raw1.length > 24 ? '…' : ''}”拆解为“环境细节 + 动作特写 + 内心感受”三层描写，避免平铺直叙。`,
+        technique: '细节镜头化与情景交融',
+        reason: '云端 AI 恢复后可获取定制逐字改写；此处先提供中考记叙文高分升格结构思路。'
       });
     }
   }
@@ -183,9 +188,9 @@ function heuristicEssayEvaluation(title, content, grade = '7_up') {
       // Middle school
       sentenceUpgrades.push({
         original: raw2,
-        upgraded: `这不是一次简单的经历，而是一段铭刻于心的成长见证——${raw2}，在记忆的深处散发着温暖的光芒。`,
-        technique: '转折深化与情感回甘',
-        reason: '用转折句式深化事件意义，将表层生活记录提升至精神成长，稳稳抓住中考作文阅卷老师。'
+        upgraded: `（建议收束方向）围绕“${raw2.slice(0, 24)}${raw2.length > 24 ? '…' : ''}”补写一句由具体经历升华到成长感悟的点题句，与开篇呼应。`,
+        technique: '以小见大与主旨点题',
+        reason: '用自然收束句把生活小事升华至心智成长，避免结尾仓促或空喊口号。'
       });
     }
   }
@@ -227,46 +232,66 @@ function heuristicEssayEvaluation(title, content, grade = '7_up') {
   const dimTotal50 = Object.values(rawDimScores).reduce((a, b) => a + b, 0);
   const totalScore = Math.min(maxScore, Math.max(1, Math.round((dimTotal50 / 50) * maxScore)));
   const isHighEssay = cfg.stage === 'high';
+  const isPrimaryLowerEssay = cfg.stage === 'primary_lower';
+  const isPrimaryUpperEssay = cfg.stage === 'primary_upper';
+
+  const gradeLevelLabel = isPrimaryLowerEssay
+    ? (totalScore >= maxScore * 0.85 ? '优秀小写手 (句子通顺·童趣满满)' : totalScore >= maxScore * 0.70 ? '进步小达人 (意思清楚·观察细心)' : '加油小幼苗 (能写完整句·继续丰富画面)')
+    : isPrimaryUpperEssay
+      ? (totalScore >= maxScore * 0.85 ? '一类习作 (内容具体·真情实感)' : totalScore >= maxScore * 0.70 ? '二类习作 (条理清晰·叙事完整)' : '三类习作 (基础稳健·细节待丰富)')
+      : isHighEssay
+        ? (totalScore >= maxScore * 0.85 ? '一类文 (思辨深刻·文采斐然)' : totalScore >= maxScore * 0.70 ? '二类文 (观点明确·论证扎实)' : '三类文 (切合题意·思辨待深化)')
+        : (totalScore >= maxScore * 0.85 ? '一类文 (立意鲜明·细节生动)' : totalScore >= maxScore * 0.70 ? '二类文 (条理清晰·叙事扎实)' : '三类文 (基础扎实·有待升格)');
 
   return {
     total_score: totalScore,
     max_score: maxScore,
     isFallback: true,
     fallbackNotice: '当前云端批改引擎暂不可用或繁忙，以下为基于字数、段落与基础语篇特征的本地启发式预估（非最终 AI 精批）。',
-    grade_level_label: totalScore >= maxScore * 0.85 ? '一类文 (立意深刻·文采斐然)' : totalScore >= maxScore * 0.70 ? '二类文 (条理清晰·论证扎实)' : '三类文 (基础扎实·有待升格)',
+    grade_level_label: gradeLevelLabel,
     char_count: charCount,
     para_count: paraCount,
     dimensions: {
       depth: {
         score: rawDimScores.depth,
-        label: isHighEssay ? '立意思辨' : '立意深度',
+        label: isPrimaryLowerEssay ? '观察内容' : (isPrimaryUpperEssay ? '中心主题' : (isHighEssay ? '立意思辨' : '立意深度')),
         comment: charCount >= cfg.minWords
-          ? (isHighEssay ? '切题准确，能够围绕核心命题展开思辨剖析。' : '主题立意明确，能够由表及里展现观察。')
-          : `字数尚显单薄（期望${cfg.minWords}-${cfg.targetWords}字），建议充实论据或细节。`
+          ? (isPrimaryLowerEssay ? '把看到和想到的事情说清楚啦，童真可爱！' : (isPrimaryUpperEssay ? '主题明确，选材贴近真实生活。' : (isHighEssay ? '切题准确，能够围绕核心命题展开思辨剖析。' : '主题立意明确，能够由表及里展现观察。')))
+          : (isPrimaryLowerEssay
+              ? `字数还可以再多写一两句哦（建议${cfg.minWords}-${cfg.targetWords}字），说说“谁在哪里做什么，心情怎么样”。`
+              : isPrimaryUpperEssay
+                ? `篇幅略短（建议${cfg.minWords}-${cfg.targetWords}字），可以多补充动作和对话细节。`
+                : `字数尚显单薄（期望${cfg.minWords}-${cfg.targetWords}字），建议充实${isHighEssay ? '典型论据与分析' : '关键细节与感悟'}。`)
       },
       structure: {
         score: rawDimScores.structure,
-        label: isHighEssay ? '论证结构' : '结构脉络',
-        comment: paraCount >= 3 ? '层次清晰，起承转合与段落推进较自然。' : '段落略显单一，建议按“提出—展开—深化”分段布局。'
+        label: isPrimaryLowerEssay ? '句子顺序' : (isPrimaryUpperEssay ? '段落条理' : (isHighEssay ? '论证结构' : '结构脉络')),
+        comment: isPrimaryLowerEssay
+          ? (paraCount >= 2 ? '句子排列有顺序，读起来很顺畅！' : '试着按“先看到了什么—接着发生了什么—最后很开心”分句写清楚哦。')
+          : isPrimaryUpperEssay
+            ? (paraCount >= 3 ? '开头、经过、结尾分段清楚，条理自然。' : '建议分成“开头点题—中间写具体经过—结尾写收获”三个自然段。')
+            : (paraCount >= 3 ? '层次清晰，起承转合与段落推进较自然。' : (isHighEssay ? '段落略显单一，建议按“引论—分论剖析—辩证收束”分段布局。' : '段落略显单一，建议按“起因铺垫—高潮细节—升华收束”分段布局。'))
       },
       rhetoric: {
         score: rawDimScores.rhetoric,
-        label: isHighEssay ? '思辨表达' : '词句文采',
+        label: isPrimaryLowerEssay ? '好词好句' : (isHighEssay ? '思辨表达' : '词句文采'),
         comment: hasRhetoricKeywords
-          ? '善用修辞与凝练句式，语言富有表现力。'
-          : (isHighEssay ? '论述偏平铺直叙，可增加辩证设问、排比论证与精准人文语汇。' : '多为陈述句，可适当增加比喻、拟人或动作细节描写。')
+          ? (isPrimaryLowerEssay ? '用上了形象的好词，画面感真棒！' : '善用修辞与凝练句式，语言富有表现力。')
+          : (isPrimaryLowerEssay ? '可以试着加上可爱的叠词或“像……一样”的句子，让小短文更生动！' : (isHighEssay ? '论述偏平铺直叙，可增加辩证设问、排比论证与精准人文语汇。' : '多为陈述句，可适当增加比喻、拟人或动作细节描写。'))
       },
       emotion: {
         score: rawDimScores.emotion,
-        label: isHighEssay ? '现实关照' : '情感真实',
-        comment: isHighEssay
-          ? '具备一定时代视角，可进一步补充典型案例以增强说服力。'
-          : '情感自然流露，如能加入一处具体瞬间会更有感染力。'
+        label: isPrimaryLowerEssay ? '童趣心情' : (isHighEssay ? '现实关照' : '情感真实'),
+        comment: isPrimaryLowerEssay
+          ? '读出了小朋友真实的开心或好奇，真棒！'
+          : (isHighEssay
+              ? '具备一定时代视角，可进一步补充典型案例以增强说服力。'
+              : '情感自然流露，如能加入一处具体瞬间会更有感染力。')
       },
       standards: {
         score: rawDimScores.standards,
         label: '书写规范',
-        comment: '标点使用规范，段落格式清晰整洁。'
+        comment: isPrimaryLowerEssay ? '句子通顺，继续保持认真使用逗号和句号的好习惯！' : '标点使用规范，段落格式清晰整洁。'
       }
     },
     highlights,
@@ -278,7 +303,7 @@ function heuristicEssayEvaluation(title, content, grade = '7_up') {
 /**
  * Call real LLM to grade essay and generate customized sentence upgrades
  */
-async function gradeEssayWithLLM(title, content, grade, reqHeaders = {}, promptTheme = '', profileId = 'default', imageBase64 = '') {
+async function gradeEssayWithLLM(title, content, grade, reqOrHeaders = {}, promptTheme = '', profileId = 'default', imageBase64 = '') {
   const cfg = getEssayGradeConfig(grade);
   const maxScore = cfg.maxScore;
   const charCount = content.trim().length;
@@ -286,6 +311,14 @@ async function gradeEssayWithLLM(title, content, grade, reqHeaders = {}, promptT
   const paraCount = paragraphs.length;
   const themeLine = promptTheme && String(promptTheme).trim() ? `\n【命题要求/写作主题】：${String(promptTheme).trim().slice(0, 300)}` : '';
   const imageHint = imageBase64 ? '\n【看图写话原图】：已随本次请求附上原图，请结合画面细节对照评价孩子的观察是否细致、有无遗漏画面要素。' : '';
+
+  const dimLabels = cfg.stage === 'primary_lower'
+    ? { depth: '观察内容', structure: '句子顺序', rhetoric: '好词好句', emotion: '童趣心情', standards: '书写规范', levelHint: '优秀小写手 (句子通顺·童趣满满) 或 进步小达人 (观察细心)' }
+    : cfg.stage === 'primary_upper'
+      ? { depth: '中心主题', structure: '段落条理', rhetoric: '词句文采', emotion: '真情实感', standards: '书写规范', levelHint: '一类习作 (内容具体·真情实感) 或 二类习作 (条理清晰)' }
+      : cfg.stage === 'high'
+        ? { depth: '深刻思辨', structure: '逻辑严密', rhetoric: '发展等级', emotion: '时代视野', standards: '书写规范', levelHint: '一类文 (思辨深刻·文采斐然) 或 二类文 (论据充实·论证扎实)' }
+        : { depth: '切题立意', structure: '结构波澜', rhetoric: '语言表现', emotion: '情感真实', standards: '书写规范', levelHint: '一类文 (立意鲜明·细节生动) 或 二类文 (条理清晰·叙事扎实)' };
 
   const prompt = `你是一位拥有20年中小学语文教学与阅卷经验的特级教师。请根据【${cfg.stageName}】的国家新课标作文评价标准（${cfg.standard}），对学生的习作《${title || '未命题'}》进行全维度深度诊断，并挑选2-3处具有提升潜力的平淡语句进行逐句点石成金的升格润色。
 
@@ -297,7 +330,7 @@ ${content}
 
 【满分基准】：满分 ${maxScore} 分（严禁擅自修改满分值！）
 【年级升格指引】：
-- 若为小学1-3年级：以鼓励肯定为主，侧重多感官描摹（视/听/味/嗅/触）、拟人童趣与句子完整；
+- 若为小学1-3年级：以鼓励肯定为主，侧重多感官描摹（视/听/味/嗅/触）、拟人童趣与句子完整，严禁出现“一类文”“论据论证”等中高考术语；
 - 若为小学4-6年级：侧重动作细节捕捉、心理特写与生活化比喻，拒绝假大空；
 - 若为初中7-9年级：侧重题眼穿透、叙事波澜、环境烘托与融情抒怀；
 - 若为高中10-12年级：侧重思辨深刻性、论证逻辑自洽与家国情怀立意。
@@ -305,15 +338,15 @@ ${content}
 {
   "total_score": 综合得分(整数，满分${maxScore}分),
   "max_score": ${maxScore},
-  "grade_level_label": "得分档次(如：一类文 (立意生动·文采斐然) 或 二类文 (条理清晰·情感真挚) 或 三类文 (基础扎实·有待升华))",
+  "grade_level_label": "得分档次(严格匹配当前学段，如：${dimLabels.levelHint})",
   "char_count": ${charCount},
   "para_count": ${paraCount},
   "dimensions": {
-    "depth": { "score": 9, "label": "立意深度", "comment": "立意评语(20-40字)" },
-    "structure": { "score": 8, "label": "结构脉络", "comment": "结构评语(20-40字)" },
-    "rhetoric": { "score": 8, "label": "词句文采", "comment": "文采评语(20-40字)" },
-    "emotion": { "score": 9, "label": "情感真实", "comment": "情感评语(20-40字)" },
-    "standards": { "score": 9, "label": "书写规范", "comment": "规范评语(20-40字)" }
+    "depth": { "score": 9, "label": "${dimLabels.depth}", "comment": "${dimLabels.depth}评语(20-40字)" },
+    "structure": { "score": 8, "label": "${dimLabels.structure}", "comment": "${dimLabels.structure}评语(20-40字)" },
+    "rhetoric": { "score": 8, "label": "${dimLabels.rhetoric}", "comment": "${dimLabels.rhetoric}评语(20-40字)" },
+    "emotion": { "score": 9, "label": "${dimLabels.emotion}", "comment": "${dimLabels.emotion}评语(20-40字)" },
+    "standards": { "score": 9, "label": "${dimLabels.standards}", "comment": "${dimLabels.standards}评语(20-40字)" }
   },
   "highlights": [
     "✅ 亮点1：具体点评文章最出彩的地方",
@@ -351,7 +384,7 @@ ${content}
     profileId,
     headers: {
       'Content-Type': 'application/json',
-      ...extractClientAiHeaders(reqHeaders)
+      ...extractClientAiHeaders(reqOrHeaders)
     },
     body: JSON.stringify({
       contents: [{ parts: requestParts }],
@@ -386,6 +419,7 @@ ${content}
   for (const dk of dimKeys) {
     if (parsed.dimensions[dk] && typeof parsed.dimensions[dk].score === 'number') {
       parsed.dimensions[dk].score = Math.min(10, Math.max(1, Math.round(parsed.dimensions[dk].score)));
+      parsed.dimensions[dk].label = dimLabels[dk] || parsed.dimensions[dk].label;
       dimSum += parsed.dimensions[dk].score;
       validDims++;
     }
@@ -404,10 +438,120 @@ ${content}
 }
 
 /**
+ * POST /api/essay/ocr-handwriting
+ * 方格作文纸/手写习作拍照 OCR 识字导入（忠实还原学生原句与段落，绝不代改错别字以保证阅卷客观；skipQuotaCount 避免与精批重复扣费）
+ */
+router.post('/essay/ocr-handwriting', withUploadGuard(essayOcrUpload.single('image')), requireQuotaOrVip('essay'), async (req, res) => {
+  try {
+    const imageBuffer = req.file?.buffer;
+    if (!imageBuffer) {
+      return res.status(400).json({ error: '请先拍照或从相册选择手写作文照片' });
+    }
+    const detectedMime = detectImageFormat(imageBuffer);
+    if (!detectedMime) {
+      return res.status(400).json({ error: '上传文件不是有效的图片格式，请重新拍摄或选择 JPG/PNG/WebP 照片' });
+    }
+
+    const base64Image = imageBuffer.toString('base64');
+    const clientHeaders = extractClientAiHeaders(req);
+    const reqPreferredModel = req.body?.model || req.headers?.['x-preferred-model'] || '';
+    const isVisionCapable = reqPreferredModel && (
+      String(reqPreferredModel).toLowerCase().includes('gemini') ||
+      isOpenAiVisionModel(String(reqPreferredModel))
+    );
+
+    const sfKey = (clientHeaders['x-siliconflow-api-key'] || process.env.SILICONFLOW_API_KEY || '').trim();
+    const dsKey = (clientHeaders['x-dashscope-api-key'] || process.env.DASHSCOPE_API_KEY || '').trim();
+    const zpKey = (clientHeaders['x-zhipu-api-key'] || process.env.ZHIPU_API_KEY || '').trim();
+    const dpKey = (clientHeaders['x-deepseek-api-key'] || process.env.DEEPSEEK_API_KEY || '').trim();
+
+    let defaultVisionModel = config.CHAT_MODEL || 'gemini-3.8-flash';
+    if (sfKey) defaultVisionModel = 'Qwen/Qwen3-VL-30B-A3B-Instruct';
+    else if (dsKey) defaultVisionModel = 'qwen3-vl-plus';
+    else if (zpKey) defaultVisionModel = 'glm-4.6v-flash';
+    else if (dpKey && !config.API_KEYS?.length && !clientHeaders['x-gemini-api-key']) defaultVisionModel = 'deepseek-flash';
+
+    const rawVisionModel = isVisionCapable ? String(reqPreferredModel) : defaultVisionModel;
+    const visionModel = resolveTieredModel(req, rawVisionModel, config.CHAT_MODEL || 'gemini-3.8-flash');
+
+    const ocrPrompt = `你是一位严谨的语文手写作文方格纸 OCR 识别助手。
+请忠实、逐字、按自然段识别图片中学生手写的作文内容（自动忽略方格作文纸边缘印制的字数刻度如 200/400/600/800、页眉栏与老师批改符号）。
+【绝对铁律】：
+1. 必须 100% 忠实还原学生手写原文，即使遇到错别字、病句或标点不当，也严禁擅自润色或替学生修改，以保证后续名师阅卷评分的客观真实！
+2. 自然段之间使用换行符 \\n\\n 分隔；若有明显居中的作文题目则提取到 title 字段，无标题则 title 留空字符串。
+3. 若图片模糊或不含作文正文，返回空字符串 content。
+严格返回纯 JSON（不要带额外文字）：
+{
+  "title": "提取的作文题目（无则留空）",
+  "content": "按自然段还原的作文正文"
+}`;
+
+    const ocrOptions = {
+      method: 'POST',
+      profileId: req.auth?.activeProfileId || 'default',
+      skipQuotaCount: true,
+      totalBudgetMs: 36000,
+      headers: {
+        'Content-Type': 'application/json',
+        ...clientHeaders
+      },
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { inline_data: { mime_type: detectedMime, data: base64Image } },
+            { text: ocrPrompt }
+          ]
+        }],
+        generationConfig: {
+          temperature: 0.1,
+          maxOutputTokens: 4096,
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingBudget: 0 }
+        }
+      })
+    };
+
+    const aiRes = await fetchWithKeyRotation(buildChatURL, ocrOptions, 2, 28000, visionModel, false);
+    if (!aiRes.ok) {
+      return res.status(502).json({ error: '手写识字通道繁忙，请稍后重试或直接粘贴正文' });
+    }
+    const aiData = await aiRes.json();
+    const rawText = extractLlmText(aiData);
+    const parsed = extractAndParseJson(rawText);
+
+    const extractedTitle = typeof parsed?.title === 'string' ? parsed.title.trim().slice(0, 120) : '';
+    const extractedContent = typeof parsed?.content === 'string'
+      ? parsed.content.trim()
+      : String(rawText || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+
+    if (!extractedContent || extractedContent.length < 5) {
+      return res.status(422).json({ error: '未能清晰识别出作文手写文字，请在光线充足处垂直平铺重拍' });
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        title: extractedTitle,
+        content: extractedContent.slice(0, 9500)
+      }
+    });
+  } catch (err) {
+    const msg = String(err?.message || '');
+    logger.warn('[Essay OCR] Handwriting OCR failed:', msg);
+    if (/NO_API_KEY|API Key|missing key|未配置/i.test(msg)) {
+      return res.status(401).json({ error: '手写作文拍照识字需要配置可用 AI API Key，请先在右上角【设置】配置或直接输入作文内容。' });
+    }
+    if (/429|QUOTA_EXHAUSTED|rate limit/i.test(msg)) {
+      return res.status(429).json({ error: '当前手写识字请求拥堵，请 10 秒后重试或先手动粘贴正文。' });
+    }
+    return res.status(502).json({ error: '手写作文识字暂时不可用，请重试或手动输入正文' });
+  }
+});
+
+/**
  * POST /api/essay/grade-and-upgrade
  * 中高考作文全维度名师精批与逐句升格接口
  */
-const { requireQuotaOrVip } = require('../middleware/quota');
 router.post('/essay/grade-and-upgrade', requireQuotaOrVip('essay'), async (req, res) => {
   try {
     const { title, content, grade, prompt_theme, image_base64 } = req.body;
@@ -421,7 +565,8 @@ router.post('/essay/grade-and-upgrade', requireQuotaOrVip('essay'), async (req, 
 
     const profileId = req.auth?.activeProfileId || 'default';
     try {
-      const llmResult = await gradeEssayWithLLM(title, content, grade, req.headers, prompt_theme, profileId, image_base64);
+      // 传入完整 req 对象，确保 extractClientAiHeaders 能识别 req._allowPremiumModel，不再静默降级 VIP 旗舰模型
+      const llmResult = await gradeEssayWithLLM(title, content, grade, req, prompt_theme, profileId, image_base64);
       logger.info(`[Essay] Successfully graded essay "${title || '未命题'}" via LLM rubric.`);
       return res.json({ success: true, data: llmResult, engine: 'llm-rubric', isFallback: false });
     } catch (llmErr) {

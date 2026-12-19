@@ -52,6 +52,7 @@ async function coordinateTriEngine({
   db,
   query = '',
   profileId = 'default',
+  grade = '7_up',
   subject = '数学',
   turnCount = 1,
   teachingMode = 'standard',
@@ -71,12 +72,12 @@ async function coordinateTriEngine({
 
     if (teachingMode === 'feynman_roleplay') {
       const conceptName = matchedNode ? matchedNode.name : (subject + '核心考点');
-      socraticPrompt = generatePeerStudentPersonaPrompt(conceptName, studentName, subject);
+      socraticPrompt = generatePeerStudentPersonaPrompt(conceptName, studentName, subject, grade);
       if (turnCount > 1 || query.length > 10) {
         feynmanEvaluation = evaluateFeynmanExplanation(query, matchedConceptId);
       }
     } else {
-      socraticPrompt = formatSocraticSystemPrompt(socraticStage, diagnosis, { subject });
+      socraticPrompt = formatSocraticSystemPrompt(socraticStage, diagnosis, { subject, grade });
     }
 
     // 3. [Item 1: L1-L3 Cognitive Evolution Memory]
@@ -112,16 +113,18 @@ async function coordinateTriEngine({
         cognitivePrompt,
         compositeSystemPrompt
       },
-      // Callback to record learning outcome after turn completion
-      recordOutcome: async ({ isSuccess = false, errorType = '', notes = '' } = {}) => {
+      // Callback to record learning outcome after turn completion (兼容 isSuccess / isCorrect 与 notes / evidenceText)
+      recordOutcome: async ({ isSuccess, isCorrect, errorType = '', notes = '', evidenceText = '' } = {}) => {
         if (!db || !matchedConceptId) return null;
+        const resolvedSuccess = typeof isSuccess === 'boolean' ? isSuccess : Boolean(isCorrect);
+        const resolvedNotes = notes || evidenceText || '';
         return await recordCognitiveEvent(db, {
           profileId,
           conceptId: matchedConceptId,
           scaffoldStage: socraticStage,
-          isSuccess,
+          isSuccess: resolvedSuccess,
           errorType,
-          notes
+          notes: resolvedNotes
         });
       }
     };

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 /**
  * ChemistryLabModal
@@ -11,10 +12,15 @@ export default function ChemistryLabModal({
   isOpen,
   onClose,
   onApplyToChat,
-  currentGrade = '9_up'
+  currentGrade
 }) {
-  const isHighSchool = ['10', '11', '12'].some(n => String(currentGrade || '').startsWith(n));
-  const [activeTab, setActiveTab] = useState(isHighSchool ? 'galvanic' : 'gas_prep'); // 'gas_prep' | 'molecular' | 'galvanic'
+  const hasExplicitGrade = currentGrade !== undefined && currentGrade !== null && String(currentGrade).trim() !== '';
+  const rawGradeNum = parseInt(String(currentGrade || '9').split('_')[0], 10) || 9;
+  const isHighSchool = rawGradeNum >= 10;
+  const canShowGalvanic = !hasExplicitGrade || rawGradeNum >= 10;
+  const defaultChemTab = rawGradeNum >= 11 ? 'galvanic' : 'gas_prep';
+  const [activeTab, setActiveTab] = useState(defaultChemTab); // 'gas_prep' | 'molecular' | 'galvanic'
+  useModalBehavior(isOpen, onClose, { label: '化学动态虚拟微实验台' });
   const [cellSwitchOn, setCellSwitchOn] = useState(true);
   
   // Gas Prep State
@@ -36,12 +42,12 @@ export default function ChemistryLabModal({
 
   useEffect(() => {
     if (isOpen) {
-      setActiveTab(isHighSchool ? 'galvanic' : 'gas_prep');
+      setActiveTab(defaultChemTab);
     } else {
       clearReactionTimer();
     }
     return () => clearReactionTimer();
-  }, [isOpen, isHighSchool]);
+  }, [isOpen, defaultChemTab]);
 
   useEffect(() => {
     clearReactionTimer();
@@ -110,13 +116,19 @@ export default function ChemistryLabModal({
   };
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, width: '100%', height: '100%',
-      background: 'rgba(15, 23, 42, 0.88)', backdropFilter: 'blur(10px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '8px', boxSizing: 'border-box'
-    }}>
-      <div style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="化学动态虚拟微实验台"
+      onClick={(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}
+      style={{
+        position: 'fixed', inset: 0, width: '100%', height: '100%',
+        background: 'rgba(15, 23, 42, 0.88)', backdropFilter: 'blur(10px)',
+        display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 'var(--z-modal, 2000)',
+        padding: '8px', boxSizing: 'border-box'
+      }}
+    >
+      <div className="chemistry-lab-modal-card" style={{
         background: '#ffffff', color: '#0f172a', borderRadius: '20px', width: '100%', maxWidth: 'min(780px, calc(100vw - 16px))',
         maxHeight: '94dvh', overflowY: 'auto', overflowX: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
         display: 'flex', flexDirection: 'column', boxSizing: 'border-box'
@@ -124,55 +136,61 @@ export default function ChemistryLabModal({
         {/* Header */}
         <div style={{
           background: 'linear-gradient(135deg, #0d9488 0%, #059669 100%)',
-          color: '#ffffff', padding: '14px 16px',
+          color: '#ffffff', padding: '14px 16px', flexShrink: 0,
           display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
             <span style={{ fontSize: '1.5rem', flexShrink: 0 }}>⚗️</span>
             <div style={{ minWidth: 0 }}>
               <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, lineHeight: 1.3 }}>
-                {isHighSchool ? '高中·初中化学动态虚拟微实验台' : '化学动态虚拟微实验台（初中·高中）'}
+                {isHighSchool ? '高中·初中化学动态虚拟微实验台' : '初中化学动态虚拟微实验台'}
               </h3>
               <div style={{ fontSize: '0.76rem', color: '#a7f3d0', marginTop: '2px', lineHeight: 1.3 }}>
-                {isHighSchool ? '高中原电池与盐桥电化学 · 气体制备 · 微观分子重组' : '气体制备与净化 · 微观分子重组 · 高中原电池拓展'}
+                {canShowGalvanic ? '高中原电池与盐桥电化学 · 气体制备 · 微观分子重组' : '九年级必考实验 · 气体制备净化与微观分子重组模型'}
               </div>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             aria-label="关闭化学实验台"
             style={{
               background: 'rgba(255,255,255,0.16)', border: 'none', color: '#ffffff',
-              fontSize: '1.25rem', cursor: 'pointer', padding: '4px 10px', borderRadius: '8px', flexShrink: 0
+              fontSize: '1.25rem', cursor: 'pointer', width: '40px', height: '40px',
+              borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
             }}
           >
             ✕
           </button>
         </div>
 
-        {/* Tab Switcher — 手机端紧凑换行不挤爆，按学段排列顺序 */}
+        {/* Tab Switcher — 360px 窄屏自动换行避免第 3 个 Tab 被截断隐藏 */}
         <div style={{
-          display: 'flex', flexShrink: 0, flexWrap: 'wrap', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', padding: '6px 10px 0', gap: '4px'
+          display: 'flex', flexShrink: 0, flexWrap: 'wrap',
+          borderBottom: '1px solid #e2e8f0', background: '#f8fafc', padding: '6px 10px 0', gap: '4px', boxSizing: 'border-box'
         }}>
-          {(isHighSchool
+          {(rawGradeNum >= 11
             ? [
-                { key: 'galvanic', label: '🔋 高中电化学：铜锌原电池' },
+                { key: 'galvanic', label: '🔋 铜锌原电池' },
                 { key: 'gas_prep', label: '⚗️ 气体制备 (O₂ / CO₂)' },
-                { key: 'molecular', label: '⚛️ 微观分子重组 (2H₂O 拆解)' }
+                { key: 'molecular', label: '⚛️ 分子重组 (2H₂O)' }
               ]
             : [
                 { key: 'gas_prep', label: '⚗️ 气体制备 (O₂ / CO₂)' },
-                { key: 'molecular', label: '⚛️ 微观分子重组 (2H₂O 拆解)' },
-                { key: 'galvanic', label: '🔋 拓展(高中)：原电池' }
+                { key: 'molecular', label: '⚛️ 分子重组 (2H₂O)' },
+                ...(canShowGalvanic ? [{ key: 'galvanic', label: '🔋 高中·原电池' }] : [])
               ]
           ).map(tab => (
             <button
+              type="button"
               key={tab.key}
+              aria-pressed={activeTab === tab.key}
+              className={activeTab === tab.key ? 'eink-active' : ''}
               onClick={() => setActiveTab(tab.key)}
               style={{
-                padding: '8px 10px', border: 'none', background: 'transparent',
-                fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer',
-                color: activeTab === tab.key ? '#0d9488' : '#64748b',
+                padding: '7px 10px', border: 'none', background: 'transparent',
+                fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0,
+                color: activeTab === tab.key ? '#0d9488' : '#475569',
                 borderBottom: activeTab === tab.key ? '3px solid #0d9488' : '3px solid transparent'
               }}
             >
@@ -182,8 +200,8 @@ export default function ChemistryLabModal({
         </div>
 
         {activeTab === 'galvanic' ? (
-          <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ background: '#0f172a', borderRadius: '16px', padding: '16px' }}>
+          <div style={{ padding: 'clamp(12px, 3vw, 20px)', display: 'flex', flexDirection: 'column', gap: '14px', boxSizing: 'border-box' }}>
+            <div className="lab-svg-stage" style={{ background: '#0f172a', borderRadius: '16px', padding: '16px' }}>
               <svg viewBox="0 0 680 220" style={{ width: '100%', height: 'auto', display: 'block' }}>
                 {/* Left Beaker ZnSO4 */}
                 <rect x="80" y="95" width="160" height="105" rx="8" fill="rgba(56, 189, 248, 0.18)" stroke="#38bdf8" strokeWidth="2" />
@@ -252,6 +270,7 @@ export default function ChemistryLabModal({
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <button
                 type="button"
+                aria-pressed={gasType === 'O2_heating'}
                 onClick={() => { setGasType('O2_heating'); handleReset(); }}
                 style={{
                   padding: '7px 14px', borderRadius: '10px', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer',
@@ -264,6 +283,7 @@ export default function ChemistryLabModal({
               </button>
               <button
                 type="button"
+                aria-pressed={gasType === 'O2_liquid'}
                 onClick={() => { setGasType('O2_liquid'); handleReset(); }}
                 style={{
                   padding: '7px 14px', borderRadius: '10px', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer',
@@ -276,6 +296,7 @@ export default function ChemistryLabModal({
               </button>
               <button
                 type="button"
+                aria-pressed={gasType === 'CO2'}
                 onClick={() => { setGasType('CO2'); handleReset(); }}
                 style={{
                   padding: '7px 14px', borderRadius: '10px', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer',
@@ -289,7 +310,7 @@ export default function ChemistryLabModal({
             </div>
 
             {/* SVG Apparatus Graphic */}
-            <div style={{
+            <div className="lab-svg-stage" style={{
               background: '#0f172a', borderRadius: '16px', padding: '16px', overflow: 'hidden',
               boxShadow: 'inset 0 2px 8px rgba(0,0,0,0.5)', position: 'relative'
             }}>
@@ -307,7 +328,7 @@ export default function ChemistryLabModal({
                     {/* Flame */}
                     <circle cx="170" cy="154" r="8" fill="#f59e0b" opacity="0.9" />
                     <circle cx="170" cy="152" r="4" fill="#fef08a" />
-                    <text x="142" y="226" fill="#cbd5e1" fontSize="10">酒精灯外焰加热</text>
+                    <text x="140" y="230" fill="#cbd5e1" fontSize="11">酒精灯外焰加热</text>
 
                     {/* Test Tube: closed round bottom on LEFT (higher y=86..106), open mouth on RIGHT tilted DOWNWARD (lower y=104..124) */}
                     <path d="M 270 104 L 152 86 A 10 10 0 0 0 152 106 L 270 124 Z" fill="rgba(255,255,255,0.08)" stroke="#38bdf8" strokeWidth="2.5" />
@@ -333,7 +354,7 @@ export default function ChemistryLabModal({
                     <circle cx="190" cy="204" r="5" fill="#94a3b8" />
                     <circle cx="210" cy="206" r="6" fill="#94a3b8" />
                     <circle cx="225" cy="202" r="5" fill="#94a3b8" />
-                    <text x="180" y="226" fill="#cbd5e1" fontSize="10">{gasType === 'CO2' ? '大理石 + 稀盐酸' : 'MnO₂ + H₂O₂'}</text>
+                    <text x="176" y="230" fill="#cbd5e1" fontSize="11">{gasType === 'CO2' ? '大理石 + 稀盐酸' : 'MnO₂ + H₂O₂'}</text>
 
                     {/* Separating / Thistle Funnel (长颈漏斗，液封) */}
                     <line x1="195" y1="80" x2="195" y2="200" stroke="#38bdf8" strokeWidth="2.5" />
@@ -345,13 +366,13 @@ export default function ChemistryLabModal({
                   </g>
                 )}
 
-                {/* Bubbles Animation when reacting */}
+                {/* Bubbles Animation when reacting — 全部气泡严格约束在集气瓶内壁 x ∈ [468, 522] 内上升 */}
                 {isReacting && (
                   <g>
-                    <circle cx="430" cy="165" r="3" fill="#67e8f9" opacity="0.8" />
-                    <circle cx="438" cy="155" r="4" fill="#67e8f9" opacity="0.9" />
-                    <circle cx="445" cy="140" r="3.5" fill="#67e8f9" opacity="0.8" />
-                    <circle cx="480" cy="130" r="4.5" fill="#67e8f9" opacity="0.9" />
+                    <circle cx="476" cy="175" r="3.2" fill="#67e8f9" opacity="0.85" />
+                    <circle cx="492" cy="158" r="4" fill="#67e8f9" opacity="0.9" />
+                    <circle cx="508" cy="142" r="3.5" fill="#67e8f9" opacity="0.85" />
+                    <circle cx="486" cy="126" r="4.5" fill="#67e8f9" opacity="0.92" />
                   </g>
                 )}
 
@@ -368,7 +389,7 @@ export default function ChemistryLabModal({
                     fill={gasType === 'CO2' ? 'rgba(148, 163, 184, 0.3)' : 'rgba(16, 185, 129, 0.25)'}
                     rx="4"
                   />
-                  <text x="465" y="70" fill="#38bdf8" fontSize="11" fontWeight="bold">集气瓶 ({gasJarFullness}%)</text>
+                  <text x="538" y="102" fill="#38bdf8" fontSize="13" fontWeight="bold">集气瓶 ({gasJarFullness}%)</text>
 
                   {/* Flame test stick */}
                   {isTestedFull && (
@@ -378,14 +399,14 @@ export default function ChemistryLabModal({
                         /* Splint extinguished */
                         <g>
                           <circle cx="495" cy="82" r="3" fill="#475569" />
-                          <text x="515" y="85" fill="#ef4444" fontSize="11" fontWeight="bold">熄灭 (已集满)</text>
+                          <text x="515" y="85" fill="#ef4444" fontSize="13" fontWeight="bold">熄灭 (已集满)</text>
                         </g>
                       ) : (
                         /* Splint rekindles */
                         <g>
                           <circle cx="495" cy="80" r="6" fill="#f59e0b" />
                           <circle cx="495" cy="79" r="3" fill="#ffffff" />
-                          <text x="515" y="85" fill="#22c55e" fontSize="11" fontWeight="bold">复燃 (已集满)</text>
+                          <text x="515" y="85" fill="#22c55e" fontSize="13" fontWeight="bold">复燃 (已集满)</text>
                         </g>
                       )}
                     </g>
@@ -409,15 +430,16 @@ export default function ChemistryLabModal({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: '8px' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={handleStartReaction}
                   disabled={isReacting}
                   style={{
-                    background: 'linear-gradient(135deg, #059669, #0d9488)',
-                    color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '10px',
-                    fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer'
+                    background: isReacting ? '#e2e8f0' : 'linear-gradient(135deg, #059669, #0d9488)',
+                    color: isReacting ? '#475569' : '#fff', border: isReacting ? '1px solid #cbd5e1' : 'none',
+                    padding: '8px 14px', borderRadius: '10px', whiteSpace: 'nowrap',
+                    fontWeight: 700, fontSize: '0.84rem', cursor: isReacting ? 'not-allowed' : 'pointer'
                   }}
                 >
                   🚀 开始反应制气
@@ -427,10 +449,11 @@ export default function ChemistryLabModal({
                   onClick={() => setIsTestedFull(true)}
                   disabled={gasJarFullness < 100}
                   style={{
-                    background: gasJarFullness === 100 ? '#fef3c7' : '#f1f5f9',
-                    color: gasJarFullness === 100 ? '#b45309' : '#94a3b8',
-                    border: '1px solid #fcd34d', padding: '8px 14px', borderRadius: '10px',
-                    fontWeight: 700, fontSize: '0.85rem', cursor: gasJarFullness === 100 ? 'pointer' : 'not-allowed'
+                    background: gasJarFullness === 100 ? '#fef3c7' : '#e2e8f0',
+                    color: gasJarFullness === 100 ? '#92400e' : '#475569',
+                    border: gasJarFullness === 100 ? '1px solid #f59e0b' : '1px solid #cbd5e1',
+                    padding: '8px 14px', borderRadius: '10px', whiteSpace: 'nowrap',
+                    fontWeight: 700, fontSize: '0.84rem', cursor: gasJarFullness === 100 ? 'pointer' : 'not-allowed'
                   }}
                 >
                   🔥 木条验满
@@ -439,8 +462,8 @@ export default function ChemistryLabModal({
                   type="button"
                   onClick={handleSendGasToChat}
                   style={{
-                    background: '#0f172a', color: '#fff', border: 'none',
-                    padding: '8px 14px', borderRadius: '10px', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer'
+                    background: '#0f172a', color: '#fff', border: 'none', whiteSpace: 'nowrap',
+                    padding: '8px 14px', borderRadius: '10px', fontWeight: 700, fontSize: '0.84rem', cursor: 'pointer'
                   }}
                 >
                   💬 带入课堂

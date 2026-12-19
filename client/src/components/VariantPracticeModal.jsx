@@ -1,10 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
+import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
 import { authFetch } from '../store/useStore';
 import { preprocessLatex } from '../utils/math';
 import { playSuccessChime } from '../utils/sensoryFeedback';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 /**
  * VariantPracticeModal
@@ -17,13 +19,16 @@ import { playSuccessChime } from '../utils/sensoryFeedback';
 export default function VariantPracticeModal({
   isOpen,
   onClose,
+  mistakeId = null,
+  currentProfileId = '',
   originalQuestion = '',
   originalAnswer = '',
   grade = '7_up',
   subject = '数学',
   studentName = '同学',
   initialStep = 0,
-  onRewardExp
+  onRewardExp,
+  onMistakeUpdated
 }) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
@@ -33,6 +38,10 @@ export default function VariantPracticeModal({
   const [studentInput, setStudentInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null); // result from check-variant-answer
+  const [fsrsSyncInfo, setFsrsSyncInfo] = useState(null);
+  const hadRetryRef = useRef(false);
+  const fsrsSyncedRef = useRef(false);
+  useModalBehavior(isOpen, onClose, { label: '举一反三变式通关' });
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [completedSteps, setCompletedSteps] = useState({});
 
@@ -43,6 +52,9 @@ export default function VariantPracticeModal({
       setLoading(true);
       setError('');
       setFeedback(null);
+      setFsrsSyncInfo(null);
+      hadRetryRef.current = false;
+      fsrsSyncedRef.current = false;
       setShowAnalysis(false);
       setStudentInput('');
       setShowHint(false);
@@ -88,6 +100,8 @@ export default function VariantPracticeModal({
     return () => { mounted = false; };
   }, [isOpen, originalQuestion, originalAnswer, grade, subject, initialStep]);
 
+  const [gradeError, setGradeError] = useState('');
+
   if (!isOpen) return null;
 
   const rootCause = data?.prerequisite_root_cause || null;
@@ -98,7 +112,6 @@ export default function VariantPracticeModal({
     : (data?.variants?.[safeStep] || data?.variants?.[0] || null);
 
   // 2. 提交作答并即时批改 (含 CAS 神经符号快速验算)
-  const [gradeError, setGradeError] = useState('');
   const handleSubmitAnswer = async () => {
     if (!studentInput.trim() || !currentVariant || submitting) return;
     setSubmitting(true);
@@ -126,6 +139,40 @@ export default function VariantPracticeModal({
           if (onRewardExp && json.feedback.score_earned) {
             onRewardExp(json.feedback.score_earned);
           }
+          // 真实变式通关回写 FSRS 记忆曲线：完成核心变式关且携带 mistakeId 时自动同步复习进度并刷新错题本
+          if (mistakeId && currentStep >= 0 && !fsrsSyncedRef.current) {
+            fsrsSyncedRef.current = true;
+            const fsrsRating = hadRetryRef.current ? 2 : 3; // 3 = Good, 2 = Hard
+            authFetch('/api/mistakes/review-feedback', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                mistake_id: mistakeId,
+                rating: fsrsRating,
+                profile_id: currentProfileId || undefined
+              })
+            })
+              .then(r => (r.ok ? r.json() : null))
+              .then(fsrsRes => {
+                if (fsrsRes?.success) {
+                  const nextDays = Number(fsrsRes.next_interval_days) || 1;
+                  const nextDateIso = new Date(Date.now() + nextDays * 24 * 60 * 60 * 1000).toISOString();
+                  setFsrsSyncInfo(`✅ 已自动回写错题本 FSRS 记忆曲线（下次复习：${nextDays} 天后）`);
+                  if (onMistakeUpdated) {
+                    onMistakeUpdated(mistakeId, {
+                      next_review_date: nextDateIso,
+                      last_reviewed_at: new Date().toISOString(),
+                      last_interval: nextDays,
+                      stability: fsrsRes.stability,
+                      difficulty: fsrsRes.difficulty
+                    });
+                  }
+                }
+              })
+              .catch(() => { fsrsSyncedRef.current = false; });
+          }
+        } else {
+          hadRetryRef.current = true;
         }
       } else {
         setGradeError(json.error || `智能判卷失败 (${res.status})，请重试`);
@@ -171,15 +218,16 @@ export default function VariantPracticeModal({
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      zIndex: 1200,
-      padding: '16px'
+      zIndex: 1300,
+      padding: '12px',
+      boxSizing: 'border-box'
     }}>
-      <div style={{
+      <div className="variant-modal-card" style={{
         background: '#1e293b',
         color: '#f8fafc',
         width: '100%',
         maxWidth: '720px',
-        maxHeight: '92vh',
+        maxHeight: '92dvh',
         borderRadius: '20px',
         border: '1px solid rgba(59, 130, 246, 0.35)',
         boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7), 0 0 35px rgba(59, 130, 246, 0.18)',
@@ -284,7 +332,7 @@ export default function VariantPracticeModal({
 
               {/* 闯关选项卡导航 */}
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {rootCause && (
+                {hasValidRemedy && (
                   <button
                     onClick={() => {
                       setCurrentStep(-1);
@@ -298,9 +346,9 @@ export default function VariantPracticeModal({
                       minWidth: '140px',
                       padding: '10px 12px',
                       borderRadius: '10px',
-                      border: currentStep === -1 ? '1px solid #10b981' : '1px solid rgba(255, 255, 255, 0.1)',
-                      background: currentStep === -1 ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(6, 95, 70, 0.3))' : 'rgba(30, 41, 59, 0.5)',
-                      color: currentStep === -1 ? '#34d399' : '#94a3b8',
+                      border: safeStep === -1 ? '1px solid #10b981' : '1px solid rgba(255, 255, 255, 0.1)',
+                      background: safeStep === -1 ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(6, 95, 70, 0.3))' : 'rgba(30, 41, 59, 0.5)',
+                      color: safeStep === -1 ? '#34d399' : '#94a3b8',
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
@@ -309,7 +357,7 @@ export default function VariantPracticeModal({
                       fontWeight: 'bold',
                       fontSize: '0.86rem',
                       transition: 'all 0.2s',
-                      boxShadow: currentStep === -1 ? '0 0 15px rgba(16, 185, 129, 0.2)' : 'none'
+                      boxShadow: safeStep === -1 ? '0 0 15px rgba(16, 185, 129, 0.2)' : 'none'
                     }}
                   >
                     <span>{completedSteps[-1] ? '✅' : '🌱'}</span>
@@ -360,8 +408,8 @@ export default function VariantPracticeModal({
                 })}
               </div>
 
-              {/* === 视图 1：跨学期知识根因穿透卡 (Step -1) === */}
-              {currentStep === -1 && rootCause && (
+              {/* === 视图 1：跨学期知识根因穿透卡 (Step -1，严格校验 remedy 存在防空指针白屏) === */}
+              {safeStep === -1 && hasValidRemedy && rootCause?.remedy && (
                 <div style={{
                   background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.75), rgba(6, 78, 59, 0.2))',
                   border: '1px solid rgba(16, 185, 129, 0.3)',
@@ -421,12 +469,12 @@ export default function VariantPracticeModal({
                     lineHeight: '1.5'
                   }}>
                     <strong>💡 特级教师洞察：</strong>
-                    {rootCause.remedy.diagnosisReason}
+                    {rootCause.remedy?.diagnosisReason || '先巩固前置核心基石，再攻克主考点会事半功倍。'}
                   </div>
 
                   {/* 3. 具象生活隐喻 & 独门口诀 */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}>
-                    {rootCause.remedy.lifeAnalogy && (
+                    {rootCause.remedy?.lifeAnalogy && (
                       <div style={{
                         background: 'rgba(30, 41, 59, 0.5)',
                         border: '1px solid rgba(255, 255, 255, 0.08)',
@@ -438,7 +486,7 @@ export default function VariantPracticeModal({
                         <div style={{ color: '#cbd5e1', lineHeight: '1.4' }}>{rootCause.remedy.lifeAnalogy}</div>
                       </div>
                     )}
-                    {rootCause.remedy.teacherMnemonic && (
+                    {rootCause.remedy?.teacherMnemonic && (
                       <div style={{
                         background: 'rgba(30, 41, 59, 0.5)',
                         border: '1px solid rgba(255, 255, 255, 0.08)',
@@ -483,12 +531,12 @@ export default function VariantPracticeModal({
                     </div>
 
                     <div style={{ fontSize: '0.94rem', color: '#f8fafc', lineHeight: '1.5' }}>
-                      <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[rehypeKatex]}>
-                        {preprocessLatex(rootCause.remedy.question)}
+                      <ReactMarkdown remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}>
+                        {preprocessLatex(rootCause.remedy?.question || '')}
                       </ReactMarkdown>
                     </div>
 
-                    {showHint && (
+                    {showHint && rootCause.remedy?.hint && (
                       <div style={{ fontSize: '0.82rem', color: '#a7f3d0', background: 'rgba(16, 185, 129, 0.1)', padding: '6px 10px', borderRadius: '6px' }}>
                         💡 <strong>点拨：</strong>{rootCause.remedy.hint}
                       </div>
@@ -498,7 +546,7 @@ export default function VariantPracticeModal({
               )}
 
               {/* === 视图 2：变式题展示卡片 (Step 0 & 1) === */}
-              {currentStep >= 0 && currentVariant && (
+              {safeStep >= 0 && currentVariant && (
                 <div style={{
                   background: 'rgba(15, 23, 42, 0.6)',
                   border: '1px solid rgba(255, 255, 255, 0.08)',
@@ -538,8 +586,8 @@ export default function VariantPracticeModal({
                   {/* 变式题目正文 */}
                   <div style={{ fontSize: '0.98rem', lineHeight: '1.6', color: '#f1f5f9' }}>
                     <ReactMarkdown
-                      remarkPlugins={[remarkMath]}
-                      rehypePlugins={[rehypeKatex]}
+                      remarkPlugins={[remarkMath, remarkGfm]}
+                      rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
                     >
                       {preprocessLatex(currentVariant.question)}
                     </ReactMarkdown>
@@ -675,6 +723,11 @@ export default function VariantPracticeModal({
                       核对：{feedback.detailed_step}
                     </p>
                   )}
+                  {fsrsSyncInfo && (
+                    <div style={{ fontSize: '0.78rem', color: '#6ee7b7', background: 'rgba(16, 185, 129, 0.14)', border: '1px solid rgba(16, 185, 129, 0.35)', borderRadius: '8px', padding: '5px 10px', fontWeight: 600 }}>
+                      {fsrsSyncInfo}
+                    </div>
+                  )}
                   {feedback.is_correct && (
                     <button
                       onClick={handleNextStep}
@@ -720,8 +773,8 @@ export default function VariantPracticeModal({
                   </div>
                   <div style={{ fontSize: '0.9rem', lineHeight: '1.5', color: '#cbd5e1' }}>
                     <ReactMarkdown
-                      remarkPlugins={[remarkMath]}
-                      rehypePlugins={[rehypeKatex]}
+                      remarkPlugins={[remarkMath, remarkGfm]}
+                      rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: false }]]}
                     >
                       {preprocessLatex(currentVariant.analysis)}
                     </ReactMarkdown>

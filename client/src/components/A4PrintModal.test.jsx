@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
-import { render } from '@testing-library/react';
+import { render, waitFor } from '@testing-library/react';
 import A4PrintModal from './A4PrintModal';
 
 describe('A4PrintModal Component', () => {
@@ -153,5 +153,46 @@ describe('A4PrintModal Component', () => {
     const eraserBtn = getByText(/手写笔迹擦除/i);
     expect(eraserBtn).toBeDefined();
     expect(getByText(/几何全等三角形真题切片/i)).toBeDefined();
+  });
+
+  it('v1.8.9 门禁：不传 questions prop 打开弹窗时仅拉取 1 次 /api/mistakes，绝不触发无限循环 429 请求风暴', async () => {
+    const originalFetch = globalThis.fetch;
+    const mockFetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ mistakes: [] })
+    }));
+    globalThis.fetch = mockFetch;
+
+    try {
+      const { rerender, unmount } = render(
+        <A4PrintModal
+          isOpen={false}
+          onClose={() => {}}
+          studentName="同学"
+          grade="7_up"
+          subject="数学"
+        />
+      );
+      rerender(
+        <A4PrintModal
+          isOpen={true}
+          onClose={() => {}}
+          studentName="同学"
+          grade="7_up"
+          subject="数学"
+        />
+      );
+      await waitFor(() => {
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+      });
+      // 等待 350ms 确认不会二次或无限触发
+      await new Promise((r) => setTimeout(r, 350));
+      const mistakeCalls = mockFetch.mock.calls.filter(([u]) => String(u || '').includes('/api/mistakes'));
+      expect(mistakeCalls.length).toBe(1);
+      unmount();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

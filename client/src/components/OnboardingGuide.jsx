@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useAppStore } from '../store/useStore';
+import { safeLocalStorageSet } from '../utils/safeStorage';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 export default function OnboardingGuide({ language, onClose }) {
   const { t } = useAppStore();
@@ -20,13 +22,16 @@ export default function OnboardingGuide({ language, onClose }) {
   };
 
   const handleComplete = () => {
-    localStorage.setItem('ai_tutor_onboarding_completed', 'true');
+    safeLocalStorageSet('ai_tutor_onboarding_completed', 'true');
     onClose();
   };
 
+  useModalBehavior(true, handleComplete, { label: '新手功能导览' });
+  const currentStep = steps[step] || { title: '欢迎来到曾练私教', content: '全学段启发式 AI 私教已准备就绪。' };
+
   return (
-    <div className="mistake-overlay no-print" style={{ zIndex: 1100, background: 'rgba(3, 7, 18, 0.85)' }}>
-      <div style={{
+    <div className="mistake-overlay no-print" role="dialog" aria-modal="true" aria-label="新手功能导览" style={{ zIndex: 1100, background: 'rgba(3, 7, 18, 0.85)' }}>
+      <div className="onboarding-modal-card" style={{
         width: '90%',
         maxWidth: '420px',
         background: 'rgba(30, 41, 59, 0.92)',
@@ -57,17 +62,18 @@ export default function OnboardingGuide({ language, onClose }) {
 
         {/* Text */}
         <div style={{ minHeight: '120px' }}>
-          <h3 style={{ fontSize: '1.25rem', fontWeight: 'bold', marginBottom: '12px', color: '#60a5fa' }}>
-            {steps[step].title}
+          <h3 className="onboarding-title" style={{ fontSize: '1.25rem', fontWeight: 'bold', marginBottom: '12px', color: '#60a5fa' }}>
+            {currentStep.title}
           </h3>
-          <p style={{ fontSize: '0.95rem', lineHeight: '1.6', color: '#cbd5e1' }}>
-            {steps[step].content}
+          <p className="onboarding-desc" style={{ fontSize: '0.95rem', lineHeight: '1.6', color: '#cbd5e1' }}>
+            {currentStep.content}
           </p>
         </div>
 
         {/* Buttons */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '10px' }}>
           <button
+            className="onboarding-skip-btn"
             onClick={handleComplete}
             style={{
               background: 'none',
@@ -83,6 +89,7 @@ export default function OnboardingGuide({ language, onClose }) {
           <div style={{ display: 'flex', gap: '10px' }}>
             {step > 0 && (
               <button
+                className="onboarding-back-btn"
                 onClick={handleBack}
                 style={{
                   background: 'rgba(255,255,255,0.08)',

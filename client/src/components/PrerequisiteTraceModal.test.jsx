@@ -102,7 +102,7 @@ describe('PrerequisiteTraceModal Component', () => {
     );
 
     expect(getByText(/跨年级考点星图与先修断层溯源/i)).toBeDefined();
-    expect(getByPlaceholderText(/输入任意考点名称/i)).toBeDefined();
+    expect(getByPlaceholderText(/输入.*考点名称/i)).toBeDefined();
     expect(getByText(/二次函数 \(G9/i)).toBeDefined();
     expect(getByText(/勾股定理 \(G8/i)).toBeDefined();
   });

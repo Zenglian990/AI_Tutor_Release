@@ -42,6 +42,7 @@ function diagnoseEnglishLocally(userText, scenarioTitle = '', grade = '7_up', hi
   }
 
   // 1. 主谓一致检查（如 "I wants", "you goes", "they is", "he have"）
+  const hasPastMarker = /\b(yesterday|last\s+(night|week|month|year)|ago)\b/i.test(text);
   if (/\b(i|you|we|they)\s+(wants|likes|goes|has|needs|thinks|makes|takes|is)\b/i.test(text)) {
     const m = text.match(/\b(i|you|we|they)\s+(wants|likes|goes|has|needs|thinks|makes|takes|is)\b/i);
     issues.push(`主谓一致错误：“${m[0]}” 中第一/二人称或复数主语后不应加第三人称单数动词后缀。`);
@@ -53,17 +54,29 @@ function diagnoseEnglishLocally(userText, scenarioTitle = '', grade = '7_up', hi
     deduction += 18;
   }
 
-  // 2. 时态冲突检查（出现 yesterday / last week / ago 但仍用一般现在时动词）
-  if (/\b(yesterday|last\s+(night|week|month|year)|ago)\b/i.test(text) &&
-      /\b(want|wants|go|goes|buy|buys|see|sees|is|am|are|have|has|borrow|borrows)\b/i.test(text)) {
-    issues.push('时态不一致：句中出现了过去时间状语（如 yesterday / last ...），谓语动词应使用一般过去时（如 wanted / went / borrowed）。');
+  // 1.5 进行时缺少 be 动词检查（如 "I looking for", "She going to", "They playing"）
+  const missingBeMatch = text.match(/\b(I|you|we|they|he|she|it)\s+(looking|going|coming|reading|writing|studying|playing|working|trying|waiting|eating|running|making|buying)\b/i);
+  if (missingBeMatch) {
+    const subjLower = missingBeMatch[1].toLowerCase();
+    const expectedBe = subjLower === 'i' ? 'am' : (['he', 'she', 'it'].includes(subjLower) ? 'is' : 'are');
+    issues.push(`缺少 be 动词：“${missingBeMatch[0]}” 使用现在分词时需补全助动词 ${expectedBe}（即 ${missingBeMatch[1]} ${expectedBe} ${missingBeMatch[2]}）。`);
     deduction += 18;
   }
 
-  // 3. 可数单数名词漏冠词检查（如 "wants book", "read book", "borrow book"）
-  if (/\b(want|wants|wanted|buy|bought|borrow|borrowed|read|need|have|has)\s+(book|pen|apple|ticket|room|library|teacher|question)\b/i.test(text)) {
-    const m = text.match(/\b(want|wants|wanted|buy|bought|borrow|borrowed|read|need|have|has)\s+(book|pen|apple|ticket|room|library|teacher|question)\b/i);
-    issues.push(`冠词缺失：“${m[0]}” 中的单数可数名词前缺少冠词（应为 a/an/the ${m[2]} 或复数形式）。`);
+  // 2. 时态冲突检查（出现 yesterday / last week / ago 但仍用一般现在时动词）
+  if (hasPastMarker &&
+      /\b(want|wants|go|goes|buy|buys|see|sees|is|am|are|have|has|borrow|borrows|eat|eats|visit|visits|meet|meets|study|studies)\b/i.test(text)) {
+    issues.push('时态不一致：句中出现了过去时间状语（如 yesterday / last ... / ago），谓语动词应使用一般过去时（如 wanted / went / bought / borrowed）。');
+    deduction += 18;
+  }
+
+  // 3. 可数单数名词漏冠词检查（如 "want book", "looking for book", "read story"）
+  const missingArticleRe = /\b(want|wants|wanted|buy|bought|borrow|borrowed|read|need|have|has|find|found|for|with)\s+(book|pen|apple|ticket|room|library|teacher|question|story|movie|friend|dog|cat|dictionary|umbrella)\b/i;
+  if (missingArticleRe.test(text)) {
+    const m = text.match(missingArticleRe);
+    const noun = m[2];
+    const art = /^[aeiou]/i.test(noun) ? 'an' : 'a';
+    issues.push(`冠词缺失：“${m[0]}” 中的单数可数名词前缺少冠词（应为 ${art}/${'the'} ${noun} 或复数形式）。`);
     deduction += 12;
   }
 
@@ -79,11 +92,25 @@ function diagnoseEnglishLocally(userText, scenarioTitle = '', grade = '7_up', hi
     deduction += 4;
   }
 
-  // 生成纠错建议版本
+  // 生成精准纠错建议版本（不再将现在时 "I wants" 错改成过去时，也不再误杀合理搭配 "book of"）
   let corrected = text
-    .replace(/\bI\s+wants\b/gi, 'I wanted')
-    .replace(/\b(want|wants|wanted)\s+book\b/gi, (_, v) => `${v} a book`)
-    .replace(/\bbook of\b/gi, 'book on');
+    .replace(/\b(I|you|we|they)\s+(looking|going|coming|reading|writing|studying|playing|working|trying|waiting|eating|running|making|buying)\b/gi, (_, s, v) => {
+      const be = s.toLowerCase() === 'i' ? 'am' : 'are';
+      return `${s} ${be} ${v}`;
+    })
+    .replace(/\b(he|she|it)\s+(looking|going|coming|reading|writing|studying|playing|working|trying|waiting|eating|running|making|buying)\b/gi, (_, s, v) => `${s} is ${v}`)
+    .replace(/\b(I|you|we|they)\s+wants\b/gi, (_, s) => `${s} ${hasPastMarker ? 'wanted' : 'want'}`)
+    .replace(/\b(I|you|we|they)\s+goes\b/gi, (_, s) => `${s} ${hasPastMarker ? 'went' : 'go'}`)
+    .replace(/\b(I|you|we|they)\s+has\b/gi, (_, s) => `${s} ${hasPastMarker ? 'had' : 'have'}`)
+    .replace(/\b(I|you|we|they)\s+is\b/gi, (_, s) => `${s} ${s.toLowerCase() === 'i' ? (hasPastMarker ? 'was' : 'am') : (hasPastMarker ? 'were' : 'are')}`)
+    .replace(missingArticleRe, (_, v, noun) => `${v} ${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`);
+  if (hasPastMarker) {
+    corrected = corrected
+      .replace(/\bgo\b/gi, 'went')
+      .replace(/\bbuy\b/gi, 'bought')
+      .replace(/\bsee\b/gi, 'saw')
+      .replace(/\bvisit\b/gi, 'visited');
+  }
   if (/^[a-z]/.test(corrected)) {
     corrected = corrected.charAt(0).toUpperCase() + corrected.slice(1);
   }
@@ -107,7 +134,9 @@ function diagnoseEnglishLocally(userText, scenarioTitle = '', grade = '7_up', hi
 
   const feedback = issues.length > 0
     ? `本次为本地基础语法核验（${stageMeta.label}）：发现 ${issues.length} 处改进点——${issues.join(' ')}`
-    : `本次为本地基础语法核验（${stageMeta.label}）：句子主谓与时态无明显硬伤，可尝试引入从句或过渡词进一步提升。`;
+    : stageMeta.stage === 'primary'
+      ? `本次为本地基础语法核验（${stageMeta.label}）：句子清晰通顺！试着再多加一个颜色、数量或时间小词，表达会更生动哦！`
+      : `本次为本地基础语法核验（${stageMeta.label}）：句子主谓与时态无明显硬伤，可尝试引入从句或过渡词进一步提升。`;
 
   return {
     reply,
@@ -140,15 +169,18 @@ router.post('/english/roleplay', requireQuotaOrVip('english_roleplay'), async (r
     }
 
     const cleanUserText = user_text.trim().slice(0, 1000);
-    const stageMeta = getStageMeta(grade);
+    const safeScenarioTitle = String(scenario_title || 'Free Talk').trim().slice(0, 100);
+    const safeScenarioRole = String(scenario_role || 'English Tutor').trim().slice(0, 80);
+    const safeGrade = String(grade || '7_up').trim().slice(0, 32);
+    const stageMeta = getStageMeta(safeGrade);
     const profileId = req.auth?.activeProfileId || 'default';
 
     const recentHistory = Array.isArray(history)
-      ? history.slice(-6).map(h => `${h.role === 'user' ? 'Student' : 'Partner'}: ${String(h.text || '').slice(0, 200)}`).join('\n')
+      ? history.slice(-6).map(h => `${h?.role === 'user' ? 'Student' : 'Partner'}: ${String(h?.text || '').slice(0, 200)}`).join('\n')
       : '';
 
-    const prompt = `You are an encouraging yet rigorous English speaking examiner & roleplay partner (${scenario_role}) in the scenario "${scenario_title}".
-Target Curriculum Standard: ${stageMeta.label} (Grade code: ${grade}).
+    const prompt = `You are an encouraging yet rigorous English speaking examiner & roleplay partner (${safeScenarioRole}) in the scenario "${safeScenarioTitle}".
+Target Curriculum Standard: ${stageMeta.label} (Grade code: ${safeGrade}).
 
 Recent Dialogue:
 ${recentHistory || '(First turn)'}

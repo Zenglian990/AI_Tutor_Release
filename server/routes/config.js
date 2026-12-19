@@ -10,28 +10,76 @@ const { isVerifiedAdminRequest } = require('../utils/adminAuth');
 
 const proxyAgent = config.proxyUrl ? new ProxyAgent(config.proxyUrl) : null;
 
+// 诊断接口轻量限频（每分钟每会话/IP 最多 15 次，防恶意循环探针）
+const testLlmRateMap = new Map();
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of testLlmRateMap.entries()) {
+    if (now > v.resetAt) testLlmRateMap.delete(k);
+  }
+}, 5 * 60 * 1000).unref();
+
+function checkTestLlmRateLimit(req, res, next) {
+  if (req.auth?.isAdmin) return next();
+  const key = req.auth?.sessionId && req.auth.sessionId !== 'bootstrap_session'
+    ? `sid:${req.auth.sessionId}`
+    : `ip:${req.ip || req.socket?.remoteAddress || 'unknown'}`;
+  const now = Date.now();
+  if (testLlmRateMap.size > 5000) testLlmRateMap.clear();
+  const entry = testLlmRateMap.get(key) || { count: 0, resetAt: now + 60 * 1000 };
+  if (now > entry.resetAt) {
+    entry.count = 0;
+    entry.resetAt = now + 60 * 1000;
+  }
+  if (entry.count >= 15) {
+    return res.status(429).json({ success: false, error: '连通性诊断过于频繁，请 1 分钟后再试', latencyMs: 0 });
+  }
+  entry.count += 1;
+  testLlmRateMap.set(key, entry);
+  next();
+}
+
+function sanitizeProxyUrl(rawUrl) {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(String(rawUrl));
+    if (parsed.username || parsed.password) {
+      parsed.username = '***';
+      parsed.password = '';
+    }
+    return parsed.toString();
+  } catch {
+    return String(rawUrl).replace(/:\/\/[^/@]+@/, '://***@');
+  }
+}
+
 /**
  * GET /api/config/providers
- * Returns current provider configuration status (safely masked)
+ * Returns current provider configuration status (admin-gated in production; proxy credentials stripped)
  */
-router.get('/config/providers', (req, res) => {
+router.get('/config/providers', async (req, res) => {
+  const isAdmin = await isVerifiedAdminRequest(req);
+  if ((process.env.NODE_ENV === 'production' || process.env.REQUIRE_AUTH === 'true') && !isAdmin) {
+    return res.status(403).json({ error: '无权查看模型通道配置：需要管理员认证' });
+  }
+
   const geminiConfigured = config.API_KEYS.length > 0;
   const firstGeminiKey = geminiConfigured ? config.API_KEYS[0] : '';
-  const maskedGeminiKey = geminiConfigured && firstGeminiKey
+  const maskedGeminiKey = isAdmin && geminiConfigured && firstGeminiKey
     ? `${firstGeminiKey.slice(0, 6)}***${firstGeminiKey.slice(-4)}`
     : '';
   const deepseekConfigured = Boolean(process.env.DEEPSEEK_API_KEY && process.env.DEEPSEEK_API_KEY.trim());
 
   const typesafeKey = (process.env.TYPESAFE_API_KEY || config.TYPESAFE_API_KEY || '').trim();
   const typesafeConfigured = Boolean(typesafeKey);
-  const maskedTypesafeKey = typesafeConfigured
+  const maskedTypesafeKey = isAdmin && typesafeConfigured
     ? `${typesafeKey.slice(0, 4)}***${typesafeKey.slice(-4)}`
     : '';
 
   res.json({
     gemini: {
       configured: geminiConfigured,
-      keyCount: config.API_KEYS.length,
+      keyCount: isAdmin ? config.API_KEYS.length : (geminiConfigured ? 1 : 0),
       defaultModel: config.CHAT_MODEL,
       maskedKey: maskedGeminiKey
     },
@@ -39,7 +87,7 @@ router.get('/config/providers', (req, res) => {
       configured: deepseekConfigured,
       apiUrl: process.env.DEEPSEEK_API_URL || config.DEEPSEEK_API_URL,
       defaultModel: process.env.DEEPSEEK_CHAT_MODEL || config.DEEPSEEK_CHAT_MODEL,
-      maskedKey: deepseekConfigured ? `${process.env.DEEPSEEK_API_KEY.slice(0, 4)}***${process.env.DEEPSEEK_API_KEY.slice(-4)}` : ''
+      maskedKey: isAdmin && deepseekConfigured ? `${process.env.DEEPSEEK_API_KEY.slice(0, 4)}***${process.env.DEEPSEEK_API_KEY.slice(-4)}` : ''
     },
     jev: {
       configured: typesafeConfigured,
@@ -47,7 +95,7 @@ router.get('/config/providers', (req, res) => {
       confidenceThreshold: parseFloat(process.env.JEV_CONFIDENCE_THRESHOLD || config.JEV_CONFIDENCE_THRESHOLD || '0.85'),
       maskedKey: maskedTypesafeKey
     },
-    proxyUrl: config.proxyUrl || null
+    proxyUrl: isAdmin ? sanitizeProxyUrl(config.proxyUrl) : null
   });
 });
 
@@ -202,7 +250,7 @@ router.post('/config/update-keys', async (req, res) => {
  * POST /api/config/test-llm
  * Ping test for Gemini or DeepSeek connectivity
  */
-router.post('/config/test-llm', async (req, res) => {
+router.post('/config/test-llm', checkTestLlmRateLimit, async (req, res) => {
   const start = Date.now();
   let provider = 'unknown';
 
@@ -210,8 +258,8 @@ router.post('/config/test-llm', async (req, res) => {
     const body = req.body || {};
     provider = body.provider || 'unknown';
     const { apiKey, apiUrl, model } = body;
-    // 安全边界：仅管理员允许省略 apiKey 回退测试服务端内置密钥；普通用户必须显式提供自己的个人 BYOK 密钥
-    const allowServerFallback = Boolean(req.auth?.isAdmin) || (process.env.NODE_ENV !== 'production' && process.env.REQUIRE_AUTH !== 'true');
+    // 安全边界：严格通过 isVerifiedAdminRequest 鉴权，仅管理员允许省略 apiKey 回退测试服务端内置密钥
+    const allowServerFallback = await isVerifiedAdminRequest(req);
     const userProvidedKey = typeof apiKey === 'string' ? apiKey.trim() : '';
 
     if (provider === 'siliconflow') {
@@ -257,46 +305,50 @@ router.post('/config/test-llm', async (req, res) => {
         ? createPinnedDispatcher(urlCheck.hostname, urlCheck.addresses)
         : undefined;
 
-      for (const m of candidateModels) {
-        try {
-          const response = await undiciFetch(`${baseUrl}/chat/completions`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept-Encoding': 'gzip, deflate, br',
-              'Authorization': `Bearer ${keyToUse}`
-            },
-            body: JSON.stringify({
-              model: m,
-              messages: [{ role: 'user', content: 'hi' }],
-              max_tokens: 5
-            }),
-            redirect: 'error',
-            ...(pinnedDispatcher ? { dispatcher: pinnedDispatcher } : {}),
-            signal: AbortSignal.timeout(6000)
-          });
+      try {
+        for (const m of candidateModels) {
+          try {
+            const response = await undiciFetch(`${baseUrl}/chat/completions`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept-Encoding': 'gzip, deflate, br',
+                'Authorization': `Bearer ${keyToUse}`
+              },
+              body: JSON.stringify({
+                model: m,
+                messages: [{ role: 'user', content: 'hi' }],
+                max_tokens: 5
+              }),
+              redirect: 'error',
+              ...(pinnedDispatcher ? { dispatcher: pinnedDispatcher } : {}),
+              signal: AbortSignal.timeout(6000)
+            });
 
-          if (response.ok) {
-            successfulModel = m;
-            latencyMs = Date.now() - start;
-            break;
-          } else {
-            lastErrorStatus = response.status;
-            try {
-              const errBody = await response.text();
-              const parsed = JSON.parse(errBody);
-              lastErrorDetails = parsed.error?.message || parsed.message || errBody.slice(0, 300);
-            } catch {
-              lastErrorDetails = `HTTP ${response.status}`;
-            }
-            // If it's 401 Unauthorized (invalid key), fail fast
-            if (response.status === 401) {
+            if (response.ok) {
+              successfulModel = m;
+              latencyMs = Date.now() - start;
               break;
+            } else {
+              lastErrorStatus = response.status;
+              try {
+                const errBody = await response.text();
+                const parsed = JSON.parse(errBody);
+                lastErrorDetails = parsed.error?.message || parsed.message || errBody.slice(0, 300);
+              } catch {
+                lastErrorDetails = `HTTP ${response.status}`;
+              }
+              // If it's 401 Unauthorized (invalid key), fail fast
+              if (response.status === 401) {
+                break;
+              }
             }
+          } catch (e) {
+            lastErrorDetails = e.message || '网络连接超时';
           }
-        } catch (e) {
-          lastErrorDetails = e.message || '网络连接超时';
         }
+      } finally {
+        if (pinnedDispatcher) await pinnedDispatcher.close().catch(() => {});
       }
 
       if (!successfulModel) {
@@ -357,22 +409,27 @@ router.post('/config/test-llm', async (req, res) => {
         ? createPinnedDispatcher(urlCheck.hostname, urlCheck.addresses)
         : undefined;
 
-      const response = await undiciFetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept-Encoding': 'gzip, deflate, br',
-          'Authorization': `Bearer ${keyToUse}`
-        },
-        body: JSON.stringify({
-          model: testModel,
-          messages: [{ role: 'user', content: 'hi' }],
-          max_tokens: 5
-        }),
-        redirect: 'error',
-        ...(pinnedDispatcher ? { dispatcher: pinnedDispatcher } : {}),
-        signal: AbortSignal.timeout(10000)
-      });
+      let response;
+      try {
+        response = await undiciFetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept-Encoding': 'gzip, deflate, br',
+            'Authorization': `Bearer ${keyToUse}`
+          },
+          body: JSON.stringify({
+            model: testModel,
+            messages: [{ role: 'user', content: 'hi' }],
+            max_tokens: 5
+          }),
+          redirect: 'error',
+          ...(pinnedDispatcher ? { dispatcher: pinnedDispatcher } : {}),
+          signal: AbortSignal.timeout(10000)
+        });
+      } finally {
+        if (pinnedDispatcher) await pinnedDispatcher.close().catch(() => {});
+      }
 
       const latencyMs = Date.now() - start;
 
@@ -434,22 +491,27 @@ router.post('/config/test-llm', async (req, res) => {
         ? createPinnedDispatcher(urlCheck.hostname, urlCheck.addresses)
         : undefined;
 
-      const response = await undiciFetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept-Encoding': 'gzip, deflate, br',
-          'Authorization': `Bearer ${keyToUse}`
-        },
-        body: JSON.stringify({
-          model: testModel,
-          messages: [{ role: 'user', content: 'hi' }],
-          max_tokens: 5
-        }),
-        redirect: 'error',
-        ...(pinnedDispatcher ? { dispatcher: pinnedDispatcher } : {}),
-        signal: AbortSignal.timeout(10000)
-      });
+      let response;
+      try {
+        response = await undiciFetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept-Encoding': 'gzip, deflate, br',
+            'Authorization': `Bearer ${keyToUse}`
+          },
+          body: JSON.stringify({
+            model: testModel,
+            messages: [{ role: 'user', content: 'hi' }],
+            max_tokens: 5
+          }),
+          redirect: 'error',
+          ...(pinnedDispatcher ? { dispatcher: pinnedDispatcher } : {}),
+          signal: AbortSignal.timeout(10000)
+        });
+      } finally {
+        if (pinnedDispatcher) await pinnedDispatcher.close().catch(() => {});
+      }
 
       const latencyMs = Date.now() - start;
 
@@ -519,27 +581,31 @@ router.post('/config/test-llm', async (req, res) => {
         : undefined;
 
       let response = null;
-      for (const candidate of candidateModels) {
-        testModel = candidate;
-        response = await undiciFetch(`${baseUrl}/chat/completions`, {
-          method: 'POST',
-          redirect: 'error',
-          ...(pinnedDispatcher ? { dispatcher: pinnedDispatcher } : {}),
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept-Encoding': 'gzip, deflate, br',
-            'Authorization': `Bearer ${keyToUse}`
-          },
-          body: JSON.stringify({
-            model: candidate,
-            messages: [{ role: 'user', content: 'hi' }],
-            max_tokens: 5
-          }),
-          signal: AbortSignal.timeout(10000)
-        });
-        if (response.ok || (response.status !== 400 && response.status !== 404)) {
-          break;
+      try {
+        for (const candidate of candidateModels) {
+          testModel = candidate;
+          response = await undiciFetch(`${baseUrl}/chat/completions`, {
+            method: 'POST',
+            redirect: 'error',
+            ...(pinnedDispatcher ? { dispatcher: pinnedDispatcher } : {}),
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept-Encoding': 'gzip, deflate, br',
+              'Authorization': `Bearer ${keyToUse}`
+            },
+            body: JSON.stringify({
+              model: candidate,
+              messages: [{ role: 'user', content: 'hi' }],
+              max_tokens: 5
+            }),
+            signal: AbortSignal.timeout(10000)
+          });
+          if (response.ok || (response.status !== 400 && response.status !== 404)) {
+            break;
+          }
         }
+      } finally {
+        if (pinnedDispatcher) await pinnedDispatcher.close().catch(() => {});
       }
 
       const latencyMs = Date.now() - start;

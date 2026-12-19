@@ -25,6 +25,7 @@ import VariantPracticeModal from './components/VariantPracticeModal';
 import ParentMemoModal from './components/ParentMemoModal';
 import EssayUpgraderModal from './components/EssayUpgraderModal';
 import StepByStepMathScratchpad from './components/StepByStepMathScratchpad';
+import EnglishRolePlayModal from './components/EnglishRolePlayModal';
 
 describe('v1.8.1 全弹窗真实挂载与防逃逸回归测试套件', () => {
   const originalFetch = global.fetch;
@@ -298,5 +299,96 @@ describe('v1.8.1 全弹窗真实挂载与防逃逸回归测试套件', () => {
     await waitFor(() => {
       expect(pm.container.textContent).toContain('名师晚间家访便签');
     });
+  });
+
+  it('v1.8.9 Rules of Hooks 门禁：FSRS/变式/英语情景弹窗经历 isOpen false -> true -> false 切换零崩溃', () => {
+    // 1. FSRSFlashcardSprintModal
+    const fsrs = render(
+      <FSRSFlashcardSprintModal
+        isOpen={false}
+        mistakes={[{ id: 11, query: '三角形内角和是多少？', answer: '180°', subject: '数学' }]}
+        currentProfileId="stu_hooks"
+        onClose={vi.fn()}
+      />
+    );
+    fsrs.rerender(
+      <FSRSFlashcardSprintModal
+        isOpen={true}
+        mistakes={[{ id: 11, query: '三角形内角和是多少？', answer: '180°', subject: '数学' }]}
+        currentProfileId="stu_hooks"
+        onClose={vi.fn()}
+      />
+    );
+    expect(fsrs.container.textContent).toContain('三角形内角和');
+    fsrs.rerender(
+      <FSRSFlashcardSprintModal
+        isOpen={false}
+        mistakes={[{ id: 11, query: '三角形内角和是多少？', answer: '180°', subject: '数学' }]}
+        currentProfileId="stu_hooks"
+        onClose={vi.fn()}
+      />
+    );
+    fsrs.unmount();
+
+    // 2. VariantPracticeModal
+    const vp = render(
+      <VariantPracticeModal
+        isOpen={false}
+        onClose={vi.fn()}
+        originalQuestion="2x = 8"
+        originalAnswer="x = 4"
+        grade="7_up"
+        subject="数学"
+      />
+    );
+    vp.rerender(
+      <VariantPracticeModal
+        isOpen={true}
+        onClose={vi.fn()}
+        originalQuestion="2x = 8"
+        originalAnswer="x = 4"
+        grade="7_up"
+        subject="数学"
+      />
+    );
+    vp.rerender(
+      <VariantPracticeModal
+        isOpen={false}
+        onClose={vi.fn()}
+        originalQuestion="2x = 8"
+        originalAnswer="x = 4"
+        grade="7_up"
+        subject="数学"
+      />
+    );
+    vp.unmount();
+
+    // 3. EnglishRolePlayModal
+    const erp = render(
+      <EnglishRolePlayModal
+        isOpen={false}
+        onClose={vi.fn()}
+        grade="7_up"
+        studentName="小明"
+      />
+    );
+    erp.rerender(
+      <EnglishRolePlayModal
+        isOpen={true}
+        onClose={vi.fn()}
+        grade="7_up"
+        studentName="小明"
+      />
+    );
+    expect(erp.container.textContent).toContain('英语');
+    erp.rerender(
+      <EnglishRolePlayModal
+        isOpen={false}
+        onClose={vi.fn()}
+        grade="7_up"
+        studentName="小明"
+      />
+    );
+    erp.unmount();
   });
 });

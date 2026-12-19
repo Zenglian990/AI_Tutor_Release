@@ -118,7 +118,10 @@ test('v1.8.8 Gate-2: 流式切科防覆写隔离、拍题标错题 imageUrl 保�
   const quotaCode = fs.readFileSync(path.join(ROOT, 'server/middleware/quota.js'), 'utf8');
   const miscCode = fs.readFileSync(path.join(ROOT, 'server/routes/misc.js'), 'utf8');
   assert.ok(quotaCode.includes("status = 'success'"), 'quota.js must not charge failed/error requests');
-  assert.ok(miscCode.includes("status = 'success'"), 'misc.js quota status must not charge failed/error requests');
+  assert.ok(
+    miscCode.includes("status = 'success'") || miscCode.includes('countTodayFreeUsage'),
+    'misc.js quota status must reuse countTodayFreeUsage SSOT or exclude failed/error requests'
+  );
   assert.ok(!miscCode.includes("client_errors.log"), 'misc.js must not append unbounded client_errors.log on container tmpfs');
 
   const embedCode = fs.readFileSync(path.join(ROOT, 'server/services/embedding.js'), 'utf8');

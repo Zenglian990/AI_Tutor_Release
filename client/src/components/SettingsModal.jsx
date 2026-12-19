@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { useAppStore, getApiUrl, authFetch, getApiToken, DEFAULT_API_TOKEN } from '../store/useStore';
+import { useAppStore, getApiUrl, authFetch, getApiToken } from '../store/useStore';
 import { encryptData, decryptData } from '../utils/crypto_helper';
 import { APP_VERSION, compareSemver, getApkDownloadUrl } from '../config/brand';
+import { safeLocalStorageSet, safeLocalStorageRemove } from '../utils/safeStorage';
+import { getTtsEngine } from '../utils/tts';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 const EDITIONS = [
   { value: '人教版', label: '📖 人民教育出版社 (人教版 - 全国通用推荐)' },
@@ -77,6 +80,7 @@ export default function SettingsModal({
     currentProfile,
     handleProfileChange,
     handleDeleteProfile,
+    handleRenameProfile,
     handleGenerateRecoveryCode,
     handleRestoreRecoveryCode,
     chatModel,
@@ -89,12 +93,18 @@ export default function SettingsModal({
   } = useAppStore();
 
   const [activeTab, setActiveTab] = useState('preferences'); // 'preferences' | 'ai_keys'
+  useModalBehavior(true, onClose, { label: '基础偏好设置' });
   const [recoveryCode, setRecoveryCode] = useState('');
   const [recoveryInput, setRecoveryInput] = useState('');
   const [recoveryStatus, setRecoveryStatus] = useState(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
-  const [ttsEngine, setTtsEngine] = useState(() => localStorage.getItem('tts_engine') || 'local');
+  const [editingProfileId, setEditingProfileId] = useState(null);
+  const [editingProfileName, setEditingProfileName] = useState('');
+  const [ttsEngine, setTtsEngine] = useState(() => getTtsEngine());
   const [selectedEdition, setSelectedEdition] = useState(currentProfileEdition || '人教版');
+  useEffect(() => {
+    setSelectedEdition(currentProfileEdition || '人教版');
+  }, [currentProfileEdition, currentProfileId]);
   const [saveToast, setSaveToast] = useState(false);
 
   // AI Keys & Tokens state
@@ -128,7 +138,14 @@ export default function SettingsModal({
     return propBackendUrl !== undefined ? propBackendUrl : (localStorage.getItem('ai_tutor_backend_url') || '');
   });
   const [serverHealthStatus, setServerHealthStatus] = useState(null);
-  const [versionCheckState, setVersionCheckState] = useState(null); // { checking, latestVersion, hasUpdate, apkDownloadUrl, error }
+  const [versionCheckState, setVersionCheckState] = useState(null);
+  const [adminRevealClicks, setAdminRevealClicks] = useState(0);
+  const showAdminEntry = Boolean(
+    adminRevealClicks >= 5 ||
+    (localApiToken && localApiToken.trim()) ||
+    getApiToken() ||
+    (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('admin'))
+  ); // { checking, latestVersion, hasUpdate, apkDownloadUrl, error }
 
   const handleCheckAppVersion = async () => {
     setVersionCheckState({ checking: true });
@@ -153,7 +170,8 @@ export default function SettingsModal({
   useEffect(() => {
     if (isOpen) {
       setSelectedEdition(currentProfileEdition || '人教版');
-      setTtsEngine(localStorage.getItem('tts_engine') || 'local');
+      setTtsEngine(getTtsEngine());
+      setEditingProfileId(null);
       setGeminiKey(localStorage.getItem('ai_tutor_gemini_key') || '');
       setDeepseekKey(localStorage.getItem('ai_tutor_deepseek_key') || '');
       setDeepseekUrl(localStorage.getItem('ai_tutor_deepseek_url') || 'https://api.deepseek.com/v1');
@@ -177,7 +195,7 @@ export default function SettingsModal({
   const handleTestGemini = async () => {
     setGeminiTestStatus({ testing: true });
     try {
-      const tokenToUse = (localApiToken.trim() || getApiToken() || DEFAULT_API_TOKEN).trim();
+      const tokenToUse = (localApiToken || getApiToken() || '').trim();
       const headers = { 'Content-Type': 'application/json' };
       if (tokenToUse) {
         headers['Authorization'] = `Bearer ${tokenToUse}`;
@@ -194,7 +212,7 @@ export default function SettingsModal({
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        if (geminiKey.trim()) localStorage.setItem('ai_tutor_gemini_key', geminiKey.trim());
+        if (geminiKey.trim()) safeLocalStorageSet('ai_tutor_gemini_key', geminiKey.trim());
         setGeminiTestStatus({ testing: false, success: true, message: `⚡ ${data.message || 'Gemini 连通正常！'} (响应: ${data.latencyMs}ms)` });
       } else if (!geminiKey.trim() && data.cloudManagedReady) {
         setGeminiTestStatus({
@@ -214,7 +232,7 @@ export default function SettingsModal({
   const handleTestDeepSeek = async () => {
     setDeepseekTestStatus({ testing: true });
     try {
-      const tokenToUse = (localApiToken.trim() || getApiToken() || DEFAULT_API_TOKEN).trim();
+      const tokenToUse = (localApiToken || getApiToken() || '').trim();
       const headers = { 'Content-Type': 'application/json' };
       if (tokenToUse) {
         headers['Authorization'] = `Bearer ${tokenToUse}`;
@@ -231,8 +249,8 @@ export default function SettingsModal({
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        if (deepseekKey.trim()) localStorage.setItem('ai_tutor_deepseek_key', deepseekKey.trim());
-        if (deepseekUrl.trim()) localStorage.setItem('ai_tutor_deepseek_url', deepseekUrl.trim());
+        if (deepseekKey.trim()) safeLocalStorageSet('ai_tutor_deepseek_key', deepseekKey.trim());
+        if (deepseekUrl.trim()) safeLocalStorageSet('ai_tutor_deepseek_url', deepseekUrl.trim());
         setDeepseekTestStatus({ testing: false, success: true, message: `⚡ ${data.message || 'DeepSeek 连通正常！'} (响应: ${data.latencyMs}ms)` });
       } else if (!deepseekKey.trim() && data.cloudManagedReady) {
         setDeepseekTestStatus({
@@ -252,7 +270,7 @@ export default function SettingsModal({
   const handleTestSiliconFlow = async () => {
     setSiliconflowTestStatus({ testing: true });
     try {
-      const tokenToUse = (localApiToken.trim() || getApiToken() || DEFAULT_API_TOKEN).trim();
+      const tokenToUse = (localApiToken || getApiToken() || '').trim();
       const headers = { 'Content-Type': 'application/json' };
       if (tokenToUse) headers['Authorization'] = `Bearer ${tokenToUse}`;
 
@@ -266,7 +284,7 @@ export default function SettingsModal({
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        if (siliconflowKey.trim()) localStorage.setItem('ai_tutor_siliconflow_key', siliconflowKey.trim());
+        if (siliconflowKey.trim()) safeLocalStorageSet('ai_tutor_siliconflow_key', siliconflowKey.trim());
         setSiliconflowTestStatus({ testing: false, success: true, message: `⚡ ${data.message || '硅基流动 (SiliconFlow) 连通正常！'} (响应: ${data.latencyMs}ms)` });
       } else {
         const detailText = data.details ? ` (${data.details})` : '';
@@ -280,7 +298,7 @@ export default function SettingsModal({
   const handleTestDashScope = async () => {
     setDashscopeTestStatus({ testing: true });
     try {
-      const tokenToUse = (localApiToken.trim() || getApiToken() || DEFAULT_API_TOKEN).trim();
+      const tokenToUse = (localApiToken || getApiToken() || '').trim();
       const headers = { 'Content-Type': 'application/json' };
       if (tokenToUse) headers['Authorization'] = `Bearer ${tokenToUse}`;
 
@@ -294,7 +312,7 @@ export default function SettingsModal({
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        if (dashscopeKey.trim()) localStorage.setItem('ai_tutor_dashscope_key', dashscopeKey.trim());
+        if (dashscopeKey.trim()) safeLocalStorageSet('ai_tutor_dashscope_key', dashscopeKey.trim());
         setDashscopeTestStatus({ testing: false, success: true, message: `⚡ ${data.message || '阿里百炼 (DashScope) 连通正常！'} (响应: ${data.latencyMs}ms)` });
       } else {
         const detailText = data.details ? ` (${data.details})` : '';
@@ -308,7 +326,7 @@ export default function SettingsModal({
   const handleTestZhipu = async () => {
     setZhipuTestStatus({ testing: true });
     try {
-      const tokenToUse = (localApiToken.trim() || getApiToken() || DEFAULT_API_TOKEN).trim();
+      const tokenToUse = (localApiToken || getApiToken() || '').trim();
       const headers = { 'Content-Type': 'application/json' };
       if (tokenToUse) headers['Authorization'] = `Bearer ${tokenToUse}`;
 
@@ -322,7 +340,7 @@ export default function SettingsModal({
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        if (zhipuKey.trim()) localStorage.setItem('ai_tutor_zhipu_key', zhipuKey.trim());
+        if (zhipuKey.trim()) safeLocalStorageSet('ai_tutor_zhipu_key', zhipuKey.trim());
         setZhipuTestStatus({ testing: false, success: true, message: `⚡ ${data.message || '智谱 AI (BigModel) 连通正常！'} (响应: ${data.latencyMs}ms)` });
       } else {
         const detailText = data.details ? ` (${data.details})` : '';
@@ -343,7 +361,7 @@ export default function SettingsModal({
         return;
       }
 
-      const currentToken = (localApiToken.trim() || getApiToken() || DEFAULT_API_TOKEN).trim();
+      const currentToken = (localApiToken || getApiToken() || '').trim();
       if (!currentToken) {
         setServerHealthStatus({ testing: false, success: true, message: `🟡 服务器在线，但未填写访问令牌` });
         return;
@@ -366,7 +384,12 @@ export default function SettingsModal({
   };
 
   const handleResetToken = () => {
-    setLocalApiToken(DEFAULT_API_TOKEN);
+    setLocalApiToken('');
+    setServerHealthStatus({
+      testing: false,
+      success: true,
+      message: '🟢 已恢复免填直连模式（留空即自动启用内置安全学生会话，点击底部保存生效）'
+    });
   };
 
   const handleSave = () => {
@@ -376,65 +399,65 @@ export default function SettingsModal({
     }
 
     // 2. TTS engine
-    localStorage.setItem('tts_engine', ttsEngine);
+    safeLocalStorageSet('tts_engine', ttsEngine);
 
     // 3. Chat model
-    localStorage.setItem('ai_tutor_chat_model', chatModel);
+    safeLocalStorageSet('ai_tutor_chat_model', chatModel);
     if (setChatModel) setChatModel(chatModel);
 
     // 4. Gemini Key
     const trimmedGemini = geminiKey.trim();
     if (trimmedGemini) {
-      localStorage.setItem('ai_tutor_gemini_key', trimmedGemini);
+      safeLocalStorageSet('ai_tutor_gemini_key', trimmedGemini);
     } else {
-      localStorage.removeItem('ai_tutor_gemini_key');
+      safeLocalStorageRemove('ai_tutor_gemini_key');
     }
 
     // 5. DeepSeek Key & URL
     const trimmedDeepseekKey = deepseekKey.trim();
     if (trimmedDeepseekKey) {
-      localStorage.setItem('ai_tutor_deepseek_key', trimmedDeepseekKey);
+      safeLocalStorageSet('ai_tutor_deepseek_key', trimmedDeepseekKey);
     } else {
-      localStorage.removeItem('ai_tutor_deepseek_key');
+      safeLocalStorageRemove('ai_tutor_deepseek_key');
     }
 
     const trimmedDeepseekUrl = deepseekUrl.trim();
     if (trimmedDeepseekUrl) {
-      localStorage.setItem('ai_tutor_deepseek_url', trimmedDeepseekUrl);
+      safeLocalStorageSet('ai_tutor_deepseek_url', trimmedDeepseekUrl);
     }
 
     // 5.1 SiliconFlow Key
     const trimmedSf = siliconflowKey.trim();
     if (trimmedSf) {
-      localStorage.setItem('ai_tutor_siliconflow_key', trimmedSf);
+      safeLocalStorageSet('ai_tutor_siliconflow_key', trimmedSf);
     } else {
-      localStorage.removeItem('ai_tutor_siliconflow_key');
+      safeLocalStorageRemove('ai_tutor_siliconflow_key');
     }
 
     // 5.2 DashScope Key
     const trimmedDs = dashscopeKey.trim();
     if (trimmedDs) {
-      localStorage.setItem('ai_tutor_dashscope_key', trimmedDs);
+      safeLocalStorageSet('ai_tutor_dashscope_key', trimmedDs);
     } else {
-      localStorage.removeItem('ai_tutor_dashscope_key');
+      safeLocalStorageRemove('ai_tutor_dashscope_key');
     }
 
     // 5.3 Zhipu Key
     const trimmedZp = zhipuKey.trim();
     if (trimmedZp) {
-      localStorage.setItem('ai_tutor_zhipu_key', trimmedZp);
+      safeLocalStorageSet('ai_tutor_zhipu_key', trimmedZp);
     } else {
-      localStorage.removeItem('ai_tutor_zhipu_key');
+      safeLocalStorageRemove('ai_tutor_zhipu_key');
     }
 
     // 6. API Token
     const trimmedToken = localApiToken.trim();
     if (trimmedToken) {
-      localStorage.setItem('ai_tutor_api_token', encryptData(trimmedToken));
+      safeLocalStorageSet('ai_tutor_api_token', encryptData(trimmedToken));
       if (storeSetApiToken) storeSetApiToken(trimmedToken);
       if (onSaveApiToken) onSaveApiToken(trimmedToken);
     } else {
-      localStorage.removeItem('ai_tutor_api_token');
+      safeLocalStorageRemove('ai_tutor_api_token');
       if (storeSetApiToken) storeSetApiToken('');
       if (onSaveApiToken) onSaveApiToken('');
     }
@@ -442,11 +465,11 @@ export default function SettingsModal({
     // 7. Backend URL
     const trimmedBackendUrl = localBackendUrl.trim();
     if (trimmedBackendUrl) {
-      localStorage.setItem('ai_tutor_backend_url', trimmedBackendUrl);
+      safeLocalStorageSet('ai_tutor_backend_url', trimmedBackendUrl);
       if (storeSetBackendUrl) storeSetBackendUrl(trimmedBackendUrl);
       if (onSaveBackendUrl) onSaveBackendUrl(trimmedBackendUrl);
     } else {
-      localStorage.removeItem('ai_tutor_backend_url');
+      safeLocalStorageRemove('ai_tutor_backend_url');
       if (storeSetBackendUrl) storeSetBackendUrl('');
       if (onSaveBackendUrl) onSaveBackendUrl('');
     }
@@ -478,7 +501,7 @@ export default function SettingsModal({
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',
-        zIndex: 99999,
+        zIndex: 'var(--z-modal, 2000)',
         padding: '12px 14px',
         paddingBottom: 'max(env(safe-area-inset-bottom, 24px), 36px)',
         boxSizing: 'border-box'
@@ -548,21 +571,29 @@ export default function SettingsModal({
 
         {/* Tab Navigation */}
         <div
+          className="settings-tab-bar"
+          role="tablist"
+          aria-label="设置分组切换"
           style={{
             display: 'flex',
             borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
             background: 'rgba(0, 0, 0, 0.25)',
-            padding: '0 16px'
+            padding: '0 16px',
+            gap: '6px'
           }}
         >
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'preferences'}
+            aria-pressed={activeTab === 'preferences'}
+            className={`settings-tab-btn ${activeTab === 'preferences' ? 'is-active' : ''}`}
             onClick={() => setActiveTab('preferences')}
             style={{
               padding: '12px 18px',
               border: 'none',
               background: 'none',
-              fontWeight: 600,
+              fontWeight: activeTab === 'preferences' ? 700 : 500,
               fontSize: '0.9rem',
               cursor: 'pointer',
               color: activeTab === 'preferences' ? 'var(--accent-color, #0284c7)' : 'var(--text-secondary, #64748b)',
@@ -577,12 +608,16 @@ export default function SettingsModal({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'ai_keys'}
+            aria-pressed={activeTab === 'ai_keys'}
+            className={`settings-tab-btn settings-tab-btn-keys ${activeTab === 'ai_keys' ? 'is-active' : ''}`}
             onClick={() => setActiveTab('ai_keys')}
             style={{
               padding: '12px 18px',
               border: 'none',
               background: 'none',
-              fontWeight: 600,
+              fontWeight: activeTab === 'ai_keys' ? 700 : 500,
               fontSize: '0.9rem',
               cursor: 'pointer',
               color: activeTab === 'ai_keys' ? '#9333ea' : 'var(--text-secondary, #64748b)',
@@ -595,6 +630,7 @@ export default function SettingsModal({
           >
             <span>🤖 AI模型与系统密钥</span>
             <span
+              className="settings-tab-badge"
               style={{
                 fontSize: '0.7rem',
                 background: 'rgba(168, 85, 247, 0.16)',
@@ -635,16 +671,21 @@ export default function SettingsModal({
                         borderRadius: '8px',
                         fontSize: '0.8rem',
                         fontWeight: 700,
-                        cursor: 'pointer'
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px'
                       }}
                     >
-                      ➕ 新建孩子档案
+                      <span style={{ color: 'inherit', fontWeight: 900 }}>＋</span>
+                      <span>新建孩子档案</span>
                     </button>
                   )}
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                   {(profiles || []).map(p => {
                     const isActive = p.id === currentProfileId;
+                    const isEditing = editingProfileId === p.id;
                     return (
                       <div
                         key={p.id}
@@ -660,26 +701,89 @@ export default function SettingsModal({
                           fontSize: '0.84rem'
                         }}
                       >
-                        <button
-                          type="button"
-                          onClick={() => handleProfileChange && handleProfileChange(p.id)}
-                          style={{ background: 'none', border: 'none', color: 'inherit', fontWeight: isActive ? 700 : 500, cursor: 'pointer', padding: 0 }}
-                        >
-                          👤 {p.name}
-                        </button>
-                        {(profiles || []).length > 1 && p.id !== 'default' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm(`确定要移除学习档案「${p.name}」吗？移除后该设备将不再展示此子档案。`)) {
-                                handleDeleteProfile && handleDeleteProfile(p.id);
+                        {isEditing ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const clean = editingProfileName.trim();
+                              if (clean && handleRenameProfile) {
+                                handleRenameProfile(p.id, clean);
                               }
+                              setEditingProfileId(null);
                             }}
-                            title="删除此档案"
-                            style={{ background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '0.78rem', padding: '0 2px' }}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                           >
-                            ✕
-                          </button>
+                            <input
+                              type="text"
+                              value={editingProfileName}
+                              onChange={(e) => setEditingProfileName(e.target.value)}
+                              maxLength={15}
+                              autoFocus
+                              aria-label="修改学生姓名"
+                              placeholder="输入孩子昵称"
+                              style={{
+                                width: '92px',
+                                padding: '2px 6px',
+                                borderRadius: '6px',
+                                border: '1px solid #0284c7',
+                                background: 'var(--bg-secondary, rgba(15,23,42,0.85))',
+                                color: 'var(--text-primary)',
+                                fontSize: '0.8rem'
+                              }}
+                            />
+                            <button
+                              type="submit"
+                              className="profile-rename-save-btn"
+                              style={{ background: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '2px 7px', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+                            >
+                              保存
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingProfileId(null)}
+                              style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.75rem', cursor: 'pointer', padding: '0 2px' }}
+                            >
+                              取消
+                            </button>
+                          </form>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleProfileChange && handleProfileChange(p.id)}
+                              style={{ background: 'none', border: 'none', color: 'inherit', fontWeight: isActive ? 700 : 500, cursor: 'pointer', padding: 0 }}
+                            >
+                              👤 {p.name}
+                            </button>
+                            {handleRenameProfile && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingProfileId(p.id);
+                                  setEditingProfileName(p.name || '');
+                                }}
+                                title={`修改「${p.name}」的昵称`}
+                                aria-label={`重命名档案 ${p.name}`}
+                                style={{ background: 'none', border: 'none', color: 'var(--accent-color, #38bdf8)', cursor: 'pointer', fontSize: '0.76rem', padding: '0 2px' }}
+                              >
+                                ✏️
+                              </button>
+                            )}
+                            {(profiles || []).length > 1 && p.id !== 'default' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (window.confirm(`确定要移除学习档案「${p.name}」吗？移除后该设备将不再展示此子档案。`)) {
+                                    handleDeleteProfile && handleDeleteProfile(p.id);
+                                  }
+                                }}
+                                title="删除此档案"
+                                style={{ background: 'none', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: '0.78rem', padding: '0 2px' }}
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     );
@@ -697,7 +801,7 @@ export default function SettingsModal({
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
                     <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      ☁️ 换机 / 清缓存防丢（当前孩子档案同步，多孩请分别生成）
+                      💾 换机 / 清缓存防丢（当前孩子档案同步，多孩请分别生成）
                     </span>
                     <button
                       type="button"
@@ -1013,8 +1117,8 @@ export default function SettingsModal({
                         />
                         <div style={{ flex: 1 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                            <strong style={{ fontSize: '0.95rem', color: isSelected ? '#c4b5fd' : '#f8fafc' }}>{p.name}</strong>
-                            <span style={{ fontSize: '0.72rem', background: 'rgba(255, 255, 255, 0.08)', padding: '1px 6px', borderRadius: '6px', color: '#94a3b8' }}>
+                            <strong className="settings-persona-title" style={{ fontSize: '0.95rem', color: isSelected ? 'var(--accent-color, #7c3aed)' : 'var(--text-primary)' }}>{p.name}</strong>
+                            <span style={{ fontSize: '0.72rem', background: 'var(--bg-tertiary, rgba(255, 255, 255, 0.08))', padding: '1px 6px', borderRadius: '6px', color: 'var(--text-secondary, #64748b)' }}>
                               {p.tag}
                             </span>
                           </div>
@@ -1048,9 +1152,11 @@ export default function SettingsModal({
                       style={{ opacity: 0, width: 0, height: 0 }}
                     />
                     <span
+                      className="settings-toggle-track"
                       style={{
                         position: 'absolute', cursor: 'pointer', top: 0, left: 0, right: 0, bottom: 0,
-                        background: autoRead ? '#10b981' : 'rgba(255, 255, 255, 0.2)',
+                        background: autoRead ? '#10b981' : 'rgba(100, 116, 139, 0.42)',
+                        border: '1px solid rgba(100, 116, 139, 0.35)',
                         borderRadius: '24px', transition: '.3s'
                       }}
                     >
@@ -1268,7 +1374,7 @@ export default function SettingsModal({
                     type="button"
                     onClick={() => {
                       setChatModel('gemini-3.8-flash');
-                      localStorage.setItem('ai_tutor_chat_model', 'gemini-3.8-flash');
+                      safeLocalStorageSet('ai_tutor_chat_model', 'gemini-3.8-flash');
                     }}
                     style={{
                       padding: '6px 12px',
@@ -1287,7 +1393,7 @@ export default function SettingsModal({
                     type="button"
                     onClick={() => {
                       setChatModel('deepseek-flash');
-                      localStorage.setItem('ai_tutor_chat_model', 'deepseek-flash');
+                      safeLocalStorageSet('ai_tutor_chat_model', 'deepseek-flash');
                     }}
                     style={{
                       padding: '6px 12px',
@@ -1869,9 +1975,9 @@ export default function SettingsModal({
                       cursor: 'pointer',
                       whiteSpace: 'nowrap'
                     }}
-                    title="填入系统出厂官方标准令牌"
+                    title="清空自定义令牌并恢复免填直连（留空即自动启用内置安全学生会话）"
                   >
-                    🔑 填入官方标准
+                    🔄 恢复免填直连
                   </button>
                 </div>
               </div>
@@ -1974,14 +2080,20 @@ export default function SettingsModal({
             flexWrap: 'wrap'
           }}
         >
-          <div className="settings-footer-links" style={{ fontSize: '0.75rem', color: 'var(--text-secondary, #94a3b8)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span>曾练私教 v1.8.8</span>
-            <span style={{ opacity: 0.75 }}>· 1-12年级全科全版本</span>
+          <div className="settings-footer-links" style={{ fontSize: '0.75rem', color: 'var(--text-secondary, #94a3b8)', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', flex: '1 1 280px', minWidth: 0 }}>
+            <span
+              onClick={() => setAdminRevealClicks(c => c + 1)}
+              style={{ cursor: 'default', userSelect: 'none', whiteSpace: 'nowrap' }}
+              title="曾练私教当前版本"
+            >
+              曾练私教 v{APP_VERSION}
+            </span>
+            <span style={{ opacity: 0.75, whiteSpace: 'nowrap' }}>· 1-12年级全科全版本</span>
             <button
               type="button"
               onClick={handleCheckAppVersion}
               disabled={versionCheckState?.checking}
-              style={{ background: 'rgba(37,99,235,0.12)', border: '1px solid rgba(37,99,235,0.34)', color: '#2563eb', borderRadius: '8px', padding: '4px 10px', fontSize: '0.74rem', cursor: versionCheckState?.checking ? 'wait' : 'pointer', fontWeight: 600 }}
+              style={{ background: 'rgba(37,99,235,0.12)', border: '1px solid rgba(37,99,235,0.34)', color: '#2563eb', borderRadius: '8px', padding: '4px 10px', fontSize: '0.74rem', cursor: versionCheckState?.checking ? 'wait' : 'pointer', fontWeight: 600, whiteSpace: 'nowrap' }}
             >
               {versionCheckState?.checking
                 ? '检查中...'
@@ -2028,7 +2140,7 @@ export default function SettingsModal({
                 📑 学习周报
               </button>
             )}
-            {onOpenAdminConsole && (
+            {onOpenAdminConsole && showAdminEntry && (
               <button
                 type="button"
                 onClick={() => { onClose && onClose(); onOpenAdminConsole(); }}
@@ -2038,7 +2150,7 @@ export default function SettingsModal({
               </button>
             )}
           </div>
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginLeft: 'auto' }}>
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginLeft: 'auto', flexShrink: 0, whiteSpace: 'nowrap' }}>
             <button
               type="button"
               onClick={onClose}

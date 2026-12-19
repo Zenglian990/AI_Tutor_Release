@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { authFetch } from '../store/useStore';
 import { encryptData, decryptData } from '../utils/crypto_helper';
+import useModalBehavior from '../hooks/useModalBehavior';
+import { safeLocalStorageSet, safeSessionStorageSet } from '../utils/safeStorage';
 
 /**
  * 双锁解耦安全门禁组件 (ParentalGate)
@@ -36,6 +38,7 @@ export default function ParentalGate({
   forceSetup = false
 }) {
   const isAdminScope = scope === 'admin';
+  useModalBehavior(isOpen, onClose, { label: isAdminScope ? '站长管理员身份认证' : '家庭家长安全锁认证' });
   const safeProfile = String(profileId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_');
 
   const storagePinKey = isAdminScope ? 'parent_gate_pin_hash_v2' : `family_gate_pin_hash_${safeProfile}`;
@@ -125,7 +128,7 @@ export default function ParentalGate({
         if (data.locked && data.retry_after_seconds > 0) {
           const until = Date.now() + data.retry_after_seconds * 1000;
           setLockedUntil(until);
-          localStorage.setItem(storageLockKey, String(until));
+          safeLocalStorageSet(storageLockKey, String(until));
         }
         if (forceSetup) {
           setViewMode('setup_pin');
@@ -170,7 +173,7 @@ export default function ParentalGate({
       const sec = Number(data?.retry_after_seconds) || 60;
       const until = Date.now() + sec * 1000;
       setLockedUntil(until);
-      localStorage.setItem(storageLockKey, String(until));
+      safeLocalStorageSet(storageLockKey, String(until));
     }
   };
 
@@ -186,18 +189,18 @@ export default function ParentalGate({
     setErrorMsg('');
     clearLockout();
     if (hash) {
-      localStorage.setItem(storagePinKey, encryptData(hash));
+      safeLocalStorageSet(storagePinKey, encryptData(hash));
       if (isAdminScope) {
-        sessionStorage.setItem('parent_gate_verified_pin_hash', hash);
+        safeSessionStorageSet('parent_gate_verified_pin_hash', hash);
       }
     }
     if (sessionToken) {
       // 双锁严格分家：管理员控制台令牌写入 admin_session_token，家庭家长防抄题锁写入 family_session_token，互不覆盖污染
       if (isAdminScope) {
-        sessionStorage.setItem('admin_session_token', sessionToken);
-        sessionStorage.setItem('parent_session_token', sessionToken);
+        safeSessionStorageSet('admin_session_token', sessionToken);
+        safeSessionStorageSet('parent_session_token', sessionToken);
       } else {
-        sessionStorage.setItem('family_session_token', sessionToken);
+        safeSessionStorageSet('family_session_token', sessionToken);
       }
     }
     setTimeout(() => {
@@ -371,8 +374,8 @@ export default function ParentalGate({
         return;
       }
 
-      // 管理员作用域设置完成后立即换取短期 session_token
-      let sessionToken = null;
+      // 设置完成后提取短期 session_token（管理员换取 admin_session_token，家庭锁直接使用 /api/family/pin 返回的 HMAC family_session_token）
+      let sessionToken = !isAdminScope ? (data?.session_token || null) : null;
       if (isAdminScope) {
         try {
           const vRes = await authFetch('/api/admin/verify-pin', {
@@ -387,7 +390,7 @@ export default function ParentalGate({
         } catch {}
       }
 
-      localStorage.setItem(storageSecKey, encryptData(combinedSec));
+      safeLocalStorageSet(storageSecKey, encryptData(combinedSec));
       setBackendHasPin(true);
       setBackendHasSec(true);
       setRequiresSetupSecret(false);
@@ -462,7 +465,7 @@ export default function ParentalGate({
       }
 
       if (ansHash) {
-        localStorage.setItem(storageSecKey, encryptData(`${selectedQuestion}:${ansHash}`));
+        safeLocalStorageSet(storageSecKey, encryptData(`${selectedQuestion}:${ansHash}`));
       }
       setBackendHasPin(true);
       finishVerificationSuccess(newPinHash, data.session_token || null);
@@ -541,6 +544,9 @@ export default function ParentalGate({
     >
       <div
         className="parent-gate-card animate-scale-in"
+        role="dialog"
+        aria-modal="true"
+        aria-label="家长安全验证"
         style={{
           position: 'relative',
           width: '100%',
@@ -603,7 +609,10 @@ export default function ParentalGate({
                 type={showSecretPlain ? 'text' : 'password'}
                 value={adminSecretInput}
                 onChange={e => { setAdminSecretInput(e.target.value); setErrorMsg(''); }}
-                onKeyDown={e => e.key === 'Enter' && handleAdminSecretLogin()}
+                onKeyDown={e => {
+                  if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
+                  if (e.key === 'Enter') handleAdminSecretLogin();
+                }}
                 placeholder="请粘贴站长管理密钥..."
                 aria-label="站长管理密钥"
                 style={{ ...inputStyle, paddingRight: '52px' }}
@@ -670,7 +679,10 @@ export default function ParentalGate({
               placeholder="请输入便于您记住的答案..."
               value={securityAnswer}
               onChange={e => { setSecurityAnswer(e.target.value); setErrorMsg(''); }}
-              onKeyDown={e => e.key === 'Enter' && handleCompleteSetup()}
+              onKeyDown={e => {
+                if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
+                if (e.key === 'Enter') handleCompleteSetup();
+              }}
               style={inputStyle}
               autoFocus
             />

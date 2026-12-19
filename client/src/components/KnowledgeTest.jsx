@@ -13,6 +13,8 @@ import { getLocalChapters } from '../utils/chapterData';
 import html2canvas from 'html2canvas';
 import { saveOrShareImage } from '../utils/nativeShare';
 import { playTTS } from '../utils/tts';
+import useModalBehavior from '../hooks/useModalBehavior';
+import { safeSessionStorageSet } from '../utils/safeStorage';
 
 initMermaid();
 
@@ -82,12 +84,26 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
   const rawGrade = currentGrade ? String(currentGrade).split('_')[0] : '';
   const isElementary = ['1', '2', '3', '4', '5', '6'].includes(rawGrade);
   const isHighSchool = ['10', '11', '12'].includes(rawGrade);
+  const isSeniorThree = rawGrade === '12';
 
   const getExamGuideAndButtonText = () => {
     const rawGrade = currentGrade ? String(currentGrade).split('_')[0] : '';
     const isElementary = ['1', '2', '3', '4', '5', '6'].includes(rawGrade);
 
     if (testType === 'gaokao_hit') {
+      if (isHighSchool && !isSeniorThree) {
+        return {
+          title: `🎯 【${selectedRegion}】新高考本册重难点突破卷指南：`,
+          btnText: `🎯 依据【${selectedRegion}】生成本册同步突破卷并开考`,
+          desc: (
+            <>
+              • <b>严格锁定本册大纲：</b>100% 围绕当前已学分册核心考点命制，绝不超纲出现尚未学习的导数、圆锥曲线或电磁感应。<br />
+              • <b>对标新高考题型与分值：</b>数学/语文/英语 150分（120分钟），理化生政史地 100分（75-90分钟）。<br />
+              • <b>高考级步骤采分点评分：</b>AI 阅卷老师按步骤给分，一题多解等价认可，提前养成规范书写习惯。
+            </>
+          )
+        };
+      }
       return {
         title: `🎯 【${selectedRegion}】高考高频母题与押题密卷指南：`,
         btnText: `🎯 依据【${selectedRegion}】生成高考高频押题密卷并开考`,
@@ -212,25 +228,101 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
     isElementary ? '北京海淀小学期末名卷' : (isHighSchool ? '新高考全国一卷示范' : '北京海淀名校密卷')
   ));
   const generateAbortRef = useRef(null);
+  const gradeAbortRef = useRef(null);
+  const submitInFlightRef = useRef(false);
   const paperContentRef = useRef(null);
+  const [printError, setPrintError] = useState('');
+  const [examNotice, setExamNotice] = useState(null); // { type: 'info'|'success'|'error', text: string }
+  const [examEndAt, setExamEndAt] = useState(0);
+  const [recoverableDraft, setRecoverableDraft] = useState(null);
+  const examDraftKey = `ai_tutor_exam_draft_${currentProfileId || 'default'}_${currentGrade || '7_up'}_${selectedSubject || 'all'}`;
+
+  const clearExamDraft = () => {
+    try {
+      sessionStorage.removeItem(examDraftKey);
+    } catch {}
+    setRecoverableDraft(null);
+  };
+
+  useModalBehavior(true, onClose, {
+    label: '真题测试中心',
+    beforeClose: () => {
+      if (stage === 'generating' || stage === 'grading') return false;
+      if (stage === 'testing' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+        return window.confirm('当前试卷尚未提交，确定要退出真题测试中心吗？');
+      }
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    return () => {
+      try { generateAbortRef.current?.abort(); } catch {}
+      try { gradeAbortRef.current?.abort(); } catch {}
+    };
+  }, []);
 
   const handlePrintOrExportPaper = async () => {
+    setPrintError('');
     const isMobileOrNative = /Android|webOS|iPhone|iPad|iPod|MicroMessenger/i.test(navigator.userAgent || '') ||
       Boolean(window.Capacitor?.isNativePlatform?.()) ||
       window.innerWidth < 768;
-    if (isMobileOrNative && paperContentRef.current) {
-      try {
-        const canvas = await html2canvas(paperContentRef.current, { scale: 1.8, backgroundColor: '#ffffff', useCORS: true });
-        await saveOrShareImage({
-          dataUrl: canvas.toDataURL('image/png'),
-          filename: `曾练私教_${selectedSubject || '学科'}_${stage === 'report' ? '成绩报告' : '测试卷'}.png`,
-          title: paper?.title || '曾练私教测试卷',
-          text: '曾练私教测试卷高清图片，可直接转发微信或打印'
-        });
-        return;
-      } catch (err) {
-        console.warn('Mobile test paper export fallback failed:', err);
+    if (isMobileOrNative) {
+      if (paperContentRef.current) {
+        let sandbox = null;
+        try {
+          // 脱屏克隆展开全部滚动容器并强制白底黑字，避免移动端截断长卷或导出黑底浪费墨水
+          sandbox = document.createElement('div');
+          sandbox.style.cssText = 'position:fixed;left:-99999px;top:0;width:760px;background:#ffffff;color:#0f172a;padding:24px;box-sizing:border-box;z-index:-1;';
+          const styleEl = document.createElement('style');
+          styleEl.textContent = `
+            .kt-export-clone, .kt-export-clone * {
+              overflow: visible !important;
+              max-height: none !important;
+              box-shadow: none !important;
+              text-shadow: none !important;
+            }
+            .kt-export-clone { background: #ffffff !important; color: #0f172a !important; }
+            .kt-export-clone div, .kt-export-clone p, .kt-export-clone span, .kt-export-clone h2, .kt-export-clone h3, .kt-export-clone h4, .kt-export-clone li {
+              color: #0f172a !important;
+            }
+            .kt-export-clone .no-print { display: none !important; }
+          `;
+          const clone = paperContentRef.current.cloneNode(true);
+          clone.classList.add('kt-export-clone');
+          clone.style.height = 'auto';
+          clone.style.maxHeight = 'none';
+          clone.style.overflow = 'visible';
+          clone.style.background = '#ffffff';
+          clone.style.color = '#0f172a';
+          sandbox.appendChild(styleEl);
+          sandbox.appendChild(clone);
+          document.body.appendChild(sandbox);
+
+          const canvas = await html2canvas(clone, {
+            scale: 1.6,
+            backgroundColor: '#ffffff',
+            useCORS: true,
+            windowWidth: 760
+          });
+          await saveOrShareImage({
+            dataUrl: canvas.toDataURL('image/png'),
+            filename: `曾练私教_${selectedSubject || '学科'}_${stage === 'report' ? '成绩报告' : '测试卷'}.png`,
+            title: paper?.title || '曾练私教测试卷',
+            text: '曾练私教测试卷高清图片，可直接转发微信或打印'
+          });
+          return;
+        } catch (err) {
+          console.warn('Mobile test paper image export failed:', err);
+        } finally {
+          if (sandbox && sandbox.parentNode) {
+            sandbox.parentNode.removeChild(sandbox);
+          }
+        }
       }
+      // 移动端/APK 环境绝不静默落回在 Android WebView 无反应的 window.print()，明确引导使用「A4 打印卷」或截屏保存
+      setPrintError('当前移动端导出长图受限，请前往【错题本 -> A4 打印卷】生成标准打印版，或直接长截屏保存试卷。');
+      return;
     }
     window.print();
   };
@@ -261,6 +353,55 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
   const [report, setReport] = useState(null);
   const [gradingStatus, setGradingStatus] = useState('');
   const [markedMistakes, setMarkedMistakes] = useState({}); // { [questionId]: true }
+
+  // 启动或切换年级学科时检测是否存在 3 小时内未交卷的模拟考场草稿（支持防刷新/后台回收断点续考）
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(examDraftKey);
+      if (!raw) {
+        setRecoverableDraft(null);
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      const savedAt = Number(parsed?.savedAt || 0);
+      const isFresh = savedAt > 0 && (Date.now() - savedAt) < 3 * 60 * 60 * 1000;
+      if (isFresh && parsed?.paper && Array.isArray(parsed.paper.questions) && parsed.paper.questions.length > 0) {
+        setRecoverableDraft(parsed);
+      } else {
+        sessionStorage.removeItem(examDraftKey);
+        setRecoverableDraft(null);
+      }
+    } catch {
+      setRecoverableDraft(null);
+    }
+  }, [examDraftKey]);
+
+  // 作答阶段实时写入断点草稿，防手机刷新或后台回收丢卷
+  useEffect(() => {
+    if (stage !== 'testing' || !paper || !Array.isArray(paper.questions) || paper.questions.length === 0) return;
+    try {
+      safeSessionStorageSet(examDraftKey, JSON.stringify({
+        paper,
+        answers,
+        testType,
+        selectedRegion,
+        examEndAt,
+        savedAt: Date.now()
+      }));
+    } catch {}
+  }, [stage, paper, answers, testType, selectedRegion, examEndAt, examDraftKey]);
+
+  const handleResumeExamDraft = () => {
+    if (!recoverableDraft?.paper) return;
+    setPaper(recoverableDraft.paper);
+    setAnswers(recoverableDraft.answers || {});
+    if (recoverableDraft.testType) setTestType(recoverableDraft.testType);
+    if (recoverableDraft.selectedRegion) setSelectedRegion(recoverableDraft.selectedRegion);
+    setExamEndAt(Number(recoverableDraft.examEndAt || 0));
+    setStage('testing');
+    setRecoverableDraft(null);
+    setExamNotice({ type: 'success', text: '已恢复上次未交卷的模拟试卷与作答进度，祝考试顺利！' });
+  };
 
   // 解析年级名称
   const getGradeName = (grade) => {
@@ -363,7 +504,7 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
             setChapters(localList);
             setSelectedChapterId(prev => (localList.some(c => String(c.id) === String(prev)) ? prev : localList[0].id));
           } else {
-            alert(err.message || '获取章节失败，请重新登录或重试');
+            setExamNotice({ type: 'error', text: err.message || '获取教材章节失败，请检查网络连接后重试' });
           }
           setChaptersLoading(false);
         });
@@ -467,6 +608,9 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
         initialAnswers[q.id] = '';
       });
       setAnswers(initialAnswers);
+      setExamEndAt(0);
+      setRecoverableDraft(null);
+      setExamNotice(null);
       setStage('testing');
     } catch (e) {
       clearTimeout(timer);
@@ -475,7 +619,7 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
       if (!wasUserCancel) {
         const rawMsg = e.name === 'AbortError' ? '组卷请求超时' : String(e.message || '网络请求异常').replace(/[。！!]+$/, '');
         const suffix = rawMsg.includes('请重试') ? '' : '，请重试';
-        alert(`❌ 出卷失败：${rawMsg}${suffix}。`);
+        setExamNotice({ type: 'error', text: `出卷失败：${rawMsg}${suffix}。` });
       }
       setStage('setup');
     }
@@ -488,8 +632,9 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
     setStage('setup');
   };
 
-  // 交卷批改（严格防御误传 React SyntheticEvent 导致 Converting circular structure to JSON 崩溃）
+  // 交卷批改（严格防御误传 React SyntheticEvent 导致 Converting circular structure to JSON 崩溃，并加锁防双击重交）
   const handleSubmitTest = async (customAnswers) => {
+    if (submitInFlightRef.current) return;
     const isValidAnswersMap =
       customAnswers &&
       typeof customAnswers === 'object' &&
@@ -513,8 +658,11 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
       sanitizedAnswers[q.id] = typeof val === 'string' || typeof val === 'number' ? String(val) : '';
     }
 
+    submitInFlightRef.current = true;
     setStage('grading');
+    try { gradeAbortRef.current?.abort(); } catch {}
     const controller = new AbortController();
+    gradeAbortRef.current = controller;
     const timer = setTimeout(() => controller.abort(), 110000);
     try {
       const res = await authFetch('/api/test-paper/grade', {
@@ -537,14 +685,24 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
       }
 
       const data = await res.json();
+      clearExamDraft();
+      setExamEndAt(0);
       setReport(data);
       setStage('report');
     } catch (e) {
       clearTimeout(timer);
+      if (e.name === 'AbortError' && gradeAbortRef.current !== controller) {
+        return;
+      }
       const rawMsg = e.name === 'AbortError' ? '批改请求超时' : String(e.message || '网络请求异常').replace(/[。！!]+$/, '');
       const suffix = rawMsg.includes('请重试') ? '' : '，请重试';
-      alert(`❌ 批改失败：${rawMsg}${suffix}。`);
+      setExamNotice({ type: 'error', text: `批改失败：${rawMsg}${suffix}。` });
       setStage('testing');
+    } finally {
+      if (gradeAbortRef.current === controller) {
+        gradeAbortRef.current = null;
+      }
+      submitInFlightRef.current = false;
     }
   };
 
@@ -567,13 +725,13 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
 
       if (res.ok) {
         setMarkedMistakes(prev => ({ ...prev, [qReport.id]: true }));
-        alert("🚩 错题已成功收录至“我的错题本”！");
+        setExamNotice({ type: 'success', text: '🚩 错题已成功收录至「我的错题本」！' });
       } else {
-        alert("收录失败，请重试。");
+        setExamNotice({ type: 'error', text: '错题收录失败，请稍后重试。' });
       }
     } catch (err) {
       console.error(err);
-      alert("网络错误，收录失败。");
+      setExamNotice({ type: 'error', text: '网络错误，错题收录失败。' });
     }
   };
 
@@ -715,16 +873,116 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
           </div>
         </div>
 
+        {printError && (
+          <div
+            role="alert"
+            className="no-print"
+            style={{
+              marginBottom: '12px',
+              padding: '10px 14px',
+              borderRadius: '10px',
+              background: 'rgba(245, 158, 11, 0.14)',
+              border: '1px solid rgba(245, 158, 11, 0.45)',
+              color: '#fbbf24',
+              fontSize: '0.84rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px'
+            }}
+          >
+            <span>⚠️ {printError}</span>
+            <button
+              type="button"
+              onClick={() => setPrintError('')}
+              aria-label="关闭打印提示"
+              style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', fontSize: '1rem', flexShrink: 0 }}
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {examNotice && (
+          <div
+            role="status"
+            className="no-print"
+            style={{
+              marginBottom: '12px',
+              padding: '10px 14px',
+              borderRadius: '10px',
+              background: examNotice.type === 'error' ? 'rgba(239, 68, 68, 0.16)' : (examNotice.type === 'success' ? 'rgba(16, 185, 129, 0.16)' : 'rgba(59, 130, 246, 0.16)'),
+              border: `1px solid ${examNotice.type === 'error' ? 'rgba(239, 68, 68, 0.45)' : (examNotice.type === 'success' ? 'rgba(16, 185, 129, 0.45)' : 'rgba(59, 130, 246, 0.45)')}`,
+              color: examNotice.type === 'error' ? '#fca5a5' : (examNotice.type === 'success' ? '#6ee7b7' : '#93c5fd'),
+              fontSize: '0.84rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px'
+            }}
+          >
+            <span>{examNotice.text}</span>
+            <button
+              type="button"
+              onClick={() => setExamNotice(null)}
+              aria-label="关闭状态提示"
+              style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', fontSize: '1rem', flexShrink: 0 }}
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {/* 1. 准备配置阶段 */}
         {stage === 'setup' && (
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto' }}>
-            <div style={{ background: 'rgba(255, 255, 255, 0.02)', padding: '16px', borderRadius: '16px', border: '1px solid rgba(255, 255, 255, 0.05)' }}>
-              <h3 style={{ margin: '0 0 12px 0', fontSize: '14px', color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto' }}>
+            {recoverableDraft && (() => {
+              const totalQ = recoverableDraft.paper?.questions?.length || 0;
+              const answeredQ = Object.values(recoverableDraft.answers || {}).filter(v => String(v || '').trim() !== '').length;
+              return (
+                <div
+                  className="exam-draft-recovery-banner no-print"
+                  style={{
+                    background: 'rgba(16, 185, 129, 0.14)',
+                    border: '1px solid rgba(16, 185, 129, 0.45)',
+                    borderRadius: '14px',
+                    padding: '12px 14px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px'
+                  }}
+                >
+                  <div style={{ fontSize: '0.86rem', color: '#a7f3d0', lineHeight: 1.5 }}>
+                    📝 <strong>检测到未交卷模拟试卷：</strong>{recoverableDraft.paper?.title || '模拟测试卷'}（已作答 <strong>{answeredQ}/{totalQ}</strong> 题）
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      onClick={handleResumeExamDraft}
+                      style={{ padding: '6px 12px', borderRadius: '8px', border: 'none', background: '#10b981', color: '#ffffff', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
+                    >
+                      继续作答
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearExamDraft}
+                      style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.4)', background: 'transparent', color: '#cbd5e1', fontSize: '0.82rem', cursor: 'pointer' }}
+                    >
+                      放弃草稿
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+            <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '12px 14px', borderRadius: '14px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
+              <h3 style={{ margin: '0 0 10px 0', fontSize: '13.5px', color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 🎯 第一步：选择测试范围
               </h3>
-              <div style={{ display: 'flex', gap: '10px', marginBottom: '16px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
                 {(isHighSchool ? [
-                  { id: 'gaokao_hit', label: '🎯 高考高频押题' },
+                  { id: 'gaokao_hit', label: isSeniorThree ? '🎯 高考高频押题' : '🎯 本册高频母题' },
                   { id: 'real_exam', label: '🏛️ 名校全真模考' },
                   { id: 'custom', label: '✨ 自定义知识点' },
                   { id: 'unit', label: '📖 单元阶段测试' },
@@ -749,17 +1007,17 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                     aria-label={`选择测试类型：${type.label}`}
                     aria-pressed={testType === type.id}
                     style={{
-                      flex: '1 1 calc(20% - 10px)',
-                      minWidth: '130px',
-                      padding: '12px',
-                      borderRadius: '12px',
+                      flex: '1 1 calc(45% - 8px)',
+                      minWidth: '122px',
+                      padding: '9px 10px',
+                      borderRadius: '10px',
                       border: '1px solid',
-                      borderColor: testType === type.id ? (type.id === 'real_exam' ? '#f59e0b' : '#3b82f6') : 'rgba(255,255,255,0.08)',
-                      background: testType === type.id ? (type.id === 'real_exam' ? 'rgba(245, 158, 11, 0.18)' : 'rgba(59, 130, 246, 0.15)') : 'rgba(255,255,255,0.02)',
-                      color: testType === type.id ? (type.id === 'real_exam' ? '#fbbf24' : '#60a5fa') : '#9ca3af',
+                      borderColor: testType === type.id ? (type.id === 'real_exam' ? '#f59e0b' : '#3b82f6') : 'rgba(203, 213, 225, 0.22)',
+                      background: testType === type.id ? (type.id === 'real_exam' ? 'rgba(245, 158, 11, 0.22)' : 'rgba(59, 130, 246, 0.22)') : 'rgba(255,255,255,0.05)',
+                      color: testType === type.id ? (type.id === 'real_exam' ? '#fde68a' : '#93c5fd') : '#cbd5e1',
                       fontWeight: 'bold',
                       cursor: 'pointer',
-                      fontSize: '13px',
+                      fontSize: '12.5px',
                       transition: 'all 0.2s'
                     }}
                   >
@@ -832,12 +1090,12 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                         type="button"
                         onClick={() => setSelectedRegion(region)}
                         style={{
-                          padding: '8px 14px',
-                          borderRadius: '10px',
+                          padding: '7px 11px',
+                          borderRadius: '9px',
                           border: '1px solid',
-                          borderColor: selectedRegion === region ? '#f59e0b' : 'rgba(255,255,255,0.08)',
-                          background: selectedRegion === region ? 'rgba(245, 158, 11, 0.2)' : 'rgba(255,255,255,0.02)',
-                          color: selectedRegion === region ? '#fbbf24' : '#9ca3af',
+                          borderColor: selectedRegion === region ? '#f59e0b' : 'rgba(203,213,225,0.2)',
+                          background: selectedRegion === region ? 'rgba(245, 158, 11, 0.22)' : 'rgba(255,255,255,0.05)',
+                          color: selectedRegion === region ? '#fde68a' : '#cbd5e1',
                           fontSize: '12px',
                           fontWeight: selectedRegion === region ? 'bold' : 'normal',
                           cursor: 'pointer',
@@ -981,8 +1239,8 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
         {/* 3. 在线答题阶段 */}
         {stage === 'testing' && paper && (
           <div className="test-content-outer" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-            {/* 全真考场快捷横幅 */}
-            <div style={{
+            {/* 全真考场快捷横幅（纸质打印时自动隐藏） */}
+            <div className="no-print" style={{
               background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(59, 130, 246, 0.15))',
               border: '1px solid rgba(245, 158, 11, 0.3)',
               borderRadius: '14px',
@@ -1025,16 +1283,16 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
 
             <div className="test-content-inner" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', paddingRight: '4px', display: 'flex', flexDirection: 'column', gap: '20px', minWidth: 0 }}>
               {paper?.isFallback && (
-                <div style={{
-                  padding: '10px 14px',
+                <div className="offline-paper-notice" style={{
+                  padding: '8px 12px',
                   borderRadius: '10px',
-                  background: 'rgba(245, 158, 11, 0.14)',
-                  border: '1px solid rgba(245, 158, 11, 0.45)',
-                  color: '#fde68a',
+                  background: 'rgba(59, 130, 246, 0.12)',
+                  border: '1px solid rgba(96, 165, 250, 0.35)',
+                  color: '#bfdbfe',
                   fontSize: '12px',
                   lineHeight: 1.5
                 }}>
-                  ⚡ 当前云端实时组卷繁忙，已自动为您切换为本学段权威真题库保底组卷（题目与分值均已校准），可放心作答，稍后也可重新生成 AI 定制新卷。
+                  📋 本地精选同步卷 · 联网可实时生成新题（题目与分值已按当前年级册次课标严格校准）
                 </div>
               )}
 
@@ -1058,16 +1316,23 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
                       {block.questions.map((q) => {
                         const isMulti = isMultiChoiceQuestion(q);
+                        const displaySeq = (() => {
+                          const idxInPaper = Array.isArray(paper?.questions) ? paper.questions.indexOf(q) : -1;
+                          if (idxInPaper >= 0) return idxInPaper + 1;
+                          const stripped = String(q.id ?? '').replace(/^q/i, '');
+                          return stripped || q.id;
+                        })();
                         return (
-                        <div key={q.id} style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '14px', borderRadius: '16px', border: '1px solid rgba(255, 255, 255, 0.08)', minWidth: 0, overflow: 'hidden' }}>
+                        <div key={q.id} className="exam-print-question-card" style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '14px', borderRadius: '16px', border: '1px solid rgba(255, 255, 255, 0.08)', minWidth: 0, overflow: 'hidden' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                               <span style={{ fontSize: '13px', color: '#f3f4f6', fontWeight: 'bold' }}>
-                                第 {q.id} 题{isMulti ? '（多选）' : ''}
+                                第 {displaySeq} 题{isMulti ? '（多选）' : ''}
                               </span>
                               {['1', '2', '3'].includes(rawGrade) && (
                                 <button
                                   type="button"
+                                  className="no-print"
                                   onClick={() => playTTS(`${q.question}。${Array.isArray(q.options) ? q.options.join('。') : ''}`, currentGrade)}
                                   title="语音读题"
                                   style={{
@@ -1099,22 +1364,23 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                                 const optLetter = opt.trim().charAt(0).toUpperCase();
                                 const currentVal = String(answers[q.id] || '').toUpperCase();
                                 const isSelected = isMulti ? currentVal.includes(optLetter) : currentVal === optLetter;
-                                const handlePick = () => {
-                                  setAnswers(prev => {
-                                    if (!isMulti) return { ...prev, [q.id]: optLetter };
-                                    const cur = new Set(String(prev[q.id] || '').toUpperCase().match(/[A-D]/g) || []);
-                                    if (cur.has(optLetter)) cur.delete(optLetter);
-                                    else cur.add(optLetter);
-                                    return { ...prev, [q.id]: Array.from(cur).sort().join('') };
-                                  });
-                                };
-                                return (
-                                  <button
-                                    key={opt}
-                                    type="button"
-                                    onClick={handlePick}
-                                    aria-label={`选择 ${optLetter}`}
-                                    aria-pressed={isSelected}
+                                    const handlePick = () => {
+                                      setAnswers(prev => {
+                                        if (!isMulti) return { ...prev, [q.id]: optLetter };
+                                        const cur = new Set(String(prev[q.id] || '').toUpperCase().match(/[A-F]/g) || []);
+                                        if (cur.has(optLetter)) cur.delete(optLetter);
+                                        else cur.add(optLetter);
+                                        return { ...prev, [q.id]: Array.from(cur).sort().join('') };
+                                      });
+                                    };
+                                    return (
+                                      <button
+                                        key={opt}
+                                        type="button"
+                                        onClick={handlePick}
+                                        className={isSelected ? 'eink-active' : ''}
+                                        aria-label={`选择 ${optLetter}`}
+                                        aria-pressed={isSelected}
                                     style={{
                                       textAlign: 'left',
                                       padding: '10px 12px',
@@ -1139,29 +1405,34 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
 
                           {block.type === 'judgment' && (
                             <div style={{ display: 'flex', gap: '12px' }}>
-                              {['√', '×'].map(opt => {
-                                const isSelected = answers[q.id] === opt;
+                              {[
+                                { value: '正确', label: '√ 正确', aliases: ['正确', '√', '对', 'T', 'true'] },
+                                { value: '错误', label: '× 错误', aliases: ['错误', '×', '错', 'F', 'false'] }
+                              ].map(opt => {
+                                const rawVal = String(answers[q.id] || '').trim();
+                                const isSelected = opt.aliases.includes(rawVal);
                                 return (
                                   <button
-                                    key={opt}
+                                    key={opt.value}
                                     type="button"
+                                    className={isSelected ? 'eink-active' : ''}
                                     aria-pressed={isSelected}
-                                    onClick={() => setAnswers(prev => ({ ...prev, [q.id]: opt }))}
+                                    onClick={() => setAnswers(prev => ({ ...prev, [q.id]: opt.value }))}
                                     style={{
                                       flex: 1,
                                       padding: '10px 14px',
                                       borderRadius: '8px',
                                       border: '1px solid',
                                       borderColor: isSelected ? '#3b82f6' : 'rgba(255,255,255,0.06)',
-                                      background: isSelected ? 'rgba(59, 130, 246, 0.1)' : 'rgba(255,255,255,0.01)',
-                                      color: isSelected ? (opt === '√' ? '#10b981' : '#ef4444') : '#d1d5db',
+                                      background: isSelected ? 'rgba(59, 130, 246, 0.14)' : 'rgba(255,255,255,0.01)',
+                                      color: isSelected ? (opt.value === '正确' ? '#10b981' : '#ef4444') : '#d1d5db',
                                       cursor: 'pointer',
-                                      fontSize: '16px',
+                                      fontSize: '15px',
                                       fontWeight: 'bold',
                                       transition: 'all 0.15s'
                                     }}
                                   >
-                                    {opt}
+                                    {opt.label}
                                   </button>
                                 );
                               })}
@@ -1311,9 +1582,15 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                 </h4>
                 
                 {report.results.map((r, idx) => {
-                  const isCorrect = r.score === r.maxScore;
-                  const isZero = r.score === 0;
-                  const isPartial = !isCorrect && !isZero;
+                  const needsReview = Boolean(r.needsManualReview);
+                  const isCorrect = !needsReview && r.score === r.maxScore;
+                  const isZero = !needsReview && r.score === 0;
+                  const isPartial = !needsReview && !isCorrect && !isZero;
+                  const qTypeLabel =
+                    r.type === 'choice' ? '选择题' :
+                    r.type === 'multi_choice' ? '多选题' :
+                    (r.type === 'judgment' || r.type === 'judge') ? '判断题' :
+                    r.type === 'blank' ? '填空题' : '解答题';
                   
                   return (
                     <div key={r.id} style={{
@@ -1324,20 +1601,20 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
                       position: 'relative',
                       color: '#f1f5f9'
                     }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
                         <span style={{ fontSize: '12px', color: '#cbd5e1', fontWeight: 'bold' }}>
-                          第 {idx + 1} 题 ({r.type === 'choice' ? '选择题' : r.type === 'multi_choice' ? '多选题' : r.type === 'blank' ? '填空题' : '解答题'})
+                          第 {idx + 1} 题 ({qTypeLabel})
                         </span>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <span style={{
-                            color: isCorrect ? '#10b981' : isPartial ? '#3b82f6' : '#ef4444',
+                            color: needsReview ? '#fbbf24' : isCorrect ? '#10b981' : isPartial ? '#3b82f6' : '#ef4444',
                             fontSize: '12px',
                             fontWeight: 'bold',
-                            background: isCorrect ? 'rgba(16,185,129,0.1)' : isPartial ? 'rgba(59,130,246,0.1)' : 'rgba(239,68,68,0.1)',
+                            background: needsReview ? 'rgba(245,158,11,0.14)' : isCorrect ? 'rgba(16,185,129,0.1)' : isPartial ? 'rgba(59,130,246,0.1)' : 'rgba(239,68,68,0.1)',
                             padding: '2px 8px',
                             borderRadius: '8px'
                           }}>
-                            {isCorrect ? '✅ 正确' : isPartial ? '⚠️ 部分给分' : '❌ 错误'} ({r.score}/{r.maxScore}分)
+                            {needsReview ? '📝 需对照解析自评' : isCorrect ? '✅ 正确' : isPartial ? '⚠️ 部分给分' : '❌ 错误'} ({r.score}/{r.maxScore}分)
                           </span>
                           {!isCorrect && (
                             <button
@@ -1487,6 +1764,8 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
           }}
           onOpenScratchpad={() => setShowExamScratchpad(true)}
           durationMinutes={paper?.duration || (isElementary ? (['1', '2', '3'].includes(rawGrade) ? 40 : 60) : (isHighSchool ? 120 : 90))}
+          initialEndAt={examEndAt}
+          onEndAtChange={setExamEndAt}
         />
       )}
 
@@ -1495,7 +1774,7 @@ export default function KnowledgeTest({ onClose, currentProfileId, currentGrade,
         isOpen={showExamScratchpad}
         onClose={() => setShowExamScratchpad(false)}
         onSendToTutor={() => {
-          alert('✅ 草稿演算已保存！考场模式请先在答卷框录入答案，交卷后可在错题本中请名师批改草稿。');
+          setExamNotice({ type: 'success', text: '✅ 草稿演算已保存！请先在答卷框录入答案，交卷后可在错题本中请名师批改草稿。' });
           setShowExamScratchpad(false);
         }}
       />

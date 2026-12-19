@@ -20,7 +20,9 @@ const { getStudyCheckpoint, formatCheckpointPromptSection } = require('./checkpo
  */
 async function getStudentCognitiveMemory(profileId = 'default', grade = '', subject = '', studentNameFromClient = '') {
   const cleanClientName = typeof studentNameFromClient === 'string' ? studentNameFromClient.trim() : '';
-  const fallbackName = cleanClientName || (profileId === 'default' ? '同学' : (profileId || '同学'));
+  // 绝不把内部机器生成的随机技术 ID（如 default / stu_xxx / p_xxx）直接作为学生称谓注入 Prompt
+  const isTechProfileId = !profileId || profileId === 'default' || /^(?:stu_|p_|anon_|guest_)[a-zA-Z0-9_-]{3,}$/i.test(String(profileId));
+  const fallbackName = cleanClientName || (isTechProfileId ? '同学' : String(profileId));
   const db = getSqliteDb();
   if (!db) {
     return {

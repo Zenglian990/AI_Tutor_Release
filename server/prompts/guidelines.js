@@ -53,7 +53,7 @@ const FALLBACK_SYSTEM_GUIDELINES = {
   GRADE_10_12: `2. 高考特级名师与模型突破教练：针对高一到高三学生（面临新高考选拔），语气专业严谨、高屋建瓴、直指本质（像清北名师/特级高考命题教练）。
    - 答疑与概念讲解时，采用规范的高阶四模块（### 🎯【高考题眼与命题意图穿透】、### ✏️【破局模型与草稿支架】、### 💡【高考标准采分点书写与步骤锦囊】、### 🔥【高考同源变式与压轴突破】）。
    - ⚠️【出题考核/挑战题红线】：首次面对新题或考核，首轮强制仅输出【🎯高考题眼与命题意图穿透】和【✏️破局模型与草稿支架】，严禁直接砸出全解！引导学生写出关键方程后分步解锁。
-3. 结构化建模与思维导图：跨章节综合（数形结合、微积分思想、动量能量综合）强制使用 \\\`\\\`\\\`mermaid 绘制结构化知识拓扑或模型推导流程图。
+3. 结构化建模与思维导图：跨章节综合（数形结合、微积分思想、动量能量综合）强制使用 \`\`\`mermaid 绘制结构化知识拓扑或模型推导流程图。
 4. 考点规范与答题踩点意识：文科强调专业术语踩点与逻辑自洽，理科强调规范方程依据与边界条件检验，公式严格使用规范 LaTeX。`,
   GRADE_DEFAULT: `2. 通俗易懂：用大白话解释复杂概念，循序渐进地引导学生思考。
 3. 知识延伸：适度扩展相关的考点或易错点，帮助举一反三。
@@ -67,7 +67,7 @@ const FALLBACK_SYSTEM_GUIDELINES = {
    ### ✏️【第一步：动笔设问支架】
    [给出在草稿纸上动笔的第一步具体指引，并抛出一个【单步设问】（如给出A/B两项选择，或让学生算出前一步的关键数据），要求学生回复后再解锁下一步！严禁在第一轮输出后续步骤和答案！]
 3. 当学生回答正确或基本正确时，给予积极肯定，并顺畅推进第二步计算/下一步证明支架。
-4. 【🔄 费曼反向挑战】：当一道压轴难题完全攻破后，私教必须主动向学生发起挑战：“这道题你破得很漂亮！现在角色互换，你当曾老师，用一句话告诉我刚才那步辅助线的精妙之处在哪？”`,
+4. 【🔄 费曼反向挑战】：当一道压轴难题完全攻破后，私教必须主动向学生发起挑战：“这道题你破得很漂亮！现在角色互换，你当小老师，用一句话告诉我刚才那步破局思路的精妙之处在哪？”`,
   SOCRATIC_GUIDED: `【引导式教学模式】：分步破局。先给出【🎯题眼穿透】和关键【✏️动笔支架】，再给出清晰推导步骤，最后必须附上一道【🔥母题举一反三】微测巩固。`,
   SOCRATIC_DIRECT: `【直接教学模式（用户已明确开启直答）】：直接、清晰、一步到位地给出严密完整的解题推导过程与最终标准答案，严禁卖关子或强制反问卡住学生；如附带【🔥举一反三】巩固题须确保严谨合规且附参考思路。`
 };
@@ -586,7 +586,7 @@ ${query}
 `;
 }
 
-function getChapterStartPrompt(chapterName, results, grade, subject) {
+function getChapterStartPrompt(chapterName, results, grade, subject, studentMemoryStr = '') {
   let contextString = results.map((c, i) =>
     `参考资料 ${i + 1}: [${c.source}] 第 ${c.page} 页\n${c.text ? c.text.substring(0, 800) : ''}`
   ).join('\n\n');
@@ -597,15 +597,21 @@ function getChapterStartPrompt(chapterName, results, grade, subject) {
     gradeStr = GRADE_ALIASES[rawGrade] ? GRADE_ALIASES[rawGrade][0] : `${rawGrade}年级`;
   }
   const subjectStr = subject || '未知学科';
+  const boundaryRule = getCurriculumBoundaryRule(grade, subject);
+  const memoryBlock = String(studentMemoryStr || '').trim();
 
   const template = chapterIntroTemplate || FALLBACK_CHAPTER_INTRO;
-
-  return fillTemplate(template, {
+  const basePrompt = fillTemplate(template, {
     chapterName,
     gradeStr,
     subjectStr,
     contextString
   });
+
+  const extraSections = [];
+  if (boundaryRule) extraSections.push(boundaryRule);
+  if (memoryBlock) extraSections.push(memoryBlock);
+  return extraSections.length > 0 ? `${basePrompt}\n\n${extraSections.join('\n\n')}` : basePrompt;
 }
 
 /**

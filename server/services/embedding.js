@@ -64,7 +64,7 @@ async function checkKeysHealth() {
   for (const key of API_KEYS) {
     try {
       const modelToPing = CHAT_LITE_MODEL || 'gemini-3.5-flash-lite';
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelToPing}:generateContent?key=${key}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelToPing}:generateContent`;
       const payload = adaptGeminiPayloadForModel({
         contents: [{ parts: [{ text: 'ping' }] }],
         generationConfig: { maxOutputTokens: 1, thinkingConfig: { thinkingBudget: 0 } }
@@ -72,7 +72,10 @@ async function checkKeysHealth() {
 
       const fetchOptions = {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': key
+        },
         body: payload
       };
       if (proxyAgent) fetchOptions.dispatcher = proxyAgent;
@@ -792,9 +795,47 @@ async function fetchWithKeyRotation(buildURL, options, maxRetries = 8, timeoutMs
   const urlType = url.includes('streamGenerateContent') ? 'stream' : (url.includes('embedContent') ? 'embed' : 'chat');
 
   // 国产文本 Key 无法服务于 768 维 Gemini Embedding 或 Gemini 音频转录（skipDeepSeek=true）：
-  // 此时若客户端未提供个人 Gemini Key，允许在配额门禁保护下使用服务端托管 Gemini 密钥池，避免误报 429 与 Embedding 耗尽假告警
-  const allowServerGeminiForUnsupportedDomesticCap =
-    (urlType === 'embed' || skipDeepSeek) && hasClientDomesticKey && !hasClientGeminiKey && !Boolean(clientCustomUrl);
+  // 安全防白嫖加固：严禁免费用户通过伪造假国产 BYOK Key 绕过配额门禁白嫖服务端 Gemini 密钥池！
+  // 在启用生产配额门禁时，仅当该档案为管理员/有效 VIP 或当日免费次数未耗尽时，才允许借用服务端 Gemini 密钥池。
+  let allowServerGeminiForUnsupportedDomesticCap = false;
+  if ((urlType === 'embed' || skipDeepSeek) && hasClientDomesticKey && !hasClientGeminiKey && !Boolean(clientCustomUrl)) {
+    const quotaEnforced = process.env.ENFORCE_QUOTA === 'true' || ((process.env.NODE_ENV || 'development') === 'production' && process.env.ENFORCE_QUOTA !== 'false');
+    if (!quotaEnforced || getClientHeader('x-internal-allow-premium') === '1') {
+      allowServerGeminiForUnsupportedDomesticCap = true;
+    } else {
+      try {
+        const { getSqliteDb } = require('../db/init');
+        const { FREE_DAILY_AI_QUOTA } = require('../middleware/quota');
+        const sqliteDb = getSqliteDb();
+        const pid = String(options?.profileId || getClientHeader('x-internal-profile-id') || 'default').trim() || 'default';
+        if (!sqliteDb) {
+          allowServerGeminiForUnsupportedDomesticCap = false;
+        } else {
+          const vipRow = await sqliteDb.get(
+            `SELECT tier, expire_at FROM memberships WHERE profile_id = ? ORDER BY expire_at DESC LIMIT 1`,
+            [pid]
+          );
+          const isVip = Boolean(
+            vipRow && vipRow.tier && vipRow.tier !== 'free' &&
+            vipRow.expire_at && !Number.isNaN(new Date(vipRow.expire_at).getTime()) &&
+            new Date(vipRow.expire_at).getTime() > Date.now()
+          );
+          if (isVip) {
+            allowServerGeminiForUnsupportedDomesticCap = true;
+          } else {
+            const usageRow = await sqliteDb.get(
+              `SELECT COUNT(*) AS cnt FROM api_usage WHERE profile_id = ? AND (status IS NULL OR status = 'success') AND date(timestamp, '+8 hours') = date('now', '+8 hours')`,
+              [pid]
+            );
+            allowServerGeminiForUnsupportedDomesticCap = (usageRow?.cnt || 0) < FREE_DAILY_AI_QUOTA;
+          }
+        }
+      } catch (guardErr) {
+        logger.warn('[EmbeddingGuard] Failed to verify quota for domestic BYOK fallback:', guardErr?.message || guardErr);
+        allowServerGeminiForUnsupportedDomesticCap = false;
+      }
+    }
+  }
 
   // 客户端隔离模式下，Gemini 可用密钥仅限请求自带的 clientGeminiKey（绝不回退服务端 API_KEYS）
   const validKeys = (isIsolatedClient && !allowServerGeminiForUnsupportedDomesticCap)

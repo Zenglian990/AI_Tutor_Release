@@ -4,13 +4,14 @@ import remarkMath from 'remark-math';
 import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
 import { getApiUrl, authFetch } from '../store/useStore';
-import { compressImage } from '../utils/image';
+import { compressImage, compressImageDataUrlForArchive, convertHeicFileIfNeeded } from '../utils/image';
 import { enhanceDocumentFile, sliceQuestionsLocally, eraseTeacherRedInkFile } from '../utils/documentEnhancer';
 import { inspectImageQuality } from '../utils/imageQualityInspector';
 import { preprocessLatex } from '../utils/math';
 import A4PrintModal from './A4PrintModal';
 import VariantPracticeModal from './VariantPracticeModal';
 import { saveOrShareImage } from '../utils/nativeShare';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 /**
  * Robust Client-Side JSON Recovery Safeguard
@@ -151,7 +152,8 @@ export default function HomeworkBatchModal({
   subject = '数学',
   studentName = '同学',
   onReviewMistakes,
-  onStartSocraticTutoring
+  onStartSocraticTutoring,
+  onOpenSettings
 }) {
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
@@ -168,8 +170,20 @@ export default function HomeworkBatchModal({
   const [cleanedPaperUrl, setCleanedPaperUrl] = useState(null);
   const [erasingInk, setErasingInk] = useState(false);
   const [showCleanModal, setShowCleanModal] = useState(false);
+  useModalBehavior(isOpen, onClose, {
+    label: '整页作业智能秒批',
+    beforeClose: () => {
+      if (analyzing && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+        return window.confirm('AI 正在识别批改整页作业，确定要中断并返回吗？');
+      }
+      return true;
+    }
+  });
+  useModalBehavior(Boolean(showCleanModal && cleanedPaperUrl), () => setShowCleanModal(false), { label: '空白翻新试卷预览' });
   const [qualityInfo, setQualityInfo] = useState(null);
+  const [convertingHeic, setConvertingHeic] = useState(false);
   const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
 
   // 组件关闭或卸载时严格回收 ObjectURL，彻底杜绝 Blob 内存泄漏
   useEffect(() => {
@@ -186,15 +200,31 @@ export default function HomeworkBatchModal({
 
   if (!isOpen) return null;
 
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setSelectedFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
+  const handleFileChange = async (e) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
     setErrorMsg('');
     setBatchResult(null);
     setFilterTab('all');
+    let file = rawFile;
+    const lowerName = String(rawFile.name || '').toLowerCase();
+    const lowerType = String(rawFile.type || '').toLowerCase();
+    if (lowerName.endsWith('.heic') || lowerName.endsWith('.heif') || lowerType.includes('heic') || lowerType.includes('heif')) {
+      setConvertingHeic(true);
+      try {
+        file = await convertHeicFileIfNeeded(rawFile, 0.88);
+      } catch (heicErr) {
+        setErrorMsg(heicErr?.message || 'HEIC 照片解码失败，请在手机相册转为 JPG/PNG 后重新上传');
+        setConvertingHeic(false);
+        return;
+      } finally {
+        setConvertingHeic(false);
+      }
+    }
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    const nextPreview = URL.createObjectURL(file);
+    setSelectedFile(file);
+    setPreviewUrl(nextPreview);
 
     // 端侧毫秒级拍照质量与模糊度预检
     try {
@@ -203,6 +233,9 @@ export default function HomeworkBatchModal({
       img.onload = () => {
         const q = inspectImageQuality(img);
         setQualityInfo(q);
+        URL.revokeObjectURL(objUrl);
+      };
+      img.onerror = () => {
         URL.revokeObjectURL(objUrl);
       };
       img.src = objUrl;
@@ -236,7 +269,17 @@ export default function HomeworkBatchModal({
       formData.append('subject', subject);
       formData.append('student_name', studentName);
       const preferredModel = localStorage.getItem('ai_tutor_chat_model') || '';
-      if (preferredModel.trim()) formData.append('chatModel', preferredModel.trim());
+      if (preferredModel.trim()) {
+        formData.append('model', preferredModel.trim());
+        formData.append('chatModel', preferredModel.trim());
+      }
+      // 同步生成 <= 220KB 轻量卷面归档缩略图，确保高清大图整卷归档错题时 100% 留存卷面配图
+      if (previewUrl) {
+        try {
+          const thumbDataUrl = await compressImageDataUrlForArchive(previewUrl, 220000);
+          if (thumbDataUrl) formData.append('archive_thumb', thumbDataUrl);
+        } catch {}
+      }
 
       const res = await authFetch('/api/homework/batch-grade', {
         method: 'POST',
@@ -304,7 +347,7 @@ export default function HomeworkBatchModal({
       setShowCleanModal(true);
     } catch (err) {
       console.error('Clean paper error:', err);
-      alert('试卷翻新失败，请重试');
+      setErrorMsg('试卷翻新失败，请重新拍照或重试');
     } finally {
       setErasingInk(false);
     }
@@ -321,6 +364,7 @@ export default function HomeworkBatchModal({
     setActiveInspectQ(null);
     setQualityInfo(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
   };
 
   const handleTutorQuestion = async (q) => {
@@ -348,22 +392,27 @@ export default function HomeworkBatchModal({
   });
 
   return (
-    <div style={{
-      position: 'fixed',
-      inset: 0, width: '100%', height: '100%',
-      background: 'rgba(15, 23, 42, 0.82)',
-      backdropFilter: 'blur(10px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center',
-      zIndex: 1000,
-      padding: '8px',
-      boxSizing: 'border-box'
-    }}>
-      <div style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="整页作业智能批改"
+      style={{
+        position: 'fixed',
+        inset: 0, width: '100%', height: '100dvh',
+        background: 'rgba(15, 23, 42, 0.82)',
+        backdropFilter: 'blur(10px)',
+        display: 'flex', justifyContent: 'center', alignItems: 'center',
+        zIndex: 1300,
+        padding: '8px',
+        boxSizing: 'border-box'
+      }}
+    >
+      <div className="homework-batch-modal-card" style={{
         background: '#1e293b',
         color: '#f8fafc',
         width: '100%',
         maxWidth: 'min(880px, calc(100vw - 16px))',
-        maxHeight: '92vh',
+        maxHeight: '92dvh',
         borderRadius: '18px',
         boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6)',
         display: 'flex',
@@ -416,31 +465,45 @@ export default function HomeworkBatchModal({
         {/* Content Body */}
         <div style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', padding: '16px', boxSizing: 'border-box' }}>
           {errorMsg && (
-            <div style={{
+            <div role="alert" style={{
               background: 'rgba(239, 68, 68, 0.15)',
-              border: '1px solid rgba(239, 68, 68, 0.3)',
-              color: '#f87171',
+              border: '1px solid rgba(239, 68, 68, 0.35)',
+              color: '#fca5a5',
               padding: '12px 16px',
               borderRadius: '12px',
               marginBottom: '18px',
-              fontSize: '0.9rem'
+              fontSize: '0.9rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              flexWrap: 'wrap'
             }}>
-              ⚠️ {errorMsg}
+              <span>⚠️ {errorMsg}</span>
+              {onOpenSettings && /API Key|密钥|额度|401|403|429|受限/i.test(errorMsg) && (
+                <button
+                  type="button"
+                  onClick={() => { onClose && onClose(); onOpenSettings(); }}
+                  style={{ padding: '6px 12px', borderRadius: '8px', border: 'none', background: '#2563eb', color: '#ffffff', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                >
+                  ⚙️ 打开设置配置 API Key
+                </button>
+              )}
             </div>
           )}
 
           {!batchResult ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              {/* Upload Box */}
+              {/* Upload Box（拍照与相册双通道解耦，微信作业图与实拍卷面皆可一键上传） */}
               <div
-                onClick={() => !analyzing && fileInputRef.current?.click()}
+                onClick={() => !analyzing && !convertingHeic && fileInputRef.current?.click()}
                 style={{
                   border: '2px dashed rgba(56, 189, 248, 0.45)',
                   borderRadius: '16px',
-                  padding: previewUrl ? '16px' : '44px 20px',
+                  padding: previewUrl ? '16px' : '32px 18px',
                   textAlign: 'center',
                   background: 'rgba(15, 23, 42, 0.55)',
-                  cursor: analyzing ? 'not-allowed' : 'pointer',
+                  cursor: (analyzing || convertingHeic) ? 'not-allowed' : 'pointer',
                   transition: 'all 0.2s',
                   position: 'relative'
                 }}
@@ -448,23 +511,53 @@ export default function HomeworkBatchModal({
                 <input
                   type="file"
                   accept="image/*"
-                  capture="environment"
                   ref={fileInputRef}
                   onChange={handleFileChange}
                   style={{ display: 'none' }}
-                  disabled={analyzing}
+                  disabled={analyzing || convertingHeic}
+                />
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  ref={cameraInputRef}
+                  onChange={handleFileChange}
+                  style={{ display: 'none' }}
+                  disabled={analyzing || convertingHeic}
                 />
 
-                {previewUrl ? (
+                {convertingHeic ? (
+                  <div style={{ padding: '24px 12px', color: '#38bdf8', fontWeight: 700, fontSize: '0.95rem' }}>
+                    📱 正在转换苹果 HEIC 照片为标准高清试卷图...
+                  </div>
+                ) : previewUrl ? (
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                     <img
                       src={previewUrl}
                       alt="整页作业待批改"
                       style={{ maxHeight: '360px', maxWidth: '100%', borderRadius: '12px', objectFit: 'contain', boxShadow: '0 4px 20px rgba(0,0,0,0.4)' }}
                     />
-                    <p style={{ marginTop: '12px', marginBottom: '6px', fontSize: '0.85rem', color: '#38bdf8' }}>
-                      📸 已选取图片，点击可重新更换照片
+                    <p style={{ marginTop: '10px', marginBottom: '6px', fontSize: '0.82rem', color: '#38bdf8' }}>
+                      📸 已选取图片，可直接点击下方开始批改，或重新更换照片
                     </p>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center', marginBottom: '6px' }}>
+                      <button
+                        type="button"
+                        disabled={analyzing}
+                        onClick={(e) => { e.stopPropagation(); cameraInputRef.current?.click(); }}
+                        style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid rgba(56,189,248,0.45)', background: 'rgba(56,189,248,0.14)', color: '#38bdf8', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        📸 重新拍照
+                      </button>
+                      <button
+                        type="button"
+                        disabled={analyzing}
+                        onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
+                        style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid rgba(148,163,184,0.4)', background: 'rgba(255,255,255,0.08)', color: '#e2e8f0', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        🖼️ 从相册重选
+                      </button>
+                    </div>
                     {qualityInfo && (
                       <div style={{
                         padding: '6px 14px',
@@ -484,13 +577,45 @@ export default function HomeworkBatchModal({
                   </div>
                 ) : (
                   <div>
-                    <div style={{ fontSize: '3.2rem', marginBottom: '12px' }}>📷</div>
-                    <h4 style={{ margin: '0 0 8px 0', fontSize: '1.15rem', color: '#f1f5f9' }}>
-                      点击拍照或上传整页作业 / 练习册 / 试卷
+                    <div style={{ fontSize: '3rem', marginBottom: '10px' }}>📷</div>
+                    <h4 style={{ margin: '0 0 8px 0', fontSize: '1.1rem', color: '#f1f5f9' }}>
+                      拍照或从相册上传整页作业 / 练习册 / 试卷
                     </h4>
-                    <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>
-                      支持清晰演算手迹、选择题、填空题与几何大题，特级名师将自动进行逐题定位判分
+                    <p style={{ margin: '0 0 16px 0', fontSize: '0.84rem', color: '#94a3b8' }}>
+                      支持手机直接俯拍与微信群作业截图导入（自动兼容 iPhone HEIC 原图），AI 名师逐题定位判分
                     </p>
+                    <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        disabled={analyzing}
+                        onClick={(e) => { e.stopPropagation(); cameraInputRef.current?.click(); }}
+                        style={{
+                          padding: '10px 18px', borderRadius: '10px', border: 'none',
+                          background: 'linear-gradient(135deg, #0284c7, #2563eb)', color: '#ffffff',
+                          fontWeight: 700, fontSize: '0.88rem', cursor: 'pointer',
+                          display: 'inline-flex', alignItems: 'center', gap: '6px',
+                          boxShadow: '0 4px 12px rgba(37, 99, 235, 0.35)'
+                        }}
+                      >
+                        <span>📸</span>
+                        <span>直接拍照批改</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={analyzing}
+                        onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}
+                        style={{
+                          padding: '10px 18px', borderRadius: '10px',
+                          border: '1px solid rgba(56, 189, 248, 0.5)',
+                          background: 'rgba(56, 189, 248, 0.14)', color: '#7dd3fc',
+                          fontWeight: 700, fontSize: '0.88rem', cursor: 'pointer',
+                          display: 'inline-flex', alignItems: 'center', gap: '6px'
+                        }}
+                      >
+                        <span>🖼️</span>
+                        <span>相册选作业图</span>
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -509,7 +634,7 @@ export default function HomeworkBatchModal({
                   <span style={{ fontSize: '1.2rem' }}>✨</span>
                   <div>
                     <div style={{ fontSize: '0.9rem', fontWeight: 600, color: '#f8fafc' }}>
-                      智能文档去阴影增强 (媲美作业帮/扫描全能王)
+                      智能文档去阴影增强
                     </div>
                     <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
                       自动消除手机拍照阴影、提高字迹对比度、100%保留老师红笔批阅勾叉标记
@@ -571,15 +696,18 @@ export default function HomeworkBatchModal({
                   onClick={handleStartBatchGrade}
                   disabled={!selectedFile || analyzing}
                   style={{
-                    background: analyzing ? '#0284c7' : 'linear-gradient(135deg, #0284c7, #2563eb)',
+                    background: !selectedFile
+                      ? '#475569'
+                      : (analyzing ? '#0284c7' : 'linear-gradient(135deg, #0284c7, #2563eb)'),
                     border: 'none',
-                    color: '#fff',
-                    padding: '12px 28px',
+                    color: !selectedFile ? '#cbd5e1' : '#fff',
+                    opacity: !selectedFile ? 0.72 : 1,
+                    padding: '12px 24px',
                     borderRadius: '10px',
-                    cursor: analyzing ? 'wait' : 'pointer',
+                    cursor: !selectedFile ? 'not-allowed' : (analyzing ? 'wait' : 'pointer'),
                     fontWeight: 700,
-                    fontSize: '1rem',
-                    boxShadow: '0 4px 14px rgba(37, 99, 235, 0.4)',
+                    fontSize: '0.96rem',
+                    boxShadow: !selectedFile ? 'none' : '0 4px 14px rgba(37, 99, 235, 0.4)',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '8px'
@@ -1351,10 +1479,33 @@ export default function HomeworkBatchModal({
                           </div>
                         )}
 
-                        {/* Socratic Tutoring Direct Action */}
-                        {onStartSocraticTutoring && (
-                          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px', paddingTop: '10px', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                        {/* Socratic Tutoring & Variant Practice Direct Actions */}
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap', marginTop: '6px', paddingTop: '10px', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                          <button
+                            type="button"
+                            onClick={() => setVariantTargetQ(q)}
+                            title="针对本题考点立即生成 2 道同类巩固与避坑拔高变式题"
+                            style={{
+                              background: 'linear-gradient(135deg, #059669, #10b981)',
+                              color: '#fff',
+                              border: 'none',
+                              padding: '8px 14px',
+                              borderRadius: '8px',
+                              fontSize: '0.84rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              boxShadow: '0 2px 8px rgba(16, 185, 129, 0.35)'
+                            }}
+                          >
+                            <span>🎯</span>
+                            <span>举一反三变式</span>
+                          </button>
+                          {onStartSocraticTutoring && (
                             <button
+                              type="button"
                               onClick={() => handleTutorQuestion(q)}
                               title="自动切出本题在卷面上的原图，并无缝进入苏格拉底名师启发"
                               style={{
@@ -1376,8 +1527,8 @@ export default function HomeworkBatchModal({
                               <span>⚡</span>
                               <span>苏格拉底单题精讲 (原卷切片直达)</span>
                             </button>
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </div>
                     );
                   })
@@ -1480,8 +1631,8 @@ export default function HomeworkBatchModal({
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          zIndex: 99999
-        }}>
+          zIndex: 'var(--z-submodal, 3000)'
+        }} role="dialog" aria-modal="true" aria-label="空白翻新试卷预览">
           <div style={{
             background: '#fff',
             color: '#0f172a',

@@ -78,8 +78,8 @@ test('v1.8.2 Static Gate-2: 浅色白底弹窗（App.css #ffffff !important）�
     );
   }
 
-  // 对开启了浅色白底的 3 个主题自适应弹窗，逐行检查严禁裸内联白字（排除有实心彩色/渐变背景的按钮或徽章）
-  const whiteModals = ['SettingsModal.jsx', 'FormulaHandbookModal.jsx', 'StatsDashboard.jsx'];
+  // 对开启了浅色白底的 4 个主题自适应弹窗（含 v1.9.5 纳入的天天口算卡），逐行检查严禁裸内联白字（排除有实心彩色/渐变背景的按钮或徽章）
+  const whiteModals = ['SettingsModal.jsx', 'FormulaHandbookModal.jsx', 'StatsDashboard.jsx', 'DailyMentalMathModal.jsx'];
   const violations = [];
   for (const fname of whiteModals) {
     const lines = fs.readFileSync(path.join(ROOT, 'client/src/components', fname), 'utf8').split('\n');

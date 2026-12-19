@@ -1,12 +1,35 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 /**
  * PrimaryVisualManipulatives
- * 小学低年级（1-3年级）具象实物积木、等式天平与分苹果乘除法教具
- * 专为 1-3 年级心智模型打造：化抽象符号为直观操作，激发动手兴趣与语音伴读引导
+ * 小学（1-6年级）具象实物积木、分苹果乘除阵列与高段等式天平教具
+ * 严格遵循新课标红线：1-4 年级不提前展示“等式方程天平”，仅 5-6 年级开放方程天平探索
  */
-export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToChat }) {
+export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToChat, currentGrade = '2_up' }) {
+  const gradeNum = parseInt(String(currentGrade || '2').split('_')[0], 10) || 2;
+  const canShowEquationBalance = gradeNum >= 5;
+  const canShowPartition = gradeNum >= 2;
   const [activeTab, setActiveTab] = useState('blocks'); // 'blocks' | 'balance' | 'partition'
+
+  useEffect(() => {
+    if ((!canShowEquationBalance && activeTab === 'balance') || (!canShowPartition && activeTab === 'partition')) {
+      setActiveTab('blocks');
+    }
+  }, [canShowEquationBalance, canShowPartition, activeTab]);
+
+  // 弹窗关闭或卸载时立即停止伴读语音，杜绝后台幽灵播报
+  useEffect(() => {
+    if (!isOpen && typeof window !== 'undefined' && window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch {}
+      setIsSpeaking(false);
+    }
+    return () => {
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        try { window.speechSynthesis.cancel(); } catch {}
+      }
+    };
+  }, [isOpen]);
 
   // Tab 1: Base-10 Blocks & Candy Counter
   const [tensCount, setTensCount] = useState(2); // 2 tens = 20
@@ -23,8 +46,17 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
   const [totalApples, setTotalApples] = useState(12);
   const [platesCount, setPlatesCount] = useState(3);
 
+  const handleCloseSafely = () => {
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch {}
+    }
+    setIsSpeaking(false);
+    onClose && onClose();
+  };
+
   // Audio Narration State
   const [isSpeaking, setIsSpeaking] = useState(false);
+  useModalBehavior(isOpen, handleCloseSafely, { label: '小学趣味实物启蒙教具' });
 
   if (!isOpen) return null;
 
@@ -95,44 +127,68 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
   };
 
   return (
-    <div style={{
-      position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
-      background: 'rgba(15, 23, 42, 0.8)', backdropFilter: 'blur(8px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '16px'
-    }}>
-      <div style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="小学趣味实物启蒙教具"
+      onClick={(e) => { if (e.target === e.currentTarget) handleCloseSafely(); }}
+      style={{
+        position: 'fixed', top: 0, left: 0, width: '100vw', height: '100dvh',
+        background: 'rgba(15, 23, 42, 0.8)', backdropFilter: 'blur(8px)',
+        display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 'var(--z-modal, 2000)',
+        padding: '12px', boxSizing: 'border-box'
+      }}
+    >
+      <div className="manipulatives-modal-card" style={{
         background: '#ffffff', borderRadius: '24px', width: '100%', maxWidth: '780px',
-        maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.3)',
+        maxHeight: '92dvh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.3)',
         display: 'flex', flexDirection: 'column'
       }}>
         {/* Header */}
         <div style={{
           background: 'linear-gradient(135deg, #f59e0b 0%, #ea580c 100%)',
-          color: '#fff', padding: '16px 18px',
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexShrink: 0
+          color: '#fff', padding: '14px 16px',
+          display: 'flex', flexDirection: 'column', gap: '10px', flexShrink: 0
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '1.6rem' }}>🎒</span>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: '800' }}>
-                小学趣味实物启蒙教具
-              </h3>
-              <div style={{ fontSize: '0.82rem', color: '#fef3c7', marginTop: '2px' }}>
-                1-3年级动手探索 · 具象积木与天平直观启发
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+              <span style={{ fontSize: '1.45rem', flexShrink: 0 }}>🎒</span>
+              <div style={{ minWidth: 0 }}>
+                <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: '800', lineHeight: 1.3 }}>
+                  小学趣味实物启蒙教具
+                </h3>
+                <div style={{ fontSize: '0.78rem', color: '#fef3c7', marginTop: '2px', lineHeight: 1.35 }}>
+                  {canShowEquationBalance
+                    ? '5-6年级动手探索 · 积木、方程天平与阵列直观启发'
+                    : (canShowPartition ? '2-4年级动手探索 · 具象积木与分苹果直观启发' : '1年级动手探索 · 十进制积木与加减数感直观启发')}
+                </div>
               </div>
             </div>
+            <button
+              type="button"
+              className="modal-close-icon-btn"
+              onClick={handleCloseSafely}
+              aria-label="关闭实物教具"
+              style={{
+                width: '34px', height: '34px', borderRadius: '10px',
+                background: 'rgba(255, 255, 255, 0.2)', border: '1px solid rgba(255, 255, 255, 0.35)',
+                color: '#fff', fontSize: '1.1rem', fontWeight: 700, cursor: 'pointer',
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0
+              }}
+            >
+              ✕
+            </button>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start' }}>
             <button
               type="button"
               onClick={handleVoiceNarration}
               style={{
-                background: isSpeaking ? '#ffffff' : 'rgba(255, 255, 255, 0.25)',
+                background: isSpeaking ? '#ffffff' : 'rgba(255, 255, 255, 0.22)',
                 color: isSpeaking ? '#ea580c' : '#ffffff',
                 border: '1px solid rgba(255, 255, 255, 0.45)',
                 borderRadius: '18px',
-                padding: '5px 10px',
+                padding: '5px 12px',
                 fontSize: '0.78rem',
                 fontWeight: '700',
                 cursor: 'pointer',
@@ -146,13 +202,14 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
             >
               <span>{isSpeaking ? '🛑 停止伴读' : '🔊 名师伴读引导'}</span>
             </button>
-            <button onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.3rem', cursor: 'pointer', flexShrink: 0 }}>✕</button>
           </div>
         </div>
 
         {/* Tab switcher（锁定 flexShrink: 0 + 自动换行，彻底消灭 17px 纵压塌陷与 360px 溢出） */}
         <div style={{ display: 'flex', flexWrap: 'wrap', flexShrink: 0, borderBottom: '1px solid #e2e8f0', background: '#f8fafc', padding: '8px 12px', gap: '6px' }}>
           <button
+            type="button"
+            aria-pressed={activeTab === 'blocks'}
             onClick={() => setActiveTab('blocks')}
             style={{
               padding: '7px 10px', borderRadius: '10px', border: 'none', flex: '1 1 auto', minHeight: '34px', whiteSpace: 'nowrap',
@@ -166,34 +223,42 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
             <span>🧱</span>
             <span>实物积木与计数器</span>
           </button>
-          <button
-            onClick={() => setActiveTab('balance')}
-            style={{
-              padding: '7px 10px', borderRadius: '10px', border: 'none', flex: '1 1 auto', minHeight: '34px', whiteSpace: 'nowrap',
-              background: activeTab === 'balance' ? '#ea580c' : '#ffffff',
-              color: activeTab === 'balance' ? '#fff' : '#475569',
-              fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer',
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
-              boxShadow: activeTab === 'balance' ? '0 2px 6px rgba(234,88,12,0.3)' : '0 0 0 1px #e2e8f0'
-            }}
-          >
-            <span>⚖️</span>
-            <span>等式方程天平</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('partition')}
-            style={{
-              padding: '7px 10px', borderRadius: '10px', border: 'none', flex: '1 1 auto', minHeight: '34px', whiteSpace: 'nowrap',
-              background: activeTab === 'partition' ? '#10b981' : '#ffffff',
-              color: activeTab === 'partition' ? '#fff' : '#475569',
-              fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer',
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
-              boxShadow: activeTab === 'partition' ? '0 2px 6px rgba(16,185,129,0.3)' : '0 0 0 1px #e2e8f0'
-            }}
-          >
-            <span>🍎</span>
-            <span>分苹果平均分与乘除阵列</span>
-          </button>
+          {canShowEquationBalance && (
+            <button
+              type="button"
+              aria-pressed={activeTab === 'balance'}
+              onClick={() => setActiveTab('balance')}
+              style={{
+                padding: '7px 10px', borderRadius: '10px', border: 'none', flex: '1 1 auto', minHeight: '34px', whiteSpace: 'nowrap',
+                background: activeTab === 'balance' ? '#ea580c' : '#ffffff',
+                color: activeTab === 'balance' ? '#fff' : '#475569',
+                fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer',
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
+                boxShadow: activeTab === 'balance' ? '0 2px 6px rgba(234,88,12,0.3)' : '0 0 0 1px #e2e8f0'
+              }}
+            >
+              <span>⚖️</span>
+              <span>等式方程天平</span>
+            </button>
+          )}
+          {canShowPartition && (
+            <button
+              type="button"
+              aria-pressed={activeTab === 'partition'}
+              onClick={() => setActiveTab('partition')}
+              style={{
+                padding: '7px 10px', borderRadius: '10px', border: 'none', flex: '1 1 auto', minHeight: '34px', whiteSpace: 'nowrap',
+                background: activeTab === 'partition' ? '#10b981' : '#ffffff',
+                color: activeTab === 'partition' ? '#fff' : '#475569',
+                fontWeight: '700', fontSize: '0.8rem', cursor: 'pointer',
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px',
+                boxShadow: activeTab === 'partition' ? '0 2px 6px rgba(16,185,129,0.3)' : '0 0 0 1px #e2e8f0'
+              }}
+            >
+              <span>🍎</span>
+              <span>分苹果平均分与乘除阵列</span>
+            </button>
+          )}
         </div>
 
         {/* Content Body */}
@@ -211,6 +276,8 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
                   {['🍎', '⭐', '🍬'].map(f => (
                     <button
                       key={f}
+                      type="button"
+                      aria-pressed={fruitType === f}
                       onClick={() => setFruitType(f)}
                       style={{
                         background: fruitType === f ? '#fef3c7' : '#f1f5f9',
@@ -274,18 +341,20 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
                 </div>
               </div>
 
-              {/* Controls */}
-              <div style={{ marginTop: '18px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                <div style={{ background: '#fef3c7', padding: '12px 16px', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: '700', color: '#92400e' }}>十位棒 (每捆10):</span>
-                  <div style={{ display: 'flex', gap: '8px' }}>
+              {/* Controls（360px 单列自适应，防“十位棒”标签竖排折行） */}
+              <div style={{ marginTop: '18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+                <div style={{ background: '#fef3c7', padding: '12px 14px', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontWeight: '700', color: '#92400e', whiteSpace: 'nowrap', fontSize: '0.9rem' }}>十位棒 (每捆10):</span>
+                  <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
                     <button
+                      type="button"
                       onClick={() => setTensCount(Math.max(0, tensCount - 1))}
                       style={{ width: '32px', height: '32px', borderRadius: '8px', border: 'none', background: '#f59e0b', color: '#fff', fontWeight: 'bold', cursor: 'pointer' }}
                     >
                       -
                     </button>
                     <button
+                      type="button"
                       onClick={() => setTensCount(Math.min(9, tensCount + 1))}
                       style={{ width: '32px', height: '32px', borderRadius: '8px', border: 'none', background: '#f59e0b', color: '#fff', fontWeight: 'bold', cursor: 'pointer' }}
                     >
@@ -294,9 +363,9 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
                   </div>
                 </div>
 
-                <div style={{ background: '#ffedd5', padding: '12px 16px', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: '700', color: '#9a3412' }}>个位散块:</span>
-                  <div style={{ display: 'flex', gap: '8px' }}>
+                <div style={{ background: '#ffedd5', padding: '12px 14px', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontWeight: '700', color: '#9a3412', whiteSpace: 'nowrap', fontSize: '0.9rem' }}>个位散块:</span>
+                  <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
                     <button
                       onClick={() => setOnesCount(Math.max(0, onesCount - 1))}
                       style={{ width: '32px', height: '32px', borderRadius: '8px', border: 'none', background: '#ea580c', color: '#fff', fontWeight: 'bold', cursor: 'pointer' }}
@@ -533,7 +602,8 @@ export default function PrimaryVisualManipulatives({ isOpen, onClose, onApplyToC
           {/* Action footer */}
           <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
             <button
-              onClick={onClose}
+              type="button"
+              onClick={handleCloseSafely}
               style={{
                 background: '#f1f5f9', color: '#475569', border: 'none',
                 padding: '8px 16px', borderRadius: '10px', fontWeight: '600', cursor: 'pointer'

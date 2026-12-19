@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import QRCode from 'qrcode';
-import { useAppStore, getApiUrl, authFetch, getApiToken, DEFAULT_API_TOKEN } from '../store/useStore';
+import { useAppStore, getApiUrl, authFetch, getApiToken } from '../store/useStore';
 import { decryptData, encryptData } from '../utils/crypto_helper';
 import ParentalGate from './ParentalGate';
 import { BRAND_NAME } from '../config/brand';
+import useModalBehavior from '../hooks/useModalBehavior';
+import { safeLocalStorageSet } from '../utils/safeStorage';
 
 const MASTER_PIN_HASH = '92925488b28ab12584ac8fcaa8a27a0f497b2c62940c8f4fbc8ef19ebc87c43e';
 
@@ -21,7 +23,7 @@ function getAdminPinHash() {
 }
 
 function getAdminAuthHeaders(customToken) {
-  const tokenToUse = (customToken !== undefined && customToken !== null) ? customToken : (getApiToken() || DEFAULT_API_TOKEN);
+  const tokenToUse = (customToken !== undefined && customToken !== null) ? customToken : (getApiToken() || '');
   const headers = {
     'Content-Type': 'application/json'
   };
@@ -79,6 +81,7 @@ export default function AdminConsoleModal({
 }) {
   const { currentProfile, settings, setSettings, chatModel } = useAppStore();
   const [activeTab, setActiveTab] = useState('poster'); // 'poster' | 'cards' | 'ai_keys' | 'security'
+  useModalBehavior(isOpen, onClose, { label: '站长管理控制台' });
 
   // -------------------------------------------------------------
   // Tab 1: 教学推广海报生成
@@ -91,6 +94,7 @@ export default function AdminConsoleModal({
   const [targetUrl, setTargetUrl] = useState(() => localStorage.getItem('parent_poster_target_url') || '');
   const [posterContactName, setPosterContactName] = useState(() => localStorage.getItem('parent_poster_contact_name') || '曾练私教 · 纯净学习档案');
   const [posterSaving, setPosterSaving] = useState(false);
+  const [qrUploadMsg, setQrUploadMsg] = useState('');
 
   const drawPoster = useCallback(async () => {
     const canvas = canvasRef.current;
@@ -171,7 +175,7 @@ export default function AdminConsoleModal({
       ctx.fillStyle = '#92400e';
       ctx.font = 'bold 15px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('🔥 家长好评率 99.2%: 孩子主动想学了！', width / 2, 605);
+      ctx.fillText('✨ 启发式思维养成：让孩子主动思考、告别死记硬背', width / 2, 605);
       ctx.font = '13px sans-serif';
       ctx.fillStyle = '#b45309';
       ctx.fillText('纯离线端侧推理兜底，无需盯梢，培养终身自学习惯', width / 2, 645);
@@ -209,7 +213,7 @@ export default function AdminConsoleModal({
       ctx.fillStyle = '#38bdf8';
       ctx.font = 'bold 15px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('🚀 提分见证：从不及格到单科 110+ 逆袭', width / 2, 605);
+      ctx.fillText('🚀 思维进阶见证：吃透一道母题，打通一类压轴题', width / 2, 605);
       ctx.font = '13px sans-serif';
       ctx.fillStyle = '#94a3b8';
       ctx.fillText('用名师启发式思维替代死记硬背，做一道题通一类题', width / 2, 645);
@@ -279,7 +283,7 @@ export default function AdminConsoleModal({
       link.href = dataUrl;
       link.click();
     } catch (e) {
-      alert('保存海报失败：' + e.message);
+      setQrUploadMsg('❌ 保存海报失败：' + (e?.message || '浏览器限制下载'));
     } finally {
       setPosterSaving(false);
     }
@@ -288,15 +292,51 @@ export default function AdminConsoleModal({
   const handleQrUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setQrUploadMsg('');
     const reader = new FileReader();
     reader.onload = (event) => {
-      const dataUrl = event.target.result;
-      setCustomQrImage(dataUrl);
-      setPosterQrType('custom_image');
-      localStorage.setItem('parent_poster_custom_qr_img', dataUrl);
-      localStorage.setItem('parent_poster_qr_type', 'custom_image');
+      const rawUrl = event.target.result;
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 200;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+          const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const compressedUrl = c.toDataURL('image/jpeg', 0.85);
+          safeLocalStorageSet('parent_poster_custom_qr_img', compressedUrl);
+          safeLocalStorageSet('parent_poster_qr_type', 'custom_image');
+          setCustomQrImage(compressedUrl);
+          setPosterQrType('custom_image');
+          setQrUploadMsg('✅ 分享二维码已自动压缩并应用到海报');
+        } catch (err) {
+          setQrUploadMsg(`⚠️ 本地存储空间不足，二维码未能持久化保存（${err?.name || 'QuotaExceededError'}），建议换用更小图片或恢复默认链接码。`);
+        }
+      };
+      img.onerror = () => {
+        setQrUploadMsg('⚠️ 图片解析失败，请选择有效的 PNG/JPG 二维码图片。');
+      };
+      img.src = rawUrl;
     };
     reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleResetDefaultQr = () => {
+    try {
+      localStorage.removeItem('parent_poster_custom_qr_img');
+      safeLocalStorageSet('parent_poster_qr_type', 'url');
+    } catch {}
+    setCustomQrImage(null);
+    setPosterQrType('url');
+    setQrUploadMsg('✅ 已恢复默认访问链接二维码');
   };
 
   // -------------------------------------------------------------
@@ -352,7 +392,7 @@ export default function AdminConsoleModal({
   // Tab 3: AI 决策与模型密钥配置
   // -------------------------------------------------------------
   const [url, setUrl] = useState(backendUrl || '');
-  const [token, setToken] = useState(() => apiToken || getApiToken() || DEFAULT_API_TOKEN);
+  const [token, setToken] = useState(() => apiToken || getApiToken() || '');
   const [showToken, setShowToken] = useState(false);
   const [typesafeKey, setTypesafeKey] = useState(() => localStorage.getItem('ai_tutor_typesafe_key') || '');
   const [jevEnabled, setJevEnabled] = useState(() => localStorage.getItem('ai_tutor_jev_enabled') !== 'false');
@@ -378,29 +418,29 @@ export default function AdminConsoleModal({
     onSaveApiToken(cleanToken);
 
     if (cleanToken) {
-      localStorage.setItem('ai_tutor_api_token', encryptData(cleanToken));
+      safeLocalStorageSet('ai_tutor_api_token', encryptData(cleanToken));
     } else {
       localStorage.removeItem('ai_tutor_api_token');
     }
 
     if (cleanUrl) {
-      localStorage.setItem('ai_tutor_backend_url', cleanUrl);
+      safeLocalStorageSet('ai_tutor_backend_url', cleanUrl);
     } else {
       localStorage.removeItem('ai_tutor_backend_url');
     }
 
-    if (geminiKey.trim()) localStorage.setItem('ai_tutor_gemini_key', geminiKey.trim());
+    if (geminiKey.trim()) safeLocalStorageSet('ai_tutor_gemini_key', geminiKey.trim());
     else localStorage.removeItem('ai_tutor_gemini_key');
 
-    if (deepseekKey.trim()) localStorage.setItem('ai_tutor_deepseek_key', deepseekKey.trim());
+    if (deepseekKey.trim()) safeLocalStorageSet('ai_tutor_deepseek_key', deepseekKey.trim());
     else localStorage.removeItem('ai_tutor_deepseek_key');
 
-    if (deepseekUrl.trim()) localStorage.setItem('ai_tutor_deepseek_url', deepseekUrl.trim());
+    if (deepseekUrl.trim()) safeLocalStorageSet('ai_tutor_deepseek_url', deepseekUrl.trim());
 
-    if (typesafeKey.trim()) localStorage.setItem('ai_tutor_typesafe_key', typesafeKey.trim());
+    if (typesafeKey.trim()) safeLocalStorageSet('ai_tutor_typesafe_key', typesafeKey.trim());
     else localStorage.removeItem('ai_tutor_typesafe_key');
 
-    localStorage.setItem('ai_tutor_jev_enabled', jevEnabled ? 'true' : 'false');
+    safeLocalStorageSet('ai_tutor_jev_enabled', jevEnabled ? 'true' : 'false');
 
     try {
       const res = await authFetch('/api/config/update-keys', {
@@ -470,7 +510,7 @@ export default function AdminConsoleModal({
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        if (geminiKey.trim()) localStorage.setItem('ai_tutor_gemini_key', geminiKey.trim());
+        if (geminiKey.trim()) safeLocalStorageSet('ai_tutor_gemini_key', geminiKey.trim());
         setGeminiTestStatus({ testing: false, success: true, message: `⚡ ${data.message || 'Gemini 连通正常！'} (已自动保存生效)` });
       } else {
         const detailText = data.details ? ` (${data.details})` : '';
@@ -498,8 +538,8 @@ export default function AdminConsoleModal({
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        if (deepseekKey.trim()) localStorage.setItem('ai_tutor_deepseek_key', deepseekKey.trim());
-        if (deepseekUrl.trim()) localStorage.setItem('ai_tutor_deepseek_url', deepseekUrl.trim());
+        if (deepseekKey.trim()) safeLocalStorageSet('ai_tutor_deepseek_key', deepseekKey.trim());
+        if (deepseekUrl.trim()) safeLocalStorageSet('ai_tutor_deepseek_url', deepseekUrl.trim());
         setDeepseekTestStatus({ testing: false, success: true, message: `⚡ ${data.message || 'DeepSeek 连通正常！'} (已自动保存生效)` });
       } else {
         const detailText = data.details ? ` (${data.details})` : '';
@@ -520,7 +560,7 @@ export default function AdminConsoleModal({
         return;
       }
 
-      const currentToken = (token || getApiToken() || DEFAULT_API_TOKEN).trim();
+      const currentToken = (token || getApiToken() || '').trim();
       if (!currentToken) {
         setServerHealthStatus({ testing: false, success: true, message: `🟡 服务器在线，但未填写访问令牌` });
         return;
@@ -559,7 +599,7 @@ export default function AdminConsoleModal({
       .then(data => {
         if (typeof data?.locked === 'boolean') {
           setAntiCheatLocked(data.locked);
-          localStorage.setItem('parent_anti_cheat_locked', data.locked ? 'true' : 'false');
+          safeLocalStorageSet('parent_anti_cheat_locked', data.locked ? 'true' : 'false');
         }
       })
       .catch(() => {});
@@ -591,7 +631,9 @@ export default function AdminConsoleModal({
   const handleExportAllData = async () => {
     setExportingData(true);
     try {
-      const res = await authFetch('/api/export/data?profile_id=default', { headers: getAdminAuthHeaders(token) });
+      const exportProfileId = currentProfile?.id || 'default';
+      const exportProfileName = currentProfile?.name || '默认档案';
+      const res = await authFetch(`/api/export/data?profile_id=${encodeURIComponent(exportProfileId)}`, { headers: getAdminAuthHeaders(token) });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         setPinChangeMsg(`⚠️ 数据导出失败 (${res.status})：${err.error || '需管理员权限'}`);
@@ -602,12 +644,12 @@ export default function AdminConsoleModal({
       const dlUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = dlUrl;
-      a.download = `ai-tutor-export-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `ai-tutor-export-${exportProfileId}-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(dlUrl);
-      setPinChangeMsg('✅ 已导出完整学习与错题 JSON 备份文件！');
+      setPinChangeMsg(`✅ 已导出【${exportProfileName}】完整学习与错题 JSON 备份文件！`);
     } catch (e) {
       setPinChangeMsg(`⚠️ 数据导出异常：${e.message}`);
     } finally {
@@ -630,7 +672,7 @@ export default function AdminConsoleModal({
         return;
       }
       setAntiCheatLocked(nextVal);
-      localStorage.setItem('parent_anti_cheat_locked', nextVal ? 'true' : 'false');
+      safeLocalStorageSet('parent_anti_cheat_locked', nextVal ? 'true' : 'false');
       setAntiCheatMsg(nextVal ? '✅ 防抄题监督锁已在服务端生效' : '✅ 防抄题监督锁已关闭');
     } catch (e) {
       setAntiCheatMsg(`⚠️ 网络错误，未能同步防抄题状态：${e.message}`);
@@ -761,7 +803,7 @@ export default function AdminConsoleModal({
                     📐 初高中压轴冲刺版 (7-12年级)
                   </button>
                 </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <label style={{
                     padding: '8px 14px', borderRadius: '10px', border: '1px solid #cbd5e1',
                     background: '#ffffff', color: '#334155', fontWeight: 600, fontSize: '0.82rem',
@@ -770,6 +812,19 @@ export default function AdminConsoleModal({
                     <span>🖼️ 更换分享二维码</span>
                     <input type="file" ref={fileInputRef} accept="image/*" onChange={handleQrUpload} style={{ display: 'none' }} />
                   </label>
+                  {posterQrType === 'custom_image' && customQrImage && (
+                    <button
+                      type="button"
+                      onClick={handleResetDefaultQr}
+                      style={{
+                        padding: '8px 12px', borderRadius: '10px', border: '1px solid #cbd5e1',
+                        background: '#f8fafc', color: '#475569', fontWeight: 600, fontSize: '0.82rem',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      🔄 恢复默认二维码
+                    </button>
+                  )}
                   <button
                     onClick={handleSavePoster}
                     disabled={posterSaving}
@@ -784,6 +839,11 @@ export default function AdminConsoleModal({
                   </button>
                 </div>
               </div>
+              {qrUploadMsg && (
+                <div style={{ marginBottom: '12px', fontSize: '0.82rem', fontWeight: 600, color: qrUploadMsg.startsWith('✅') ? '#15803d' : '#b45309' }}>
+                  {qrUploadMsg}
+                </div>
+              )}
 
               {/* Poster Canvas Preview */}
               <div style={{
@@ -965,13 +1025,13 @@ export default function AdminConsoleModal({
                   70ms 拦截闲聊无意义提问（0 Token），精准分流中高考压轴难题并自动注入启发式教学策略。
                 </div>
 
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <input
                     type={showTypesafeKey ? 'text' : 'password'}
                     value={typesafeKey}
                     onChange={e => setTypesafeKey(e.target.value)}
                     placeholder="输入 TypeSafe / Jev API Key (如: ts_live_...)"
-                    style={{ flex: 1, padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontFamily: 'monospace', fontSize: '0.85rem' }}
+                    style={{ flex: '1 1 200px', minWidth: 0, padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontFamily: 'monospace', fontSize: '0.85rem' }}
                   />
                   <button
                     type="button"
@@ -1011,18 +1071,16 @@ export default function AdminConsoleModal({
                 <div style={{ fontSize: '0.78rem', color: '#64748b', marginBottom: '10px' }}>
                   拍照识别课本试卷、麦克风语音转录及苏格拉底名师启发主模型。
                 </div>
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <input
                     type={showGeminiKey ? 'text' : 'password'}
                     value={geminiKey}
                     onChange={e => {
-                      const val = e.target.value;
-                      setGeminiKey(val);
-                      if (val.trim()) localStorage.setItem('ai_tutor_gemini_key', val.trim());
-                      else localStorage.removeItem('ai_tutor_gemini_key');
+                      setGeminiKey(e.target.value);
+                      setSaveKeysMsg({ type: 'warning', text: '💡 已修改密钥草稿，请点击底部「保存并应用」使之生效' });
                     }}
                     placeholder="输入 Google Gemini API Key (留空自动使用服务器已配置的官方 Key)"
-                    style={{ flex: 1, padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontFamily: 'monospace', fontSize: '0.85rem' }}
+                    style={{ flex: '1 1 200px', minWidth: 0, padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontFamily: 'monospace', fontSize: '0.85rem' }}
                   />
                   <button
                     type="button"
@@ -1062,18 +1120,16 @@ export default function AdminConsoleModal({
                 <div style={{ fontSize: '0.78rem', color: '#64748b', marginBottom: '10px' }}>
                   支持 DeepSeek V4.1-Flash (deepseek-flash 原生多模态看图) 及 DeepSeek V4-Pro 深度逻辑推演。
                 </div>
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' }}>
                   <input
                     type={showDeepseekKey ? 'text' : 'password'}
                     value={deepseekKey}
                     onChange={e => {
-                      const val = e.target.value;
-                      setDeepseekKey(val);
-                      if (val.trim()) localStorage.setItem('ai_tutor_deepseek_key', val.trim());
-                      else localStorage.removeItem('ai_tutor_deepseek_key');
+                      setDeepseekKey(e.target.value);
+                      setSaveKeysMsg({ type: 'warning', text: '💡 已修改密钥草稿，请点击底部「保存并应用」使之生效' });
                     }}
                     placeholder="输入 DeepSeek API Key (留空自动使用服务器已配置的官方 Key)"
-                    style={{ flex: 1, padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontFamily: 'monospace', fontSize: '0.85rem' }}
+                    style={{ flex: '1 1 200px', minWidth: 0, padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontFamily: 'monospace', fontSize: '0.85rem' }}
                   />
                   <button
                     type="button"
@@ -1099,9 +1155,8 @@ export default function AdminConsoleModal({
                   type="text"
                   value={deepseekUrl}
                   onChange={e => {
-                    const val = e.target.value;
-                    setDeepseekUrl(val);
-                    if (val.trim()) localStorage.setItem('ai_tutor_deepseek_url', val.trim());
+                    setDeepseekUrl(e.target.value);
+                    setSaveKeysMsg({ type: 'warning', text: '💡 已修改地址草稿，请点击底部「保存并应用」使之生效' });
                   }}
                   placeholder="DeepSeek API 地址 (默认: https://api.deepseek.com/v1)"
                   style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.82rem', boxSizing: 'border-box' }}
@@ -1121,38 +1176,24 @@ export default function AdminConsoleModal({
                 <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b', marginBottom: '4px' }}>
                   🌐 后端服务器地址与访问令牌 (Cloud & Google Cloud Run)
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1.8fr 1.2fr', gap: '8px', marginBottom: '8px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px', marginBottom: '8px' }}>
                   <input
                     type="text"
                     value={url}
                     onChange={e => {
-                      const val = e.target.value;
-                      setUrl(val);
-                      if (val.trim()) {
-                        localStorage.setItem('ai_tutor_backend_url', val.trim());
-                        if (onSaveBackendUrl) onSaveBackendUrl(val.trim());
-                      } else {
-                        localStorage.removeItem('ai_tutor_backend_url');
-                        if (onSaveBackendUrl) onSaveBackendUrl('');
-                      }
+                      setUrl(e.target.value);
+                      setSaveKeysMsg({ type: 'warning', text: '💡 已修改服务器地址草稿，请点击底部「保存并应用」使之生效' });
                     }}
                     placeholder="后端 API 地址 (如: https://ai-tutor-79709693345.asia-east1.run.app)"
-                    style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
+                    style={{ width: '100%', minWidth: 0, boxSizing: 'border-box', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
                   />
-                  <div style={{ display: 'flex', gap: '4px' }}>
+                  <div style={{ display: 'flex', gap: '4px', minWidth: 0 }}>
                     <input
                       type={showToken ? 'text' : 'password'}
                       value={token}
                       onChange={e => {
-                        const val = e.target.value;
-                        setToken(val);
-                        if (val.trim()) {
-                          localStorage.setItem('ai_tutor_api_token', encryptData(val.trim()));
-                          if (onSaveApiToken) onSaveApiToken(val.trim());
-                        } else {
-                          localStorage.removeItem('ai_tutor_api_token');
-                          if (onSaveApiToken) onSaveApiToken('');
-                        }
+                        setToken(e.target.value);
+                        setSaveKeysMsg({ type: 'warning', text: '💡 已修改访问令牌草稿，请点击底部「保存并应用」使之生效' });
                       }}
                       placeholder="API Token (留空自动使用官方标准令牌)"
                       style={{ flex: 1, minWidth: 0, padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.82rem' }}
@@ -1171,17 +1212,16 @@ export default function AdminConsoleModal({
                     <button
                       type="button"
                       onClick={() => {
-                        setToken(DEFAULT_API_TOKEN);
-                        localStorage.setItem('ai_tutor_api_token', encryptData(DEFAULT_API_TOKEN));
-                        if (onSaveApiToken) onSaveApiToken(DEFAULT_API_TOKEN);
+                        setToken('');
+                        setSaveKeysMsg({ type: 'warning', text: '💡 已清空令牌草稿，请点击底部「保存并应用」使之生效' });
                       }}
                       style={{
                         padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1',
                         background: '#f0fdf4', color: '#166534', fontSize: '0.78rem', cursor: 'pointer', whiteSpace: 'nowrap', fontWeight: 600
                       }}
-                      title="重置为系统出厂标准官方令牌"
+                      title="清空管理员令牌草稿"
                     >
-                      重置标准
+                      清空令牌
                     </button>
                   </div>
                 </div>
@@ -1249,12 +1289,17 @@ export default function AdminConsoleModal({
                     style={{
                       padding: '8px 16px', borderRadius: '20px', border: 'none',
                       background: antiCheatLocked ? '#10b981' : '#94a3b8',
-                      color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer'
+                      color: '#ffffff', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer', flexShrink: 0
                     }}
                   >
                     {antiCheatLocked ? '✓ 监督锁已开启' : '✕ 已停用'}
                   </button>
                 </div>
+                {antiCheatMsg && (
+                  <div style={{ marginTop: '10px', fontSize: '0.83rem', color: antiCheatMsg.startsWith('✅') ? '#15803d' : '#b45309', fontWeight: 600 }}>
+                    {antiCheatMsg}
+                  </div>
+                )}
               </div>
 
               {/* PIN Code Setup Trigger */}
@@ -1300,15 +1345,9 @@ export default function AdminConsoleModal({
                       background: '#ecfdf5', color: '#047857', fontWeight: 600, fontSize: '0.84rem', cursor: 'pointer'
                     }}
                   >
-                    {exportingData ? '⏳ 正在导出...' : '📥 导出全量学习数据 (JSON)'}
+                    {exportingData ? '⏳ 正在导出...' : `📥 导出【${currentProfile?.name || '当前档案'}】学习数据 (JSON)`}
                   </button>
                 </div>
-
-                {antiCheatMsg && (
-                  <div style={{ marginTop: '10px', fontSize: '0.83rem', color: antiCheatMsg.startsWith('✅') ? '#15803d' : '#b45309', fontWeight: 600 }}>
-                    {antiCheatMsg}
-                  </div>
-                )}
 
                 {pinChangeMsg && (
                   <div style={{ marginTop: '10px', fontSize: '0.85rem', color: pinChangeMsg.startsWith('⚠️') ? '#b45309' : '#15803d', fontWeight: 600 }}>

@@ -191,6 +191,9 @@
 body.light-mode {
   --bg-color: #f1f5f9;
   --bg-secondary: #ffffff;
+  --bg-tertiary: #f1f5f9;
+  --border-color: rgba(15, 23, 42, 0.14);
+  --accent-color: #2563eb;
   --text-primary: #0f172a;
   --text-color: #0f172a;
   --text-secondary: #475569;
@@ -379,7 +382,7 @@ body.light-mode .mermaid-loading-placeholder .title {
 .learning-map-container {
   width: 100%;
   max-width: 800px;
-  height: 90vh;
+  height: 90dvh;
   background: rgba(30, 41, 59, 0.7);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 24px;
@@ -403,6 +406,10 @@ body.light-mode .learning-map-container {
   justify-content: space-between;
   align-items: flex-start;
   background: rgba(15, 23, 42, 0.2);
+}
+
+body.light-mode .learning-map-header {
+  background: #f8fafc;
 }
 
 .header-info .map-badge {
@@ -468,9 +475,12 @@ body.light-mode .close-map-btn {
 
 .map-road {
   width: 100%;
-  max-width: 600px;
+  max-width: 720px;
   margin: 0 auto;
   position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
 }
 
 .road-path-svg {
@@ -484,18 +494,32 @@ body.light-mode .close-map-btn {
 }
 
 .map-node-container {
-  position: absolute;
-  width: 45%;
+  position: relative;
+  width: min(47%, 320px);
   z-index: 2;
   transition: transform 0.3s;
+  box-sizing: border-box;
 }
 
 .node-left {
-  left: 5%;
+  align-self: flex-start;
 }
 
 .node-right {
-  right: 5%;
+  align-self: flex-end;
+}
+
+@media (max-width: 720px) {
+  .map-road-wrapper {
+    padding: 18px 12px;
+  }
+  .map-node-container {
+    width: 100%;
+    align-self: stretch;
+  }
+  .road-path-svg {
+    display: none;
+  }
 }
 
 .map-island-card {
@@ -852,7 +876,7 @@ body.light-mode .numpad-btn.control-btn:hover {
     padding: 12px;
   }
   .learning-map-container {
-    height: 95vh;
+    height: 94dvh;
     border-radius: 18px;
   }
   .learning-map-header {

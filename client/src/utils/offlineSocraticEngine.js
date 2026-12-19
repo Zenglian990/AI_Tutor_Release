@@ -67,8 +67,8 @@ export const OFFLINE_KNOWLEDGE_GRAPH = {
     stage1: '找出题干中的总头数（总只数）与总脚数，确定每只鸡有 2 只脚，每只兔有 4 只脚。',
     formulas: [
       '假设全是鸡：\\( \\text{少算的脚数} = \\text{实际总脚数} - \\text{总头数} \\times 2 \\)',
-      '每把一只鸡换成一只兔多出 2 只脚：\\( \\text{兔数} = \\frac{\\text{少算的脚数}}{4 - 2} \\)',
-      '方程法：设兔有 \\( x \\) 只，则鸡有 \\( (\\text{总头数} - x) \\) 只，列出 \\( 4x + 2(\\text{总头数} - x) = \\text{总脚数} \\)'
+      '每把一只鸡换成一只兔多出 2 只脚：\\( \\text{兔数} = \\text{少算的脚数} \\div (4 - 2) \\)',
+      '抬脚法/列表法：先让每只动物抬起 2 只脚，剩下站在地上的脚全是兔子多出来的 2 只脚，除以 2 即得兔子只数'
     ],
     scaffoldQuestion: '如果笼子里全都是鸡，应该一共有多少只脚？这与题目给出的总脚数相差了多少只？',
     reflection: '求出鸡和兔的只数后，代入算一算：它们的头数相加是否等于总头数？脚数相加是否等于总脚数？'
@@ -129,6 +129,16 @@ export const OFFLINE_KNOWLEDGE_GRAPH = {
     scaffoldQuestion: '划线句子运用了什么修辞手法（比喻、拟人、夸张、排比）？把什么事物比作了什么？',
     reflection: '答题要点是否分条陈述？是否紧扣文章中心主旨而非脱离原文空谈？'
   },
+  generic_math_primary: {
+    name: '小学算术思维与画图分析',
+    stage1: '圈出题目中给出的所有数字和单位，分清“一共”“比……多/少”“平均分”等关键数量关系词。',
+    formulas: [
+      '线段图/画图法：把抽象的数量画成直观的线段或小圆圈，一眼看出相差量与倍数关系',
+      '逆推还原法：从最后结果倒着一步步算回去（加变减、减变加、乘变除、除变乘）'
+    ],
+    scaffoldQuestion: '题目里已经告诉了我们哪两个数？如果我们画一张小线段图，哪一段最长、哪一段最短？',
+    reflection: '算出结果后，把得数放回题目里重新验算一遍，再检查单位和答句有没有写完整！'
+  },
   generic_math: {
     name: '通用数学逻辑推理与建模',
     stage1: '提取题目已知条件（已知数、几何关系、变化量）和待求目标，用字母或图形明确表达。',
@@ -144,8 +154,10 @@ export const OFFLINE_KNOWLEDGE_GRAPH = {
 /**
  * Match problem text to the best knowledge node
  */
-export function matchKnowledgeNode(query = '') {
+export function matchKnowledgeNode(query = '', grade = '7') {
   const q = String(query).toLowerCase();
+  const gradeNum = parseInt(String(grade || '7').replace(/\D/g, ''), 10) || 7;
+  const isLowerOrMidPrimary = gradeNum <= 4;
 
   if (q.includes('动点') || (q.includes('点p') && q.includes('运动')) || q.includes('折点') || q.includes('轨迹')) {
     return OFFLINE_KNOWLEDGE_GRAPH.dynamic_geometry;
@@ -181,7 +193,7 @@ export function matchKnowledgeNode(query = '') {
     return OFFLINE_KNOWLEDGE_GRAPH.chinese_reading;
   }
 
-  return OFFLINE_KNOWLEDGE_GRAPH.generic_math;
+  return isLowerOrMidPrimary ? OFFLINE_KNOWLEDGE_GRAPH.generic_math_primary : OFFLINE_KNOWLEDGE_GRAPH.generic_math;
 }
 
 /**
@@ -194,7 +206,7 @@ export function generateOfflineSocraticResponse({
   persona = 'owl',
   studentName = '同学'
 }) {
-  const node = matchKnowledgeNode(query);
+  const node = matchKnowledgeNode(query, grade);
 
   let headerPrefix = '';
   let encouragement = '';

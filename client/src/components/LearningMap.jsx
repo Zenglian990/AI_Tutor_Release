@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getLocalChapters } from '../utils/chapterData';
+import useModalBehavior from '../hooks/useModalBehavior';
+import { safeLocalStorageSet } from '../utils/safeStorage';
 
 export default function LearningMap({ currentProfileId = 'default', currentGrade, currentSubject, currentEdition, currentProfileName, onSelectChapter, onClose, authFetch }) {
+  useModalBehavior(true, onClose, { label: '章节闯关学习地图' });
   const cacheKey = `ai_tutor_chapters_cache_${currentProfileId || 'default'}_${currentGrade}_${currentSubject}_${currentEdition || '人教版'}`;
   // 优先读取当前档案已缓存进度，无缓存再回退本地大纲，避免每次切年级/科目闪现 2 秒全未开始占位章节
   const [chapters, setChapters] = useState(() => {
@@ -39,8 +42,15 @@ export default function LearningMap({ currentProfileId = 'default', currentGrade
   };
 
   const [offlineMode, setOfflineMode] = useState(false);
+  const fetchAbortRef = useRef(null);
+  const fetchSeqRef = useRef(0);
 
   const fetchChapters = () => {
+    try { fetchAbortRef.current?.abort(); } catch {}
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+    const seq = ++fetchSeqRef.current;
+
     const local = getLocalChapters(currentGrade, currentSubject, currentEdition);
     let cachedChapters = null;
     try {
@@ -52,25 +62,29 @@ export default function LearningMap({ currentProfileId = 'default', currentGrade
     } catch {}
     if (cachedChapters) {
       setChapters(cachedChapters);
-    } else if (!chapters || chapters.length === 0) {
-      if (local && local.length > 0) {
-        setChapters(local.map(c => ({ ...c, status: 'not_started', progress_pct: 0 })));
-      } else {
-        setLoading(true);
-      }
+      setLoading(false);
+    } else if (local && local.length > 0) {
+      setChapters(local.map(c => ({ ...c, status: 'not_started', progress_pct: 0 })));
+      setLoading(false);
+    } else {
+      setChapters([]);
+      setLoading(true);
     }
     setError(null);
     setOfflineMode(false);
     const pidParam = encodeURIComponent(currentProfileId || 'default');
-    authFetch(`/api/chapters?profile_id=${pidParam}&grade=${currentGrade}&subject=${encodeURIComponent(currentSubject)}&edition=${encodeURIComponent(currentEdition || '')}`)
+    authFetch(`/api/chapters?profile_id=${pidParam}&grade=${currentGrade}&subject=${encodeURIComponent(currentSubject)}&edition=${encodeURIComponent(currentEdition || '')}`, {
+      signal: controller.signal
+    })
       .then(res => {
         if (!res.ok) throw new Error('Failed to load chapters');
         return res.json();
       })
       .then(data => {
+        if (seq !== fetchSeqRef.current) return;
         if (data.chapters && data.chapters.length > 0) {
           setChapters(data.chapters);
-          try { localStorage.setItem(cacheKey, JSON.stringify(data.chapters)); } catch {}
+          safeLocalStorageSet(cacheKey, JSON.stringify(data.chapters));
         } else if (cachedChapters) {
           setChapters(cachedChapters);
         } else if (local && local.length > 0) {
@@ -82,6 +96,7 @@ export default function LearningMap({ currentProfileId = 'default', currentGrade
         setLoading(false);
       })
       .catch(err => {
+        if (err?.name === 'AbortError' || seq !== fetchSeqRef.current) return;
         console.warn("Could not sync chapters from cloud, using local curriculum:", err);
         setOfflineMode(true);
         if (cachedChapters) {
@@ -102,6 +117,9 @@ export default function LearningMap({ currentProfileId = 'default', currentGrade
 
   useEffect(() => {
     fetchChapters();
+    return () => {
+      try { fetchAbortRef.current?.abort(); } catch {}
+    };
   }, [currentProfileId, currentGrade, currentSubject, currentEdition]);
 
   useEffect(() => {
@@ -121,7 +139,25 @@ export default function LearningMap({ currentProfileId = 'default', currentGrade
       <div className="learning-map-container glass-panel animate-fade-in">
         <div className="learning-map-header">
           <div className="header-info">
-            <span className="map-badge">闯关式地图</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span className="map-badge">闯关式地图</span>
+              {offlineMode && (
+                <span
+                  className="map-offline-badge"
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    background: 'rgba(245, 158, 11, 0.16)',
+                    color: 'var(--warning-color, #fbbf24)',
+                    border: '1px solid rgba(245, 158, 11, 0.4)'
+                  }}
+                >
+                  📡 本地离线目录 · 联网自动同步进度
+                </span>
+              )}
+            </div>
             <h2>{getGradeName(currentGrade)} · {currentSubject}</h2>
             <p className="subtitle">{currentProfileName || '同学'}，点击对应章节小岛开始今日探索吧！🛡️✨</p>
           </div>
@@ -153,14 +189,7 @@ export default function LearningMap({ currentProfileId = 'default', currentGrade
             <div style={{ padding: '40px', textAlign: 'center', color: '#ef4444', background: 'rgba(239, 68, 68, 0.1)', borderRadius: '12px', margin: '20px' }}>
               <div style={{ fontSize: '32px', marginBottom: '10px' }}>⚠️</div>
               <div>无法加载学习地图: {error}</div>
-              <button onClick={() => {
-                setLoading(true);
-                setError(null);
-                authFetch(`/api/chapters?profile_id=${encodeURIComponent(currentProfileId || 'default')}&grade=${currentGrade}&subject=${encodeURIComponent(currentSubject)}&edition=${encodeURIComponent(currentEdition || '')}`)
-                  .then(r => { if(!r.ok) throw new Error('Failed'); return r.json(); })
-                  .then(d => { setChapters(d.chapters||[]); setLoading(false); })
-                  .catch(e => { setError(e.message); setLoading(false); });
-              }} style={{ marginTop: '15px', padding: '8px 16px', background: '#3b82f6', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>重试</button>
+              <button onClick={() => fetchChapters()} style={{ marginTop: '15px', padding: '8px 16px', background: '#3b82f6', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>重试</button>
             </div>
           ) : loading ? (
             <div className="loading-state">
@@ -176,14 +205,16 @@ export default function LearningMap({ currentProfileId = 'default', currentGrade
         ) : (
           <div className="map-road-wrapper">
             <div className="map-road">
-              <svg className="road-path-svg" xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 100 ${chapters.length * 160 + 80}`} preserveAspectRatio="none">
-                {/* Visual connecting line between nodes */}
-                <path 
-                  d={chapters.length > 1 ? `M 27.5 80 ${chapters.map((_, idx) => `Q 50 ${80 + idx * 160 + 80}, ${idx % 2 === 0 ? '72.5' : '27.5'} ${80 + (idx + 1) * 160}`).slice(0, chapters.length - 1).join(' ')}` : ''}
-                  fill="none" 
-                  stroke="rgba(255, 255, 255, 0.15)" 
-                  strokeWidth="6" 
-                  strokeDasharray="10, 8"
+              <svg className="road-path-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                {/* 响应式中心路径线：配合流式交替卡片布局，彻底消除 601-900px 绝对定位重叠 */}
+                <line
+                  x1="50"
+                  y1="4"
+                  x2="50"
+                  y2="96"
+                  stroke="var(--map-road-stroke, var(--border-color, rgba(148, 163, 184, 0.35)))"
+                  strokeWidth="4"
+                  strokeDasharray="8, 8"
                   vectorEffect="non-scaling-stroke"
                 />
               </svg>
@@ -205,8 +236,7 @@ export default function LearningMap({ currentProfileId = 'default', currentGrade
                     key={chapter.id} 
                     className={`map-node-container ${isLeft ? 'node-left' : 'node-right'} ${isUnlocked ? 'unlocked animate-float' : 'locked'}`}
                     style={{ 
-                      top: `${index * 160}px`,
-                      animationDelay: `${index * 0.2}s`
+                      animationDelay: `${Math.min(index, 8) * 0.15}s`
                     }}
                   >
                     <div 
@@ -255,8 +285,8 @@ export default function LearningMap({ currentProfileId = 'default', currentGrade
                 );
               })}
               
-              {/* Extra spacing at the end of the road */}
-              <div style={{ height: `${chapters.length * 160 + 80}px` }}></div>
+              {/* Bottom padding spacer */}
+              <div style={{ height: '24px' }}></div>
             </div>
           </div>
         )}

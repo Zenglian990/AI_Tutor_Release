@@ -93,21 +93,37 @@ router.get('/mentor/daily-briefing', async (req, res) => {
       const cleanedTagList = String(decTags || '')
         .split(/[,，、]+/)
         .map(t => t.trim())
-        .filter(t => t && !INTERNAL_GRADE_RE.test(t) && t.toLowerCase() !== 'unknown' && t !== subject);
+        .filter(t => t && !INTERNAL_GRADE_RE.test(t) && !/^\[object\s+[^\]]+\]$/i.test(t) && t.toLowerCase() !== 'unknown' && t !== subject);
       const displayTarget = cleanedTagList.slice(0, 2).join(' · ') || decReason || `${subject || '核心'}易错题`;
+      const reasonGuidance = decReason && decReason.length <= 12
+        ? `本题标记错因为「${decReason}」，建议花 3 分钟重做变式并复述关键步骤，彻底消除同类失分！`
+        : (decReason || '曾在该题型存在思维卡点，今天花 3 分钟彻底攻克它！');
       suggestedMission = {
         type: 'mistake_sniper',
         title: `今日靶向狙击：${displayTarget}`,
         query: decQuery,
-        reason: decReason || '曾在该题型存在思维卡点，今天花 3 分钟彻底攻克它！',
+        reason: reasonGuidance,
         mistakeId: topMistake.id,
         actionLabel: '立即开启靶向微测'
       };
-      greetingHeadline = `${salutation}，昨日有 ${dueMistakes.length} 道错题已进入艾宾浩斯复习窗口！`;
+      greetingHeadline = `${salutation}，当前有 ${dueMistakes.length} 道错题已进入艾宾浩斯复习窗口！`;
     } else {
-      suggestedMission = {
+      const gradeNum = parseInt(String(grade || '7').split('_')[0], 10) || 7;
+      const isPrimaryLower = gradeNum >= 1 && gradeNum <= 3;
+      const isHighSchool = gradeNum >= 10;
+      suggestedMission = isPrimaryLower ? {
         type: 'concept_breakthrough',
-        title: `突破新高地：${gradeLabel}【${subject}】核心母题演练`,
+        title: `今日趣味小探险：${gradeLabel}【${subject}】闯关小练习`,
+        query: `老师，请针对【${gradeLabel} · ${subject}】里最好玩的基础知识点，用生活小故事为我出一道趣味小闯关题吧！`,
+        reason: '之前的错题全都消化掉啦，真棒！今天一起来玩一道新的趣味闯关题吧！',
+        actionLabel: '开启今日趣味闯关'
+      } : {
+        type: 'concept_breakthrough',
+        title: gradeNum >= 12
+          ? `高考攻坚突破：${gradeLabel}【${subject}】高频母题演练`
+          : (isHighSchool
+            ? `同步攻坚突破：${gradeLabel}【${subject}】本册核心母题演练`
+            : `突破新高地：${gradeLabel}【${subject}】核心母题演练`),
         query: `老师，请针对【${gradeLabel} · ${subject}】中最常考的母题模型，为我出一道经典挑战题，用苏格拉底分步启发考考我！`,
         reason: '当前复习库已全部清零，状态极佳！建议进入新知识点探究。',
         actionLabel: '挑战今日新母题'
@@ -150,17 +166,25 @@ router.post('/mentor/hint', async (req, res) => {
       return res.status(400).json({ error: 'problemText is required' });
     }
 
-    const hintMessages = [
-      `💡 【微提示】：先把已知条件在草稿纸上用铅笔圈出来，看看哪个条件能作为第一步的等量关系？`,
-      `✏️ 【破题支架】：尝试从结论倒推一步：要求出最终目标，前一步必须先知道什么？`,
-      `🔍 【审题陷阱】：留意题干中的隐含条件（如平行线、中点、角平分线），看看是否构成了特殊图形？`
-    ];
+    const subjStr = String(subject || '数学').trim();
+    const isHumanities = /语文|英语|历史|地理|道法|道德|政治/.test(subjStr);
+    const hintMessages = isHumanities
+      ? [
+          `💡 【审题微提示】：先圈出设问里的限定词（时间范围、主体对象或“原因/影响/手法”），再回到材料找对应关键句！`,
+          `✏️ 【答题支架】：把你的观点拆成“核心结论 + 材料依据/文本细节 + 意义升华”三小步，先写出第一句关键词。`,
+          `🔍 【防漏点核查】：看看材料里有没有转折词（但是、然而、由此可见）或时间节点，答案采分点往往藏在后面！`
+        ]
+      : [
+          `💡 【微提示】：先把已知条件和隐含约束在草稿纸上列出来，看看哪个核心公式或定理能直接串联起已知与未知？`,
+          `✏️ 【破题支架】：尝试从结论倒推一步：要求出最终目标，前一步必须先求出哪一个中间量？`,
+          `🔍 【审题防坑】：留意单位换算、定义域/正负号以及几何或受力边界条件，画个草图能一眼看穿隐含关系！`
+        ];
 
     const randomHint = hintMessages[Math.floor(Math.random() * hintMessages.length)];
 
     res.json({
       success: true,
-      hint: `${formatStudentSalutation(student_name, '同学')}别着急，老师给你一个破题支架：\n${randomHint}\n拿起笔在草稿纸上画出第一笔试一试！`
+      hint: `${formatStudentSalutation(student_name, '同学')}别着急，老师给你一个破题支架：\n${randomHint}\n${isHumanities ? '试着先写下你的核心关键词或第一句思路发给老师！' : '拿起笔在草稿纸上画出第一笔试一试！'}`
     });
   } catch (err) {
     logger.error('[MentorHint] Error providing hint:', err);

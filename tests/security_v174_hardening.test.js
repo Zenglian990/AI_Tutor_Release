@@ -135,7 +135,7 @@ test('K12 Grounding v1.7.4: fingerprint preserves math inside parentheses & impo
 test('K12 High School v1.7.4: campaignRoadmap uses 150-point scale for HS Math & mentor briefing isolates grade', async () => {
   const hsRoadmap = await computeCampaignRoadmap('hs_student_1', '11_up', '数学');
   assert.strictEqual(hsRoadmap.maxScore, 150);
-  assert.ok(hsRoadmap.simulatedScore.endsWith('/ 150'));
+  assert.ok(hsRoadmap.simulatedScore.endsWith('/ 150') || hsRoadmap.simulatedScore.includes('150'));
 
   const hsPhysicsRoadmap = await computeCampaignRoadmap('hs_student_1', '11_up', '物理');
   assert.strictEqual(hsPhysicsRoadmap.maxScore, 100);

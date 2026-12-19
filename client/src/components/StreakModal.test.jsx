@@ -30,12 +30,12 @@ describe('StreakModal Component', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('renders streak modal with streak count and peer status when open', () => {
-    const { getByText } = render(
+  it('renders streak modal with streak count and peer status when open', async () => {
+    const { getByText, findByText } = render(
       <StreakModal isOpen={true} onClose={() => {}} />
     );
     expect(getByText(/连续学习连胜榜/i)).toBeDefined();
-    expect(getByText(/多邻国式行为自驱/i)).toBeDefined();
-    expect(getByText(/连胜冰冻卡/i)).toBeDefined();
+    expect(getByText(/行为自驱/i)).toBeDefined();
+    expect(await findByText(/连胜冰冻卡/i)).toBeDefined();
   });
 });

@@ -1,5 +1,6 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { authFetch } from '../store/useStore';
+import useModalBehavior from '../hooks/useModalBehavior';
 
 /**
  * EnglishRolePlayModal
@@ -71,11 +72,59 @@ function getStageScenarios(grade) {
     };
   }
 
+  if (num <= 4) {
+    const isGrade12 = num <= 2;
+    return {
+      stageTitle: isGrade12 ? '小学 1-2 年级英语听说启蒙台' : '小学 3-4 年级启蒙英语情景对话台',
+      stageSubtitle: '真实外教慢速示范跟读 · 启蒙短句趣味互动 · 自信迈出开口第一步',
+      stageExamName: isGrade12 ? '小学 1-2 年级英语听说启蒙' : '小学 3-4 年级启蒙英语口语',
+      scenarios: [
+        {
+          id: 'greet_animals',
+          title: '🐼 认识新朋友与动物 (Hello & Animals)',
+          roleSarah: 'Miss Sarah (English Teacher)',
+          roleStudent: 'Little Friend (小学生)',
+          dialogues: [
+            {
+              partner: 'Hello! Nice to meet you! What is your name?',
+              partnerZh: '你好！很高兴认识你！你叫什么名字？',
+              prompt: 'Hello! My name is Lily. Nice to meet you too!',
+              promptZh: '你好！我叫莉莉。我也很高兴认识你！',
+              keywords: ['hello', 'name', 'nice', 'meet']
+            },
+            {
+              partner: 'Look at the zoo! What animal do you like?',
+              partnerZh: '看动物园！你喜欢什么小动物呀？',
+              prompt: 'I like the cute panda. It is black and white.',
+              promptZh: '我喜欢可爱的大熊猫。它是黑白相间的。',
+              keywords: ['like', 'panda', 'black', 'white']
+            }
+          ]
+        },
+        {
+          id: 'schoolbag',
+          title: '🎒 我的小书包 (My Schoolbag)',
+          roleSarah: 'Sarah (Classmate)',
+          roleStudent: 'Primary Student (小学生)',
+          dialogues: [
+            {
+              partner: 'Your schoolbag is so nice! What is in your schoolbag?',
+              partnerZh: '你的书包真好看！你书包里有什么？',
+              prompt: 'I have a pencil box, a ruler and two storybooks.',
+              promptZh: '我有一个铅笔盒、一把尺子和两本故事书。',
+              keywords: ['have', 'pencil', 'ruler', 'storybooks']
+            }
+          ]
+        }
+      ]
+    };
+  }
+
   if (num <= 6) {
     return {
-      stageTitle: '小学英语趣味情景对话与句子诊断台',
-      stageSubtitle: '趣味卡通情景互动 · 真实句型拼写检查 · 轻松开口说英语',
-      stageExamName: '小学英语日常交际口语',
+      stageTitle: '小学 5-6 年级英语情景对话与诊断台',
+      stageSubtitle: '趣味校园生活互动 · 真实句型拼写检查 · 轻松开口说英语',
+      stageExamName: '小学高段英语日常交际口语',
       scenarios: [
         {
           id: 'classroom',
@@ -175,6 +224,7 @@ export default function EnglishRolePlayModal({
   isOpen,
   onClose,
   onApplyToChat,
+  onOpenSettings,
   currentGrade = '7_up'
 }) {
   const stageConfig = getStageScenarios(currentGrade);
@@ -189,6 +239,137 @@ export default function EnglishRolePlayModal({
   const [isGenerativeMode, setIsGenerativeMode] = useState(true);
   const [dynamicTurns, setDynamicTurns] = useState([]);
   const [isGeneratingTurn, setIsGeneratingTurn] = useState(false);
+  const [speakingKey, setSpeakingKey] = useState('');
+  const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const autoStopTimerRef = useRef(null);
+  const ttsAudioRef = useRef(null);
+  const isMountedRef = useRef(true);
+  useModalBehavior(isOpen, onClose, { label: 'AI 英语情景口语对练台' });
+
+  const stopEnglishAudio = () => {
+    try {
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {}
+    try {
+      if (ttsAudioRef.current) {
+        ttsAudioRef.current.pause();
+        if (ttsAudioRef.current.src && ttsAudioRef.current.src.startsWith('blob:')) {
+          URL.revokeObjectURL(ttsAudioRef.current.src);
+        }
+        ttsAudioRef.current = null;
+      }
+    } catch {}
+    if (isMountedRef.current) setSpeakingKey('');
+  };
+
+  /**
+   * 播放英语外教示范原声（优先端侧 Web Speech en-US，不可用时无缝回退云端 /api/tts）
+   * @param {string} text - 待朗读英文原句
+   * @param {string} keyId - 按钮唯一标识（用于切换播放/停止态）
+   * @param {number} rate - 语速（1.0 正常 / 0.72 慢速跟读）
+   */
+  const speakEnglishText = async (text, keyId, rate = 0.96) => {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    if (speakingKey === keyId) {
+      stopEnglishAudio();
+      return;
+    }
+    stopEnglishAudio();
+    setSpeakingKey(keyId);
+
+    const isNativeCap = Boolean(typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.());
+    const hasWebSpeech = !isNativeCap && typeof window !== 'undefined' && 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
+    if (hasWebSpeech) {
+      try {
+        const utter = new window.SpeechSynthesisUtterance(clean);
+        utter.lang = 'en-US';
+        utter.rate = rate;
+        const voices = window.speechSynthesis.getVoices?.() || [];
+        const enVoice = voices.find(v => /^en[-_](US|GB)/i.test(v.lang)) || voices.find(v => /^en/i.test(v.lang));
+        if (enVoice) utter.voice = enVoice;
+        utter.onend = () => { if (isMountedRef.current) setSpeakingKey(''); };
+        utter.onerror = () => { if (isMountedRef.current) setSpeakingKey(''); };
+        window.speechSynthesis.speak(utter);
+        return;
+      } catch {}
+    }
+
+    // 原生 APK 或无 Web Speech 语音包时回退后端 /api/tts
+    try {
+      const res = await authFetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: clean,
+          voice: 'en-US-JennyNeural',
+          rate: rate < 0.85 ? '-25%' : '+0%'
+        })
+      });
+      if (!res.ok) throw new Error('TTS unavailable');
+      const blob = await res.blob();
+      if (!isMountedRef.current) return;
+      const audioUrl = URL.createObjectURL(blob);
+      const audio = new Audio(audioUrl);
+      audio.playbackRate = rate;
+      ttsAudioRef.current = audio;
+      audio.onended = () => stopEnglishAudio();
+      audio.onerror = () => stopEnglishAudio();
+      await audio.play();
+    } catch {
+      if (isMountedRef.current) {
+        setSpeakingKey('');
+        setMicError('当前设备未检测到英文朗读语音包，可稍后重试或跟随参考译文跟读。');
+      }
+    }
+  };
+
+  const stopMediaFallback = () => {
+    if (autoStopTimerRef.current) {
+      clearTimeout(autoStopTimerRef.current);
+      autoStopTimerRef.current = null;
+    }
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+    } catch {}
+    try {
+      mediaStreamRef.current?.getTracks?.().forEach(t => t.stop());
+    } catch {}
+    mediaStreamRef.current = null;
+  };
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      stopMediaFallback();
+      stopEnglishAudio();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      stopMediaFallback();
+      stopEnglishAudio();
+      setIsRecording(false);
+    }
+  }, [isOpen]);
+
+  // 切换年级/档案时自动重置对话进度，防止旧学段题目与点评滞留
+  useEffect(() => {
+    stopEnglishAudio();
+    setSelectedScenarioIdx(0);
+    setCurrentTurn(0);
+    setDynamicTurns([]);
+    setEvaluation(null);
+    setStudentInput('');
+    setMicError('');
+  }, [currentGrade]);
 
   if (!isOpen) return null;
 
@@ -266,21 +447,6 @@ export default function EnglishRolePlayModal({
     }
   };
 
-  const mediaRecorderRef = useRef(null);
-  const mediaStreamRef = useRef(null);
-
-  const stopMediaFallback = () => {
-    try {
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        mediaRecorderRef.current.stop();
-      }
-    } catch {}
-    try {
-      mediaStreamRef.current?.getTracks?.().forEach(t => t.stop());
-    } catch {}
-    mediaStreamRef.current = null;
-  };
-
   const startServerTranscribeFallback = async () => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setMicError('当前环境不支持麦克风录音，请直接在输入框中键入英文句子提交评估。');
@@ -288,15 +454,24 @@ export default function EnglishRolePlayModal({
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!isMountedRef.current) {
+        try { stream.getTracks().forEach(t => t.stop()); } catch {}
+        return;
+      }
       mediaStreamRef.current = stream;
       const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
       const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       const chunks = [];
       recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
       recorder.onstop = async () => {
-        setIsRecording(false);
+        if (autoStopTimerRef.current) {
+          clearTimeout(autoStopTimerRef.current);
+          autoStopTimerRef.current = null;
+        }
         try { stream.getTracks().forEach(t => t.stop()); } catch {}
         mediaStreamRef.current = null;
+        if (!isMountedRef.current) return;
+        setIsRecording(false);
         if (chunks.length === 0) return;
         const audioBlob = new Blob(chunks, { type: mimeType || 'audio/webm' });
         const fd = new FormData();
@@ -305,6 +480,7 @@ export default function EnglishRolePlayModal({
         try {
           const res = await authFetch('/api/transcribe', { method: 'POST', body: fd });
           const data = await res.json().catch(() => ({}));
+          if (!isMountedRef.current) return;
           const text = String(data?.text || data?.transcript || '').trim();
           if (res.ok && text) {
             setStudentInput(text);
@@ -313,21 +489,24 @@ export default function EnglishRolePlayModal({
             setMicError(data?.error || '未能清晰识别英文语音，请靠近麦克风重说或直接输入英文。');
           }
         } catch {
-          setMicError('语音转写连接波动，请重试或直接输入英文句子提交。');
+          if (isMountedRef.current) setMicError('语音转写连接波动，请重试或直接输入英文句子提交。');
         }
       };
       mediaRecorderRef.current = recorder;
       setIsRecording(true);
       recorder.start();
       // 最多自动录制 8 秒，避免忘记停止
-      setTimeout(() => {
+      if (autoStopTimerRef.current) clearTimeout(autoStopTimerRef.current);
+      autoStopTimerRef.current = setTimeout(() => {
         if (mediaRecorderRef.current === recorder && recorder.state === 'recording') {
           try { recorder.stop(); } catch {}
         }
       }, 8000);
     } catch {
-      setIsRecording(false);
-      setMicError('请授予麦克风录音权限，或直接输入英文句子提交评估。');
+      if (isMountedRef.current) {
+        setIsRecording(false);
+        setMicError('请授予麦克风录音权限，或直接输入英文句子提交评估。');
+      }
     }
   };
 
@@ -396,30 +575,36 @@ export default function EnglishRolePlayModal({
   };
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, width: '100%', height: '100dvh',
-      background: 'rgba(15, 23, 42, 0.88)', backdropFilter: 'blur(10px)',
-      display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200,
-      padding: '10px', paddingBottom: 'max(10px, env(safe-area-inset-bottom))', boxSizing: 'border-box'
-    }}>
-      <div style={{
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={stageConfig.stageTitle}
+      onClick={(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}
+      style={{
+        position: 'fixed', inset: 0, width: '100%', height: '100dvh',
+        background: 'rgba(15, 23, 42, 0.88)', backdropFilter: 'blur(10px)',
+        display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1300,
+        padding: '10px', paddingBottom: 'max(10px, env(safe-area-inset-bottom))', boxSizing: 'border-box'
+      }}
+    >
+      <div className="english-roleplay-modal-card" style={{
         background: '#ffffff', borderRadius: '20px', width: '100%', maxWidth: 'min(740px, calc(100vw - 20px))',
-        maxHeight: '92dvh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
+        maxHeight: '92dvh', overflow: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.4)',
         display: 'flex', flexDirection: 'column', boxSizing: 'border-box', color: '#1e293b'
       }}>
-        {/* Header */}
+        {/* Header（flexShrink: 0 锁定在视口顶部，绝不随对话滚动消失） */}
         <div style={{
-          background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
-          color: '#ffffff', padding: '14px 18px',
+          background: 'linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%)',
+          color: '#ffffff', padding: '14px 18px', flexShrink: 0,
           display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px'
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
             <span style={{ fontSize: '1.5rem', flexShrink: 0 }}>🗣️</span>
             <div style={{ minWidth: 0 }}>
-              <h3 style={{ margin: 0, fontSize: 'clamp(1rem, 3.5vw, 1.2rem)', fontWeight: 800, color: '#ffffff' }}>
+              <h3 style={{ margin: 0, fontSize: 'clamp(0.96rem, 3.5vw, 1.18rem)', fontWeight: 800, color: '#ffffff' }}>
                 {stageConfig.stageTitle}
               </h3>
-              <div style={{ fontSize: '0.78rem', color: '#bfdbfe', marginTop: '2px' }}>
+              <div style={{ fontSize: '0.78rem', color: '#e0f2fe', marginTop: '2px' }}>
                 {stageConfig.stageSubtitle}
               </div>
             </div>
@@ -429,16 +614,17 @@ export default function EnglishRolePlayModal({
             onClick={onClose}
             aria-label="关闭英语情景对练"
             style={{
-              background: 'transparent', border: 'none', color: '#ffffff',
-              fontSize: '1.4rem', cursor: 'pointer', padding: '4px', flexShrink: 0
+              background: 'rgba(255,255,255,0.22)', border: '1px solid rgba(255,255,255,0.35)', color: '#ffffff', borderRadius: '10px',
+              fontSize: '1.15rem', cursor: 'pointer', minWidth: '40px', minHeight: '40px', flexShrink: 0,
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center'
             }}
           >
             ✕
           </button>
         </div>
 
-        {/* Content Body */}
-        <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        {/* Content Body（独立可滚区，确保顶部关闭按钮始终可见） */}
+        <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '14px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
           {/* Mode Switch & Scenario Selector */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -446,7 +632,7 @@ export default function EnglishRolePlayModal({
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => { setSelectedScenarioIdx(idx); setCurrentTurn(0); setDynamicTurns([]); setEvaluation(null); setStudentInput(''); setMicError(''); }}
+                  onClick={() => { stopEnglishAudio(); setSelectedScenarioIdx(idx); setCurrentTurn(0); setDynamicTurns([]); setEvaluation(null); setStudentInput(''); setMicError(''); }}
                   style={{
                     padding: '7px 12px', borderRadius: '10px', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer',
                     border: safeIdx === idx ? '2px solid #2563eb' : '1px solid #cbd5e1',
@@ -487,6 +673,39 @@ export default function EnglishRolePlayModal({
             </div>
           </div>
 
+          {/* 自由开放对话历史上下文回顾（保留前序交锋，连贯练习不断片） */}
+          {isGenerativeMode && dynamicTurns.length > 0 && (
+            <div style={{
+              background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: '12px',
+              padding: '10px 12px', maxHeight: '132px', overflowY: 'auto',
+              display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.78rem'
+            }}>
+              <div style={{ fontWeight: 700, color: '#475569', fontSize: '0.74rem' }}>
+                📜 本场对话上文记录（已完成 {dynamicTurns.length} 轮）：
+              </div>
+              <div style={{ color: '#334155' }}>
+                <b>{currentScenario.roleSarah}:</b> "{currentScenario.dialogues[0]?.partner}"
+              </div>
+              {dynamicTurns.slice(0, -1).map((turn, tIdx) => (
+                <React.Fragment key={tIdx}>
+                  {turn.studentSaid && (
+                    <div style={{ color: '#1d4ed8', paddingLeft: '8px' }}>
+                      <b>You:</b> "{turn.studentSaid}"
+                    </div>
+                  )}
+                  <div style={{ color: '#334155' }}>
+                    <b>{currentScenario.roleSarah}:</b> "{turn.partner}"
+                  </div>
+                </React.Fragment>
+              ))}
+              {dynamicTurns[dynamicTurns.length - 1]?.studentSaid && (
+                <div style={{ color: '#1d4ed8', paddingLeft: '8px' }}>
+                  <b>You (上一句):</b> "{dynamicTurns[dynamicTurns.length - 1].studentSaid}"
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Partner Dialogue Bubble */}
           <div style={{
             background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px',
@@ -499,11 +718,41 @@ export default function EnglishRolePlayModal({
               👩‍🏫
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', flexWrap: 'wrap', gap: '4px' }}>
-                <span style={{ fontWeight: 800, color: '#1e3a8a', fontSize: '0.88rem' }}>{currentScenario.roleSarah}</span>
-                <span style={{ fontSize: '0.74rem', color: '#64748b' }}>
-                  {isGenerativeMode ? `开放对话 第 ${currentTurn + 1} 轮` : `第 ${currentTurn + 1} / ${currentScenario.dialogues.length} 轮`}
-                </span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ fontWeight: 800, color: '#1e3a8a', fontSize: '0.88rem' }}>{currentScenario.roleSarah}</span>
+                  <span style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                    {isGenerativeMode ? `开放对话 第 ${currentTurn + 1} 轮` : `第 ${currentTurn + 1} / ${currentScenario.dialogues.length} 轮`}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => speakEnglishText(activeDialogue.partner, 'partner_normal', 0.96)}
+                    aria-label="播放外教原句发音"
+                    style={{
+                      background: speakingKey === 'partner_normal' ? '#2563eb' : '#eff6ff',
+                      color: speakingKey === 'partner_normal' ? '#ffffff' : '#1d4ed8',
+                      border: '1px solid #93c5fd', borderRadius: '8px', padding: '3px 9px',
+                      fontSize: '0.74rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap'
+                    }}
+                  >
+                    {speakingKey === 'partner_normal' ? '⏹️ 停止' : '🔊 听发音'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => speakEnglishText(activeDialogue.partner, 'partner_slow', 0.72)}
+                    aria-label="慢速播放外教原句发音"
+                    style={{
+                      background: speakingKey === 'partner_slow' ? '#0f766e' : '#f0fdfa',
+                      color: speakingKey === 'partner_slow' ? '#ffffff' : '#0f766e',
+                      border: '1px solid #99f6e4', borderRadius: '8px', padding: '3px 9px',
+                      fontSize: '0.74rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap'
+                    }}
+                  >
+                    {speakingKey === 'partner_slow' ? '⏹️ 停止' : '🐢 慢速'}
+                  </button>
+                </div>
               </div>
               <div style={{ fontSize: '1rem', color: '#0f172a', fontWeight: 600, lineHeight: '1.5' }}>
                 "{activeDialogue.partner}"
@@ -523,20 +772,35 @@ export default function EnglishRolePlayModal({
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
               <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#1d4ed8' }}>
-                🎯 参考表达思路（可自主自由改写并提交语法诊断）：
+                🎯 参考表达思路（可先听示范再跟读或自由改写）：
               </span>
-              {!isGenerativeMode && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
-                  onClick={() => setStudentInput(activeDialogue.prompt)}
+                  onClick={() => speakEnglishText(activeDialogue.prompt, 'prompt_sample', 0.92)}
+                  aria-label="试听参考句示范发音"
                   style={{
-                    background: '#eff6ff', color: '#2563eb', border: '1px solid #bfdbfe',
-                    padding: '3px 10px', borderRadius: '6px', fontSize: '0.74rem', fontWeight: 700, cursor: 'pointer'
+                    background: speakingKey === 'prompt_sample' ? '#1d4ed8' : '#f8fafc',
+                    color: speakingKey === 'prompt_sample' ? '#ffffff' : '#1e40af',
+                    border: '1px solid #bfdbfe', padding: '3px 9px', borderRadius: '6px',
+                    fontSize: '0.74rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap'
                   }}
                 >
-                  📋 填入参考句练习
+                  {speakingKey === 'prompt_sample' ? '⏹️ 停止示范' : '🔊 听参考示范'}
                 </button>
-              )}
+                {!isGenerativeMode && (
+                  <button
+                    type="button"
+                    onClick={() => setStudentInput(activeDialogue.prompt)}
+                    style={{
+                      background: '#eff6ff', color: '#2563eb', border: '1px solid #bfdbfe',
+                      padding: '3px 10px', borderRadius: '6px', fontSize: '0.74rem', fontWeight: 700, cursor: 'pointer'
+                    }}
+                  >
+                    📋 填入参考句练习
+                  </button>
+                )}
+              </div>
             </div>
 
             <div style={{ fontSize: '0.96rem', fontWeight: 700, color: '#0f172a' }}>
@@ -555,6 +819,7 @@ export default function EnglishRolePlayModal({
                 value={studentInput}
                 onChange={e => setStudentInput(e.target.value)}
                 onKeyDown={e => {
+                  if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
                   if (e.key === 'Enter' && studentInput.trim() && !isGeneratingTurn) {
                     evaluateViaServer(studentInput, 'typed');
                   }
@@ -592,8 +857,17 @@ export default function EnglishRolePlayModal({
             </div>
 
             {micError && (
-              <div style={{ fontSize: '0.8rem', color: '#b91c1c', background: '#fef2f2', border: '1px solid #fecaca', padding: '8px 12px', borderRadius: '8px' }}>
-                ⚠️ {micError}
+              <div role="alert" style={{ fontSize: '0.8rem', color: '#b91c1c', background: '#fef2f2', border: '1px solid #fecaca', padding: '8px 12px', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                <span>⚠️ {micError}</span>
+                {onOpenSettings && /API Key|密钥|额度|401|403|429|受限/i.test(micError) && (
+                  <button
+                    type="button"
+                    onClick={() => { onClose && onClose(); onOpenSettings(); }}
+                    style={{ padding: '4px 10px', borderRadius: '6px', border: 'none', background: '#2563eb', color: '#ffffff', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                  >
+                    ⚙️ 打开设置配置 API Key
+                  </button>
+                )}
               </div>
             )}
           </div>

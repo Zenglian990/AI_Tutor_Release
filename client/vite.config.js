@@ -6,19 +6,42 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   build: {
     // 保留 -webkit-appearance / -moz-appearance 浏览器前缀，杜绝 esbuild 压缩剥离导致部分 Chromium/WebView 下拉出现双箭头
-    cssTarget: 'chrome61'
+    cssTarget: 'chrome61',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('react-dom') || id.includes('/react/') || id.includes('\\react\\') || id.includes('scheduler')) {
+            return 'react-vendor';
+          }
+          if (id.includes('react-markdown') || id.includes('remark-') || id.includes('rehype-') || id.includes('unified') || id.includes('micromark') || id.includes('mdast') || id.includes('hast')) {
+            return 'markdown-vendor';
+          }
+          if (id.includes('katex')) {
+            return 'katex';
+          }
+          if (id.includes('heic2any')) {
+            return 'heic2any-lazy';
+          }
+          if (id.includes('pinyin-pro')) {
+            return 'pinyin-lazy';
+          }
+          return undefined;
+        }
+      }
+    }
   },
   plugins: [
     react(),
     VitePWA({
       registerType: 'prompt',
+      includeManifestIcons: false,
       workbox: {
-        // 清理历史旧版本 132 chunk 缓存，并确保新 SW 立即接管而不强制刷新当前考场页面
+        // 与 registerType: 'prompt' 保持严格一致：移除 skipWaiting/clientsClaim 避免跳过 waiting 导致更新横幅成为死代码
         cleanupOutdatedCaches: true,
-        skipWaiting: true,
-        clientsClaim: true,
-        // 仅预缓存极小图标资源，HTML 走 NetworkFirst 杜绝旧版锁死前端
-        globPatterns: ['**/*.{ico,png,svg}'],
+        // 预缓存核心应用壳与首屏 JS/CSS，确保弱网/断网刷新页面完整可用零白屏；排除超大按需懒包走 runtimeCaching
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globIgnores: ['**/heic2any*', '**/pinyin-lazy*', '**/cytoscape*', '**/*Diagram*', '**/mermaid*'],
         navigateFallback: null,
         maximumFileSizeToCacheInBytes: 3145728,
         runtimeCaching: [
@@ -35,7 +58,7 @@ export default defineConfig({
             urlPattern: ({ request }) => request.destination === 'script' || request.destination === 'style',
             handler: 'StaleWhileRevalidate',
             options: {
-              cacheName: 'ai-tutor-static-assets',
+              cacheName: 'ai-tutor-assets',
               expiration: { maxEntries: 60, maxAgeSeconds: 14 * 24 * 60 * 60 }
             }
           },

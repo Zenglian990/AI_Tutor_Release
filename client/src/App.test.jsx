@@ -69,7 +69,7 @@ describe('Root App Smoke & Regression Tests', () => {
     expect(screen.queryByText(/页面遇到了问题/)).toBeNull();
     const subjectSelect = screen.getByLabelText('选择学科');
     const optionValues = Array.from(subjectSelect.querySelectorAll('option')).map(o => o.value);
-    expect(optionValues).toEqual(['', '语文', '数学', '英语']);
+    expect(optionValues).toEqual(['', '语文', '数学', '英语', '科学']);
   });
 
   it('verifies eye care modal opens and toggles eink mode without ReferenceError', async () => {
